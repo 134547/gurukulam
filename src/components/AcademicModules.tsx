@@ -203,12 +203,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sticky top-14 lg:top-0 z-20 -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 px-5 sm:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
           <p className="text-sm text-slate-500">
             {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
             {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
+            {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
           </p>
         </div>
 

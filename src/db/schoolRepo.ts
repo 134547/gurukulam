@@ -1254,12 +1254,20 @@ export async function listStudents(): Promise<StudentRecord[]> {
   try {
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('students')
-      .select('*')
-      .order('id', { ascending: false });
-    if (error) throw error;
-    return ((data ?? []) as DbStudentRow[]).map(mapStudentRow);
+    const allRows: DbStudentRow[] = [];
+    const pageSize = 1000;
+    for (let from = 0; from < 20_000; from += pageSize) {
+      const { data, error } = await supabase
+        .from('students')
+        .select('*')
+        .order('id', { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+      const chunk = (data ?? []) as DbStudentRow[];
+      allRows.push(...chunk);
+      if (chunk.length < pageSize) break;
+    }
+    return allRows.map(mapStudentRow);
   } catch (err) {
     wrapDbError('listStudents', err);
   }
@@ -1612,12 +1620,20 @@ export async function listResults(): Promise<ResultCardRecord[]> {
   try {
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('results')
-      .select('*')
-      .order('id', { ascending: false });
-    if (error) throw error;
-    return ((data ?? []) as DbResultRow[]).map(mapResultRow);
+    const allRows: DbResultRow[] = [];
+    const pageSize = 1000;
+    for (let from = 0; from < 20_000; from += pageSize) {
+      const { data, error } = await supabase
+        .from('results')
+        .select('*')
+        .order('id', { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+      const chunk = (data ?? []) as DbResultRow[];
+      allRows.push(...chunk);
+      if (chunk.length < pageSize) break;
+    }
+    return allRows.map(mapResultRow);
   } catch (err) {
     wrapDbError('listResults', err);
   }
