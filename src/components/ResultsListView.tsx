@@ -2,7 +2,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import {
-  Award,
   Download,
   Eye,
   FilePlus2,
@@ -13,10 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALL_GRADES,
   AuthUser,
   getAllAvailableClasses,
-  GradeValue,
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
@@ -49,7 +46,6 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
     isSuperAdmin ? 'ALL' : authUser.assignedClass
   );
   const [selectedExam, setSelectedExam] = useState<string>('ALL');
-  const [selectedGrade, setSelectedGrade] = useState<GradeValue | 'ALL'>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<'ALL' | 'Pass' | 'Fail'>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [previewResult, setPreviewResult] = useState<ResultCardRecord | null>(null);
@@ -99,33 +95,13 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
     });
   }, [results, effectiveClass, selectedExam, selectedStatus, searchTerm]);
 
-  const gradeCounts = useMemo(() => {
-    const map: Record<GradeValue, number> = {
-      'A+': 0,
-      A: 0,
-      'B+': 0,
-      B: 0,
-      C: 0,
-      D: 0,
-    };
-    for (const r of baseResults) {
-      if (r.grade in map) map[r.grade] += 1;
-    }
-    return map;
-  }, [baseResults]);
-
   const filteredResults = useMemo(() => {
-    return baseResults
-      .filter((r) => selectedGrade === 'ALL' || r.grade === selectedGrade)
-      .sort((a, b) => {
-        if (selectedGrade !== 'ALL') {
-          return b.percentage - a.percentage;
-        }
-        const clsCmp = a.className.localeCompare(b.className, undefined, { numeric: true });
-        if (clsCmp !== 0) return clsCmp;
-        return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
-      });
-  }, [baseResults, selectedGrade]);
+    return [...baseResults].sort((a, b) => {
+      const clsCmp = a.className.localeCompare(b.className, undefined, { numeric: true });
+      if (clsCmp !== 0) return clsCmp;
+      return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
+    });
+  }, [baseResults]);
 
   const handlePrintList = () => {
     setPreviewResult(null);
@@ -252,72 +228,6 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
         </div>
       </div>
 
-      {/* Super Admin Grade Search Bar (A+, A, B+, B, C, D) */}
-      <div className="no-print bg-white border border-slate-200/80 rounded-xl p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <Award className="w-4 h-4 text-[#0e2a82]" />
-            <h2 className="text-sm font-bold text-slate-900">
-              Grade Search {isSuperAdmin ? '(All Classes)' : `(${authUser.assignedClass})`}
-            </h2>
-          </div>
-          {selectedGrade !== 'ALL' && (
-            <button
-              type="button"
-              onClick={() => setSelectedGrade('ALL')}
-              className="text-xs font-semibold text-[#0e2a82] hover:underline cursor-pointer"
-            >
-              Clear Grade Filter
-            </button>
-          )}
-        </div>
-        <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
-          <button
-            type="button"
-            onClick={() => setSelectedGrade('ALL')}
-            className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
-              selectedGrade === 'ALL'
-                ? 'bg-[#0e2a82] text-white border-[#0e2a82]'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <div className="text-xs font-bold">All Grades</div>
-            <div
-              className={`text-sm font-extrabold tabular-nums ${
-                selectedGrade === 'ALL' ? 'text-blue-100' : 'text-slate-900'
-              }`}
-            >
-              {baseResults.length}
-            </div>
-          </button>
-
-          {ALL_GRADES.map((g) => {
-            const active = selectedGrade === g;
-            return (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setSelectedGrade(active ? 'ALL' : g)}
-                className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#0e2a82] text-white border-[#0e2a82]'
-                    : 'bg-white text-slate-800 border-slate-200 hover:border-[#0e2a82]/40'
-                }`}
-              >
-                <div className="text-xs font-bold">Grade {g}</div>
-                <div
-                  className={`text-sm font-extrabold tabular-nums ${
-                    active ? 'text-amber-300' : 'text-[#0e2a82]'
-                  }`}
-                >
-                  {gradeCounts[g]}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Main Results Table Card */}
       <div
         className={`bg-white border border-slate-200/80 rounded-xl p-5 shadow-xs ${
@@ -326,7 +236,6 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
       >
         <h2 className="text-center text-base font-extrabold text-[#0e2a82] mb-4">
           {settings.schoolName} — {effectiveClass === 'ALL' ? 'All Classes' : effectiveClass}
-          {selectedGrade !== 'ALL' ? ` · Grade ${selectedGrade}` : ''}
           {selectedExam !== 'ALL'
             ? ` · ${
                 selectedExam === 'HALF YEARLY EXAMINATION'
@@ -343,7 +252,6 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           <div className="py-14 text-center">
             <p className="text-sm font-medium text-slate-600 mb-3">
               No result cards found
-              {selectedGrade !== 'ALL' ? ` with Grade ${selectedGrade}` : ''}
               {effectiveClass !== 'ALL' ? ` in ${effectiveClass}` : ''}.
             </p>
             <button
