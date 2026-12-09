@@ -451,6 +451,33 @@ export function todayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function findMatchingStudentResult(
+  student: StudentRecord,
+  results: ResultCardRecord[],
+  examName?: string
+): ResultCardRecord | undefined {
+  const normExam = examName?.trim().toUpperCase();
+  const normClass = student.className.trim().toLowerCase();
+  const normRoll = student.rollNo.trim().toLowerCase();
+  const normName = student.name.trim().toLowerCase();
+
+  return results.find((r) => {
+    if (normExam && r.examName.trim().toUpperCase() !== normExam) {
+      return false;
+    }
+    if (r.studentId && r.studentId === student.id) {
+      return true;
+    }
+    if (r.className.trim().toLowerCase() !== normClass) {
+      return false;
+    }
+    if (normRoll && r.rollNo.trim().toLowerCase() === normRoll) {
+      return true;
+    }
+    return Boolean(normName && r.studentName.trim().toLowerCase() === normName);
+  });
+}
+
 export const REPORT_CARD_HEADER_URL = '/assets/report-card/header-banner.png';
 export const REPORT_CARD_FOOTER_URL = '/assets/report-card/footer-banner.png';
 export const SCHOOL_EMBLEM_URL = '/assets/aistudio/3622_2a6ac1de.jpg';

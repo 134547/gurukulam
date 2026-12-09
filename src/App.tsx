@@ -403,6 +403,7 @@ function SchoolPortalApp() {
               editingResult={editingResult}
               prefillStudent={prefillStudent}
               students={students}
+              results={results}
               classes={classes}
               exams={exams}
               settings={settings}
@@ -428,6 +429,7 @@ function SchoolPortalApp() {
             <StudentsView
               authUser={authUser}
               students={students}
+              results={results}
               classes={classes}
               settings={settings}
               onSaveStudent={async (id, form) => {

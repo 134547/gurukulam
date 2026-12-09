@@ -18,6 +18,7 @@ import {
   DEFAULT_SECTIONS,
   DEFAULT_SUBJECT_NAMES,
   ExaminationRecord,
+  findMatchingStudentResult,
   getAllAvailableClasses,
   getSubjectPassFailLabel,
   getSubjectPassMarks,
@@ -36,6 +37,7 @@ interface ResultCardMakerProps {
   editingResult: ResultCardRecord | null;
   prefillStudent: StudentRecord | null;
   students: StudentRecord[];
+  results: ResultCardRecord[];
   classes: SchoolClass[];
   exams: ExaminationRecord[];
   settings: SchoolSettings;
@@ -90,6 +92,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   editingResult,
   prefillStudent,
   students,
+  results,
   classes,
   exams,
   settings,
@@ -220,6 +223,55 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
       ...prev,
       subjects: prev.subjects.filter((_, i) => i !== idx),
     }));
+  };
+
+  const completedStudentResultMap = useMemo(() => {
+    const map = new Map<string, ResultCardRecord>();
+    for (const stu of students) {
+      const match = findMatchingStudentResult(stu, results, draft.examName);
+      if (match) map.set(stu.id, match);
+    }
+    return map;
+  }, [students, results, draft.examName]);
+
+  const selectedExistingResult = useMemo(() => {
+    if (!linkedStudentId) return undefined;
+    return completedStudentResultMap.get(linkedStudentId);
+  }, [linkedStudentId, completedStudentResultMap]);
+
+  const handleLoadExistingResult = (res: ResultCardRecord) => {
+    setActiveResultId(res.id);
+    setLinkedStudentId(res.studentId || linkedStudentId);
+    setDraft({
+      studentName: res.studentName,
+      className: isClassAdmin ? authUser.assignedClass : res.className,
+      section: res.section,
+      admissionNo: res.admissionNo,
+      rollNo: res.rollNo,
+      fatherName: res.fatherName,
+      motherName: res.motherName,
+      session: res.session,
+      examName: res.examName,
+      subjects:
+        res.subjects.length > 0
+          ? res.subjects.map((s) => ({ ...s }))
+          : DEFAULT_SUBJECT_NAMES.map((name) => ({
+              name,
+              maxMarks: 100,
+              obtainedMarks: 0,
+              remarks: '',
+            })),
+      heightFeet: res.heightFeet,
+      weightKg: res.weightKg,
+      uniform: res.uniform,
+      hair: res.hair,
+      nail: res.nail,
+      shoes: res.shoes,
+      attendance: res.attendance,
+      homeWork: res.homeWork,
+      handWriting: res.handWriting,
+    });
+    setFeedback({ type: 'success', text: `Loaded saved result for ${res.studentName}.` });
   };
 
   const handlePickStudent = (studentId: string) => {
@@ -400,22 +452,49 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
             </div>
 
             {students.length > 0 && (
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                  Quick Fill from Student Directory
-                </label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[11px] font-semibold text-slate-500">
+                    Quick Fill from Student Directory
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md tabular-nums">
+                    <Check className="w-3 h-3" />
+                    {completedStudentResultMap.size}/{students.length} Done
+                  </span>
+                </div>
                 <select
                   value={linkedStudentId}
                   onChange={(e) => handlePickStudent(e.target.value)}
                   className="w-full h-9 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#0e2a82]"
                 >
                   <option value="">-- Select student (optional) --</option>
-                  {students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} — {s.className} ({s.section}) · Roll {s.rollNo}
-                    </option>
-                  ))}
+                  {students.map((s) => {
+                    const done = completedStudentResultMap.has(s.id);
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {done ? '✓ ' : ''}
+                        {s.name} — {s.className} ({s.section}) · Roll {s.rollNo}
+                        {done ? ' [Done]' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
+                {selectedExistingResult && selectedExistingResult.id !== activeResultId && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      Result ban chuka hai ({selectedExistingResult.percentage.toFixed(1)}% ·{' '}
+                      {selectedExistingResult.grade})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadExistingResult(selectedExistingResult)}
+                      className="px-2 py-1 rounded bg-emerald-600 text-white font-bold hover:bg-emerald-700 cursor-pointer shrink-0"
+                    >
+                      Edit Saved
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   Camera,
   Check,
+  CheckCircle2,
   Clock,
   Eye,
   FilePlus2,
@@ -30,6 +31,7 @@ import {
   DEFAULT_SECTIONS,
   DEFAULT_SUBJECT_NAMES,
   ExaminationRecord,
+  findMatchingStudentResult,
   getAllAvailableClasses,
   isWithinAttendanceWindow,
   ResultCardRecord,
@@ -129,6 +131,7 @@ const ConfirmDeleteModal: React.FC<ConfirmModalProps> = ({
 interface StudentsViewProps {
   authUser: AuthUser;
   students: StudentRecord[];
+  results: ResultCardRecord[];
   classes: SchoolClass[];
   settings: SchoolSettings;
   onSaveStudent: (
@@ -148,6 +151,7 @@ interface StudentsViewProps {
 export const StudentsView: React.FC<StudentsViewProps> = ({
   authUser,
   students,
+  results,
   classes,
   settings,
   onSaveStudent,
@@ -717,7 +721,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       <td className="py-3 px-3 font-bold text-[#0e2a82] tabular-nums">
                         {s.rollNo}
                       </td>
-                      <td className="py-3 px-3 font-semibold text-slate-900">{s.name}</td>
+                      <td className="py-3 px-3 font-semibold text-slate-900">
+                        {(() => {
+                          const existingRes = findMatchingStudentResult(s, results);
+                          return (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>{s.name}</span>
+                              {existingRes && (
+                                <span
+                                  title={`Result Created (${existingRes.examName} · ${existingRes.grade})`}
+                                  className="inline-flex items-center text-emerald-600"
+                                >
+                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })()}
+                      </td>
                       <td className="py-3 px-3 text-slate-700">
                         {s.className} · {s.section}
                       </td>
@@ -760,15 +781,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onMakeResultForStudent(s)}
-                            title="Create Result Card"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md bg-blue-50 text-[#0e2a82] hover:bg-blue-100 cursor-pointer"
-                          >
-                            <FilePlus2 className="w-3.5 h-3.5" />
-                            Result
-                          </button>
+                          {(() => {
+                            const hasResult = Boolean(findMatchingStudentResult(s, results));
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => onMakeResultForStudent(s)}
+                                title={hasResult ? 'Result Created — Open Result Card' : 'Create Result Card'}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md cursor-pointer ${
+                                  hasResult
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-blue-50 text-[#0e2a82] hover:bg-blue-100'
+                                }`}
+                              >
+                                {hasResult ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <FilePlus2 className="w-3.5 h-3.5" />
+                                )}
+                                Result
+                              </button>
+                            );
+                          })()}
                         </div>
                       </td>
                     </tr>
@@ -2078,58 +2112,77 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {viewingClassStudents.map((stu) => (
-                      <tr key={stu.id} className="hover:bg-slate-50/70">
-                        <td className="py-2.5 px-4 font-bold text-[#0e2a82] tabular-nums">
-                          {stu.rollNo}
-                        </td>
-                        <td className="py-2.5 px-4 font-semibold text-slate-900">
-                          {stu.name}
-                          {stu.admissionNo && (
-                            <span className="block text-[11px] text-slate-400 font-mono-num">
-                              Adm: {stu.admissionNo}
+                    {viewingClassStudents.map((stu) => {
+                      const hasResult = Boolean(findMatchingStudentResult(stu, results));
+                      return (
+                        <tr key={stu.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-4 font-bold text-[#0e2a82] tabular-nums">
+                            {stu.rollNo}
+                          </td>
+                          <td className="py-2.5 px-4 font-semibold text-slate-900">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>{stu.name}</span>
+                              {hasResult && (
+                                <span title="Result Created" className="text-emerald-600">
+                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                </span>
+                              )}
                             </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4 text-slate-700">{stu.section}</td>
-                        <td className="py-2.5 px-4 text-slate-700">{stu.fatherName || '—'}</td>
-                        <td className="py-2.5 px-4 font-mono-num text-xs text-slate-600">
-                          {stu.phone || '—'}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <span
-                            className={`text-xs font-semibold ${
-                              stu.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
-                            }`}
-                          >
-                            {stu.status}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setViewingClassStudent(stu)}
-                              title="View Student Info"
-                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            {stu.admissionNo && (
+                              <span className="block text-[11px] text-slate-400 font-mono-num">
+                                Adm: {stu.admissionNo}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 text-slate-700">{stu.section}</td>
+                          <td className="py-2.5 px-4 text-slate-700">{stu.fatherName || '—'}</td>
+                          <td className="py-2.5 px-4 font-mono-num text-xs text-slate-600">
+                            {stu.phone || '—'}
+                          </td>
+                          <td className="py-2.5 px-4">
+                            <span
+                              className={`text-xs font-semibold ${
+                                stu.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
+                              }`}
                             >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setViewingClass(null);
-                                onMakeResultForStudent(stu);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-50 text-[#0e2a82] hover:bg-blue-100 cursor-pointer"
-                            >
-                              <FilePlus2 className="w-3.5 h-3.5" />
-                              Result
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              {stu.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setViewingClassStudent(stu)}
+                                title="View Student Info"
+                                className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setViewingClass(null);
+                                  onMakeResultForStudent(stu);
+                                }}
+                                title={hasResult ? 'Result Created — Open Result Card' : 'Create Result Card'}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                                  hasResult
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-blue-50 text-[#0e2a82] hover:bg-blue-100'
+                                }`}
+                              >
+                                {hasResult ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <FilePlus2 className="w-3.5 h-3.5" />
+                                )}
+                                Result
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
