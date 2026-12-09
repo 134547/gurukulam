@@ -28,7 +28,7 @@ export const CircularProgressRing: React.FC<CircularProgressRingProps> = ({
       ? '#16a34a'
       : clamped >= 50
         ? '#0e63d6'
-        : clamped >= 35
+        : clamped >= 33
           ? '#d97706'
           : '#dc2626');
 

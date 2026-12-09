@@ -636,6 +636,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ))}
               </select>
             )}
+
+            <button
+              type="button"
+              onClick={() => onNavigate('grade')}
+              className="px-2.5 py-1.5 rounded-lg bg-[#0e2a82]/10 hover:bg-[#0e2a82]/15 text-[#0e2a82] text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              Open Full Grade
+            </button>
           </div>
         </div>
 

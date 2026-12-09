@@ -7,6 +7,7 @@ export type NavTab =
   | 'attendance'
   | 'examinations'
   | 'results'
+  | 'grade'
   | 'result-maker'
   | 'reports'
   | 'activity-logs'
@@ -271,7 +272,7 @@ export const DEFAULT_SCHOOL_SETTINGS: Omit<SchoolSettings, 'id' | 'ownerId'> = {
   address: 'Near Block, Behind the Pintu Hotel, Chainpur, Palamu, Jharkhand',
   defaultSession: '2026-27',
   defaultExam: 'HALF YEARLY EXAMINATION',
-  passPercentage: 35,
+  passPercentage: 33,
   attendanceStartTime: '07:00',
   attendanceEndTime: '17:00',
   attendanceTimeEnabled: true,
@@ -293,22 +294,26 @@ export function calculateSubjectGrade(obtained: number, max: number): GradeValue
   return calculateGrade(pct);
 }
 
+export function getSubjectPassMarks(max: number, passMarks = 33): number {
+  if (max <= 0) return 0;
+  if (max === 100) return passMarks;
+  if (max === 50 && passMarks === 33) return 17;
+  return Math.ceil((passMarks / 100) * max);
+}
+
 export function isSubjectPassing(
   obtained: number,
   max: number,
-  passMarks = 35
+  passMarks = 33
 ): boolean {
   if (max <= 0) return true;
-  if (max === 100) {
-    return obtained >= passMarks;
-  }
-  const required = (passMarks / 100) * max;
+  const required = getSubjectPassMarks(max, passMarks);
   return obtained >= required;
 }
 
 export function getSubjectPassFailLabel(
   sub: SubjectMark,
-  passMarks = 35,
+  passMarks = 33,
   hasAnyScore = false
 ): PassStatus | '' {
   if (sub.maxMarks <= 0) return '';
@@ -318,7 +323,7 @@ export function getSubjectPassFailLabel(
 
 export function computeResultTotals(
   subjects: SubjectMark[],
-  passPercentage = 35
+  passPercentage = 33
 ): {
   totalMax: number;
   totalObtained: number;

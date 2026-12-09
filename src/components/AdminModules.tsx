@@ -476,7 +476,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Passing Marks / Percentage (Default 35)
+              Passing Marks / Percentage (Default 33 — 33/100, 17/50)
             </label>
             <input
               type="number"

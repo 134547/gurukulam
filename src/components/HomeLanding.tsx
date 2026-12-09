@@ -282,7 +282,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               </div>
               <div className="py-4 space-y-1">
                 <h3 className="text-base font-bold text-slate-900">
-                  02. Three-Term Evaluation &amp; 35-Mark Standard
+                  02. Three-Term Evaluation &amp; {passPercentage}-Mark Standard
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
                   Regular assessment through Middle Examination, Half Yearly Examination, and Final

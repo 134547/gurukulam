@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Award,
   BarChart3,
   BookOpen,
   Building2,
@@ -49,6 +50,7 @@ import { HomeLanding } from './components/HomeLanding';
 import { AuthGate } from './components/AuthGate';
 import { ProfileView } from './components/ProfileView';
 import { DashboardView } from './components/DashboardView';
+import { GradeView } from './components/GradeView';
 import { ResultsListView } from './components/ResultsListView';
 import { ResultCardMaker } from './components/ResultCardMaker';
 import {
@@ -76,6 +78,7 @@ const SIDEBAR_ITEMS: NavItem[] = [
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'results', label: 'Results', icon: Trophy },
+  { id: 'grade', label: 'Grade', icon: Award },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
   { id: 'profile', label: 'My Profile', icon: UserCircle2 },
@@ -382,6 +385,15 @@ function SchoolPortalApp() {
                 await deleteResultCardApi(id);
                 await refreshData();
               }}
+            />
+          )}
+
+          {activeTab === 'grade' && (
+            <GradeView
+              authUser={authUser}
+              results={results}
+              classes={classes}
+              onOpenResult={handleEditResult}
             />
           )}
 

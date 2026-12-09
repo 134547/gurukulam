@@ -20,6 +20,7 @@ import {
   ExaminationRecord,
   getAllAvailableClasses,
   getSubjectPassFailLabel,
+  getSubjectPassMarks,
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
@@ -710,7 +711,9 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   </span>
                   {totals.failedSubjectsCount > 0 && totals.totalObtained > 0 && (
                     <span className="block text-[11px] font-semibold text-red-600 mt-0.5">
-                      {totals.failedSubjectsCount} subject(s) below {settings.passPercentage} marks
+                      {totals.failedSubjectsCount} subject(s) below pass marks (
+                      {getSubjectPassMarks(100, settings.passPercentage)}/100,{' '}
+                      {getSubjectPassMarks(50, settings.passPercentage)}/50)
                     </span>
                   )}
                 </div>

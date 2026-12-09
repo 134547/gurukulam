@@ -628,7 +628,7 @@ async function migrateLegacyJsonIfEmpty(): Promise<void> {
         address: merged.address,
         default_session: merged.defaultSession,
         default_exam: merged.defaultExam,
-        pass_percentage: Number(merged.passPercentage) || 35,
+        pass_percentage: Number(merged.passPercentage) || 33,
         attendance_start_time: merged.attendanceStartTime,
         attendance_end_time: merged.attendanceEndTime,
         attendance_time_enabled: Boolean(merged.attendanceTimeEnabled),
@@ -858,7 +858,7 @@ export async function ensureSchoolInitialized(): Promise<void> {
 
       const { data: settingsRows, error: settingsErr } = await supabase
         .from('school_settings')
-        .select('id')
+        .select('id, pass_percentage')
         .eq('id', 'settings_default')
         .limit(1);
       if (settingsErr) throw settingsErr;
@@ -887,6 +887,11 @@ export async function ensureSchoolInitialized(): Promise<void> {
           { onConflict: 'id', ignoreDuplicates: true }
         );
         if (insertSetErr) throw insertSetErr;
+      } else if (settingsRows[0].pass_percentage === 35) {
+        await supabase
+          .from('school_settings')
+          .update({ pass_percentage: 33, updated_at: nowLabel() })
+          .eq('id', 'settings_default');
       }
 
       const { data: existingExams, error: examErr } = await supabase
