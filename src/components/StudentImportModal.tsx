@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
+  Download,
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   Loader2,
+  Plus,
   Trash2,
   Upload,
   X,
@@ -18,6 +20,8 @@ import {
 } from '../types/school';
 import {
   bulkImportStudentsApi,
+  downloadStudentExcelTemplate,
+  excelFileToPlainText,
   ExtractedStudentDraft,
   extractStudentsFromFileApi,
   parseStudentsFromExcel,
@@ -41,6 +45,15 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('Could not read file.'));
     reader.readAsDataURL(file);
   });
+}
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
 }
 
 export const StudentImportModal: React.FC<StudentImportModalProps> = ({
@@ -82,7 +95,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
 
     try {
       const ext = file.name.toLowerCase().split('.').pop() || '';
-      const isExcel = ['xlsx', 'xls', 'csv'].includes(ext);
+      const isExcel = ['xlsx', 'xls', 'csv', 'tsv', 'ods'].includes(ext);
       const isPdfOrImage =
         file.type === 'application/pdf' ||
         file.type.startsWith('image/') ||
@@ -95,6 +108,23 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
           file,
           isClassAdmin ? authUser.assignedClass : 'CLASS 1'
         );
+
+        // Smart AI fallback if spreadsheet has an unusual layout (e.g., card layout or non-English headers)
+        if (extracted.length === 0) {
+          const plainCsv = await excelFileToPlainText(file);
+          if (plainCsv.trim().length > 0) {
+            try {
+              const res = await extractStudentsFromFileApi({
+                mimeType: 'text/csv',
+                base64Data: utf8ToBase64(plainCsv),
+                fileName: file.name,
+              });
+              extracted = res.students;
+            } catch {
+              // Keep extracted empty and show clear guidance below
+            }
+          }
+        }
       } else if (isPdfOrImage) {
         if (file.size > 10 * 1024 * 1024) {
           throw new Error('File must be under 10MB.');
@@ -116,14 +146,17 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
         });
         extracted = res.students;
       } else {
-        throw new Error('Unsupported file type. Upload Excel (.xlsx, .xls, .csv), PDF, or Image.');
+        throw new Error(
+          'Unsupported file type. Upload Excel (.xlsx, .xls, .csv), PDF, or Image (.jpg, .png).'
+        );
       }
 
       if (extracted.length === 0) {
-        setError('No student rows could be detected in this file. Please check the file content.');
+        setError(
+          'Could not detect student rows in this file. Make sure the file is not empty or password-protected, or download the sample Excel template above.'
+        );
         setRows([]);
       } else {
-        // For Class Admin, keep only their assigned class if mixed file was uploaded
         if (isClassAdmin) {
           const assigned = normalizeClassName(authUser.assignedClass);
           const matched = extracted.filter((r) => normalizeClassName(r.className) === assigned);
@@ -153,12 +186,38 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
     setRows((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const addEmptyRow = () => {
+    setRows((prev) => [
+      ...prev,
+      {
+        name: '',
+        className: isClassAdmin ? authUser.assignedClass : prev[prev.length - 1]?.className || 'CLASS 1',
+        section: 'A',
+        rollNo: String(prev.length + 1).padStart(2, '0'),
+        admissionNo: '',
+        fatherName: '',
+        motherName: '',
+        phone: '',
+        gender: 'Male',
+      },
+    ]);
+  };
+
+  const applyClassToAll = (nextClass: string) => {
+    if (!nextClass) return;
+    setRows((prev) => prev.map((r) => ({ ...r, className: nextClass })));
+  };
+
   const handleImport = async () => {
-    if (rows.length === 0) return;
+    const validRows = rows.filter((r) => r.name.trim().length > 0);
+    if (validRows.length === 0) {
+      setError('Please enter at least one student name before importing.');
+      return;
+    }
     setImporting(true);
     setError(null);
     try {
-      const res = await bulkImportStudentsApi(rows);
+      const res = await bulkImportStudentsApi(validRows);
       setSuccessMsg(
         `Successfully imported ${res.importedCount} student(s).${
           res.skippedOtherClass > 0
@@ -185,17 +244,27 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
               Import Students (Excel, PDF, or Image)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Upload any single-class or all-class sheet — classes and student details are detected
-              and filled automatically.
+              Upload any single-class or all-class sheet — title banners, multiple sheets, classes,
+              and student details are auto-detected.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={downloadStudentExcelTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Sample Excel
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -204,7 +273,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
           <label className="block border-2 border-dashed border-slate-300 hover:border-[#0e2a82] rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/60">
             <input
               type="file"
-              accept=".xlsx,.xls,.csv,.pdf,image/png,image/jpeg,image/webp"
+              accept=".xlsx,.xls,.csv,.tsv,.ods,.pdf,image/png,image/jpeg,image/webp"
               onChange={handleFileChange}
               disabled={parsing || importing}
               className="hidden"
@@ -227,9 +296,8 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                   Click to choose Excel (.xlsx/.xls/.csv), PDF, or Image (.jpg/.png)
                 </div>
                 <p className="text-xs text-slate-500 max-w-lg">
-                  Supports mixed all-class files: each student&apos;s Class, Section, Roll No.,
-                  Admission No., Father&apos;s Name, Mother&apos;s Name, and Phone will be
-                  auto-detected.
+                  Works with school title rows, multi-sheet workbooks, mixed all-class lists, or
+                  scanned PDF/image registers.
                 </p>
               </div>
             )}
@@ -255,16 +323,44 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 <div className="text-sm font-bold text-slate-900">
                   Auto-Detected {rows.length} Student(s) across {classBreakdown.length} Class(es)
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {classBreakdown.map(([cls, count]) => (
-                    <span
-                      key={cls}
-                      className="px-2.5 py-1 rounded-md bg-blue-50 text-[#0e2a82] text-xs font-bold border border-blue-100"
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isClassAdmin && (
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        applyClassToAll(e.target.value);
+                        e.target.value = '';
+                      }}
+                      className="h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 bg-white"
                     >
-                      {cls}: {count}
-                    </span>
-                  ))}
+                      <option value="">Set Class for All...</option>
+                      {classOptions.map((c) => (
+                        <option key={c} value={c}>
+                          Apply {c} to All
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={addEmptyRow}
+                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Row
+                  </button>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {classBreakdown.map(([cls, count]) => (
+                  <span
+                    key={cls}
+                    className="px-2.5 py-1 rounded-md bg-blue-50 text-[#0e2a82] text-xs font-bold border border-blue-100"
+                  >
+                    {cls}: {count}
+                  </span>
+                ))}
               </div>
 
               <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[340px]">

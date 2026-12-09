@@ -2,17 +2,15 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getSupabaseClient, SupabaseConfigError } from './supabaseClient.ts';
-import {
+import type {
   ActivityLogRecord,
   AttendanceEntry,
   AttendanceRecord,
   ClassAdminAccount,
-  DEFAULT_SCHOOL_SETTINGS,
   ExaminationRecord,
   GradeValue,
   PassStatus,
   ResultCardRecord,
-  sanitizeStr,
   SchoolClass,
   SchoolSettings,
   StudentRecord,
@@ -20,6 +18,7 @@ import {
   TeacherAttendanceRecord,
   TeacherRecord,
 } from '../types/school.ts';
+import { DEFAULT_SCHOOL_SETTINGS, sanitizeStr } from '../types/school.ts';
 
 export interface StoredSuperAdmin {
   id: string;
@@ -1320,26 +1319,29 @@ export async function insertStudentsBulk(records: StudentRecord[]): Promise<void
   try {
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
-    const { error } = await supabase.from('students').insert(
-      records.map((r) => ({
-        id: r.id,
-        owner_id: r.ownerId,
-        name: r.name,
-        class_name: r.className,
-        section: r.section,
-        roll_no: r.rollNo,
-        admission_no: r.admissionNo,
-        father_name: r.fatherName,
-        mother_name: r.motherName,
-        phone: r.phone,
-        gender: r.gender,
-        session: r.session,
-        status: r.status,
-        created_at: String(r.createdAt || nowLabel()),
-        updated_at: String(r.updatedAt || nowLabel()),
-      }))
-    );
-    if (error) throw error;
+    const mapped = records.map((r) => ({
+      id: r.id,
+      owner_id: r.ownerId,
+      name: r.name,
+      class_name: r.className,
+      section: r.section,
+      roll_no: r.rollNo,
+      admission_no: r.admissionNo,
+      father_name: r.fatherName,
+      mother_name: r.motherName,
+      phone: r.phone,
+      gender: r.gender,
+      session: r.session,
+      status: r.status,
+      created_at: String(r.createdAt || nowLabel()),
+      updated_at: String(r.updatedAt || nowLabel()),
+    }));
+
+    const chunkSize = 200;
+    for (let i = 0; i < mapped.length; i += chunkSize) {
+      const { error } = await supabase.from('students').insert(mapped.slice(i, i + chunkSize));
+      if (error) throw error;
+    }
   } catch (err) {
     wrapDbError('insertStudentsBulk', err);
   }

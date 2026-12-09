@@ -28,11 +28,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
   const [error, setError] = useState<string | null>(null);
   const [emblemErr, setEmblemErr] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    fetchAuthStatus()
+  const loadAuthStatus = React.useCallback(() => {
+    setLoadingStatus(true);
+    setStatusError(null);
+    return fetchAuthStatus()
       .then((res) => {
-        if (!active) return;
         setStatus(res);
         if (res.needsSuperAdminSetup) {
           setUsername(res.defaultUsername || 'shamshad');
@@ -42,16 +42,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
         }
       })
       .catch((err) => {
-        if (!active) return;
         setStatusError(err instanceof Error ? err.message : 'Unable to reach school server.');
       })
       .finally(() => {
-        if (active) setLoadingStatus(false);
+        setLoadingStatus(false);
       });
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    loadAuthStatus();
+  }, [loadAuthStatus]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,8 +142,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           {loadingStatus ? (
             <div className="py-10 text-center text-sm text-slate-500">Connecting to portal...</div>
           ) : statusError ? (
-            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 text-center">
-              {statusError}
+            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 text-center space-y-3">
+              <div>{statusError}</div>
+              <button
+                type="button"
+                onClick={loadAuthStatus}
+                className="inline-flex items-center justify-center px-4 py-1.5 rounded-lg bg-[#0e2a82] text-white text-xs font-bold hover:bg-[#0b2166] cursor-pointer"
+              >
+                Retry Connection
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">

@@ -1,29 +1,32 @@
 import 'dotenv/config';
 import crypto from 'crypto';
 import path from 'path';
-import express, { NextFunction, Request, Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
-import {
+import type {
   AttendanceRecord,
   AuthUser,
-  clampNum,
   ClassAdminAccount,
-  computeResultTotals,
-  DEFAULT_SCHOOL_SETTINGS,
-  DEFAULT_SUBJECT_NAMES,
   ExaminationRecord,
-  isWithinAttendanceWindow,
-  normalizeClassName,
   ResultCardRecord,
-  sanitizeStr,
   SchoolClass,
   StudentRecord,
   SubjectMark,
   TeacherAttendanceRecord,
   TeacherRecord,
-  todayIsoDate,
   UserRole,
 } from './src/types/school.ts';
+import {
+  clampNum,
+  computeResultTotals,
+  DEFAULT_SCHOOL_SETTINGS,
+  DEFAULT_SUBJECT_NAMES,
+  isWithinAttendanceWindow,
+  normalizeClassName,
+  sanitizeStr,
+  todayIsoDate,
+} from './src/types/school.ts';
+import type { StoredClassAdmin } from './src/db/schoolRepo.ts';
 import {
   appendActivityLog,
   createClassAdminRecord,
@@ -67,7 +70,6 @@ import {
   nowLabel,
   resetSchoolRecords,
   saveSettings,
-  StoredClassAdmin,
   updateClassAdminRecord,
   updateSuperAdmin,
   updateTeacherAttendanceStatus,
@@ -86,7 +88,7 @@ interface AuthedRequest extends Request {
   authUser?: AuthUser;
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const SESSION_SECRET =
   (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim()) ||
   crypto.randomBytes(32).toString('hex');
@@ -1005,7 +1007,7 @@ app.post('/api/students/bulk', requireAuth, async (req: AuthedRequest, res) => {
     const imported: StudentRecord[] = [];
     let skippedOtherClass = 0;
 
-    for (const raw of items.slice(0, 500)) {
+    for (const raw of items.slice(0, 1500)) {
       const item = (raw ?? {}) as Record<string, unknown>;
       const name = sanitizeStr(String(item.name || ''), 120);
       if (!name) continue;
@@ -1617,13 +1619,22 @@ app.put('/api/teacher-attendance/:id', requireAuth, async (req: AuthedRequest, r
 // ---------- PDF / IMAGE STUDENT EXTRACTION ----------
 
 app.post('/api/extract-students', requireAuth, async (req: AuthedRequest, res) => {
-  const mimeType = String(req.body?.mimeType || '');
+  const rawMime = String(req.body?.mimeType || '').toLowerCase();
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
   const base64Data = String(req.body?.base64Data || '');
-  const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+  const fileName = sanitizeStr(String(req.body?.fileName || ''), 120);
+  const allowedMimes = [
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'text/csv',
+    'text/plain',
+  ];
 
   if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
     res.status(400).json({
-      error: 'Please upload a valid PDF, PNG, JPG, or WebP file under 10MB.',
+      error: 'Please upload a valid Excel, CSV, PDF, PNG, JPG, or WebP file under 10MB.',
     });
     return;
   }
@@ -1638,24 +1649,26 @@ app.post('/api/extract-students', requireAuth, async (req: AuthedRequest, res) =
   }
 
   try {
+    const isTextDoc = mimeType === 'text/csv' || mimeType === 'text/plain';
+    const textBody = isTextDoc
+      ? Buffer.from(base64Data, 'base64').toString('utf8').slice(0, 120_000)
+      : '';
+
+    const promptText =
+      `Extract ALL student records from this school document (file name: "${fileName || 'uploaded_file'}"). ` +
+      'The document may be a table, admission register, attendance list, scanned sheet, multi-class spreadsheet, or handwritten list, and headers may be in English or Hindi. ' +
+      'The document may contain students from multiple different classes mixed together, separated by sheet names, or grouped under class headings. ' +
+      'Automatically detect the class name for every student (e.g. NURSERY, CLASS L.K.G, CLASS U.K.G, CLASS 1, CLASS 2, ..., CLASS 10) ' +
+      'and fill all available fields: name, className, section (default A), rollNo, admissionNo, fatherName, motherName, phone, gender (Male/Female/Other). ' +
+      'Do NOT skip any student row. Return ONLY a clean JSON array of student objects.';
+
+    const parts = isTextDoc
+      ? [{ text: `${promptText}\n\nDOCUMENT CONTENT:\n${textBody}` }]
+      : [{ text: promptText }, { inlineData: { mimeType, data: base64Data } }];
+
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text:
-                'Extract ALL student records from this school document (PDF or image). ' +
-                'The document may contain students from multiple different classes mixed together or grouped under class headings. ' +
-                'Automatically detect the class name for every student (e.g. NURSERY, CLASS L.K.G, CLASS U.K.G, CLASS 1, CLASS 2, ..., CLASS 10) ' +
-                'and fill all available fields: name, className, section (default A), rollNo, admissionNo, fatherName, motherName, phone, gender (Male/Female/Other). ' +
-                'Return a clean JSON array of student objects.',
-            },
-            { inlineData: { mimeType, data: base64Data } },
-          ],
-        },
-      ],
+      contents: [{ role: 'user', parts }],
       config: {
         responseMimeType: 'application/json',
         responseSchema: {
@@ -1679,8 +1692,20 @@ app.post('/api/extract-students', requireAuth, async (req: AuthedRequest, res) =
       },
     });
 
-    const parsed = JSON.parse(response.text || '[]') as Array<Record<string, unknown>>;
-    const normalized = (Array.isArray(parsed) ? parsed : [])
+    const rawText = String(response.text || '[]')
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const rawParsed = JSON.parse(rawText || '[]') as unknown;
+    const list: Array<Record<string, unknown>> = Array.isArray(rawParsed)
+      ? (rawParsed as Array<Record<string, unknown>>)
+      : rawParsed &&
+          typeof rawParsed === 'object' &&
+          Array.isArray((rawParsed as { students?: unknown }).students)
+        ? ((rawParsed as { students: Array<Record<string, unknown>> }).students)
+        : [];
+
+    const normalized = list
       .filter((r) => String(r?.name || '').trim().length > 0)
       .map((r, idx) => ({
         name: sanitizeStr(String(r.name || ''), 120),
@@ -1917,6 +1942,11 @@ app.post('/api/admin/reset-data', requireAuth, requireSuperAdmin, async (req: Au
   } catch (err) {
     sendRouteError(res, 'POST /api/admin/reset-data', err);
   }
+});
+
+// Catch unknown API endpoints with JSON 404 instead of SPA HTML
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
 });
 
 // ================= STATIC / VITE MIDDLEWARE =================

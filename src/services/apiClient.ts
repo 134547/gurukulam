@@ -334,30 +334,382 @@ export function resetAllDataApi(): Promise<{ ok: boolean }> {
   return apiRequest<{ ok: boolean }>('/api/admin/reset-data', { method: 'POST' });
 }
 
-function findFieldValue(row: Record<string, unknown>, aliases: string[]): string {
-  const keys = Object.keys(row);
-  for (const alias of aliases) {
-    const exact = keys.find((k) => k.trim().toLowerCase() === alias);
-    if (exact && row[exact] !== undefined && row[exact] !== null && String(row[exact]).trim()) {
-      return String(row[exact]).trim();
-    }
-  }
-  for (const alias of aliases) {
-    const partial = keys.find((k) => k.trim().toLowerCase().includes(alias));
-    if (partial && row[partial] !== undefined && row[partial] !== null && String(row[partial]).trim()) {
-      return String(row[partial]).trim();
-    }
-  }
-  return '';
+function normalizeHeaderCell(raw: unknown): string {
+  return String(raw ?? '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
-function detectClassFromSheetName(sheetName: string): string | null {
-  const trimmed = sheetName.trim();
-  if (!trimmed || /^sheet\s*\d*$/i.test(trimmed)) return null;
-  if (/^(class|nur|l\.?k\.?g|u\.?k\.?g|std|grade|\d{1,2})/i.test(trimmed)) {
-    return normalizeClassName(trimmed);
+function cleanCellText(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitClassAndSection(
+  rawClass: string,
+  explicitSection: string
+): { className: string; section: string } {
+  const cleaned = cleanCellText(rawClass).toUpperCase();
+  let section = sanitizeStr(explicitSection, 10).toUpperCase();
+
+  if (!cleaned) {
+    return { className: '', section: section || 'A' };
   }
+
+  // Match patterns like "CLASS 1 - B", "CLASS 1 (B)", "5 A", "5-B", "LKG-A", "IV B", "1A"
+  const secSuffixMatch = cleaned.match(
+    /^(.+?)(?:[\s\-/(),]+(?:SEC(?:TION)?[\s.\-:]*)?([A-D])|\s*\(([A-D])\)|(\d{1,2})([A-D]))$/i
+  );
+
+  let classPart = cleaned;
+  if (secSuffixMatch) {
+    const trailingLetter = (secSuffixMatch[2] || secSuffixMatch[3] || secSuffixMatch[5] || '').toUpperCase();
+    if (secSuffixMatch[4] && secSuffixMatch[5]) {
+      classPart = `${secSuffixMatch[1]}${secSuffixMatch[4]}`.trim();
+    } else if (trailingLetter && !/^(I|V|X)$/.test(trailingLetter)) {
+      classPart = secSuffixMatch[1].trim();
+    }
+    if (!section && trailingLetter && /^[A-D]$/.test(trailingLetter)) {
+      section = trailingLetter;
+    }
+  }
+
+  const normalized = normalizeClassName(classPart);
+  return { className: normalized, section: section || 'A' };
+}
+
+function detectClassHintFromText(text: string): { className: string; section?: string } | null {
+  const cleaned = cleanCellText(text);
+  if (!cleaned) return null;
+
+  // Ignore generic sheet names like Sheet1, Data, Students, List
+  if (/^(sheet\s*\d*|students?|list|data|all\s*class(es)?|master|export|register)$/i.test(cleaned)) {
+    return null;
+  }
+
+  // Look for explicit class mentions inside banner/sheet/file titles
+  const explicitMatch = cleaned.match(
+    /\b(nursery|nur\.?|l\.?\s*k\.?\s*g\.?|u\.?\s*k\.?\s*g\.?|(?:class|cls|std|standard|grade)[\s._:\-]*(\d{1,2}|x|ix|viii|vii|vi|v|iv|iii|ii|i)(?:st|nd|rd|th)?)\b(?:\s*[-/(]?\s*(?:sec(?:tion)?[\s.:-]*)?([A-D])\b)?/i
+  );
+  if (explicitMatch) {
+    const { className, section } = splitClassAndSection(explicitMatch[1], explicitMatch[3] || '');
+    return { className, section: explicitMatch[3] ? section : undefined };
+  }
+
+  // Pure standalone class cell like "1", "5", "IV", "10", "3A", "1-B"
+  const standalone = cleaned.match(/^(\d{1,2}|x|ix|viii|vii|vi|v|iv|iii|ii|i)(?:st|nd|rd|th)?(?:\s*[-/ ]?\s*([A-D]))?$/i);
+  if (standalone) {
+    const num = Number(standalone[1]);
+    if (!Number.isNaN(num) && (num < 1 || num > 12)) return null;
+    const { className, section } = splitClassAndSection(standalone[1], standalone[2] || '');
+    return { className, section: standalone[2] ? section : undefined };
+  }
+
   return null;
+}
+
+interface ColumnMap {
+  name: number;
+  className: number;
+  section: number;
+  rollNo: number;
+  admissionNo: number;
+  fatherName: number;
+  motherName: number;
+  phone: number;
+  gender: number;
+  score: number;
+}
+
+function mapHeaderRow(cells: string[]): ColumnMap {
+  const map: ColumnMap = {
+    name: -1,
+    className: -1,
+    section: -1,
+    rollNo: -1,
+    admissionNo: -1,
+    fatherName: -1,
+    motherName: -1,
+    phone: -1,
+    gender: -1,
+    score: 0,
+  };
+
+  const normalized = cells.map(normalizeHeaderCell);
+
+  const assignFirst = (
+    field: Exclude<keyof ColumnMap, 'score'>,
+    matcher: (h: string) => boolean,
+    weight = 2
+  ) => {
+    if (map[field] !== -1) return;
+    const idx = normalized.findIndex((h, i) => {
+      if (!h) return false;
+      // Do not reuse an already mapped column
+      if (
+        i === map.name ||
+        i === map.className ||
+        i === map.section ||
+        i === map.rollNo ||
+        i === map.admissionNo ||
+        i === map.fatherName ||
+        i === map.motherName ||
+        i === map.phone ||
+        i === map.gender
+      ) {
+        return false;
+      }
+      return matcher(h);
+    });
+    if (idx !== -1) {
+      map[field] = idx;
+      map.score += weight;
+    }
+  };
+
+  // Match parent names first so they NEVER steal the student name column
+  assignFirst('fatherName', (h) =>
+    /^(father|fathers|f|guardian|parent|pita)\s*(name)?$/.test(h) ||
+    h.includes('father') ||
+    h.includes('guardian') ||
+    h.includes('pita') ||
+    h === 'f name' ||
+    h === 'fname' ||
+    h === 's o' ||
+    h === 'd o'
+  );
+  assignFirst('motherName', (h) =>
+    /^(mother|mothers|m|mata)\s*(name)?$/.test(h) ||
+    h.includes('mother') ||
+    h.includes('mata') ||
+    h === 'm name' ||
+    h === 'mname'
+  );
+
+  // Student Name (strictly excluding father/mother/class/school/teacher)
+  assignFirst(
+    'name',
+    (h) => {
+      if (/(father|mother|guardian|parent|class|school|teacher|exam|subject)/.test(h)) {
+        return false;
+      }
+      return (
+        h === 'student name' ||
+        h === 'students name' ||
+        h === 'name of student' ||
+        h === 'name of the student' ||
+        h === 'pupil name' ||
+        h === 'candidate name' ||
+        h === 'scholar name' ||
+        h === 'child name' ||
+        h === 'full name' ||
+        h === 'student' ||
+        h === 'students' ||
+        h === 'name' ||
+        h === 'naam' ||
+        h === 'chhatra' ||
+        h.includes('student name') ||
+        h.includes('name of student') ||
+        h.includes('pupil') ||
+        h.includes('candidate')
+      );
+    },
+    4
+  );
+
+  assignFirst(
+    'className',
+    (h) => {
+      if (h.includes('teacher')) return false;
+      return (
+        h === 'class' ||
+        h === 'class name' ||
+        h === 'cls' ||
+        h === 'std' ||
+        h === 'standard' ||
+        h === 'grade' ||
+        h === 'kaksha' ||
+        h.startsWith('class ') ||
+        h.includes('class sec') ||
+        h.includes('standard')
+      );
+    },
+    3
+  );
+
+  assignFirst('section', (h) => h === 'section' || h === 'sec' || h.startsWith('sec '));
+  assignFirst('admissionNo', (h) =>
+    h.includes('admission') ||
+    h.includes('adm') ||
+    h.includes('reg') ||
+    h.includes('enrol') ||
+    h.includes('scholar no') ||
+    h === 'srn' ||
+    h === 'student id' ||
+    h === 'id'
+  );
+  assignFirst('rollNo', (h) =>
+    h.includes('roll') ||
+    h === 'r no' ||
+    h === 'sr no' ||
+    h === 'sl no' ||
+    h === 's no' ||
+    h === 'sno' ||
+    h === 'sr' ||
+    h === 'sl' ||
+    h === 'serial' ||
+    h === 'serial no'
+  );
+  assignFirst('phone', (h) =>
+    h.includes('phone') ||
+    h.includes('mobile') ||
+    h.includes('contact') ||
+    h.includes('whatsapp') ||
+    h.includes('tel') ||
+    h === 'mob' ||
+    h === 'mob no' ||
+    h === 'ph' ||
+    h === 'ph no'
+  );
+  assignFirst('gender', (h) => h === 'gender' || h === 'sex' || h === 'm f' || h.includes('gender'));
+
+  return map;
+}
+
+function looksLikeHeaderText(val: string): boolean {
+  const h = normalizeHeaderCell(val);
+  return (
+    h === 'name' ||
+    h === 'student name' ||
+    h === 'students name' ||
+    h === 'name of student' ||
+    h === 'full name' ||
+    h === 'father name' ||
+    h === 'fathers name' ||
+    h === 'total' ||
+    h === 'grand total' ||
+    h === 'signature' ||
+    h === 'principal'
+  );
+}
+
+function isLikelyPersonName(val: string): boolean {
+  const cleaned = cleanCellText(val);
+  if (cleaned.length < 2 || cleaned.length > 90) return false;
+  if (looksLikeHeaderText(cleaned)) return false;
+  // Must contain letters and must NOT be purely a phone number, date, or class label
+  if (!/[a-zA-Z]{2,}/.test(cleaned)) return false;
+  if (/^\d[\d\s\-/+().]*$/.test(cleaned)) return false;
+  if (/^(nursery|class\s*\d+|class\s*(l\.?k\.?g|u\.?k\.?g|[ivx]+)|l\.?k\.?g|u\.?k\.?g|male|female|active|inactive|section\s*[a-d])$/i.test(cleaned)) {
+    return false;
+  }
+  return true;
+}
+
+function inferColumnsWithoutHeaders(dataRows: string[][]): ColumnMap {
+  const sample = dataRows.slice(0, 30);
+  const maxCols = sample.reduce((m, r) => Math.max(m, r.length), 0);
+  const map: ColumnMap = {
+    name: -1,
+    className: -1,
+    section: -1,
+    rollNo: -1,
+    admissionNo: -1,
+    fatherName: -1,
+    motherName: -1,
+    phone: -1,
+    gender: -1,
+    score: 0,
+  };
+
+  const used = new Set<number>();
+
+  // 1. Phone column (mostly 10-digit numbers)
+  for (let c = 0; c < maxCols; c++) {
+    const vals = sample.map((r) => cleanCellText(r[c])).filter(Boolean);
+    if (vals.length === 0) continue;
+    const phoneHits = vals.filter((v) => /^(\+?91[\s-]?)?[6-9]\d{9}$/.test(v.replace(/\s+/g, ''))).length;
+    if (phoneHits / vals.length >= 0.5) {
+      map.phone = c;
+      used.add(c);
+      break;
+    }
+  }
+
+  // 2. Class column (explicit class names like CLASS 1, NURSERY, LKG, UKG, I-X)
+  for (let c = 0; c < maxCols; c++) {
+    if (used.has(c)) continue;
+    const vals = sample.map((r) => cleanCellText(r[c])).filter(Boolean);
+    if (vals.length === 0) continue;
+    const clsHits = vals.filter((v) =>
+      /^(nursery|nur\.?|l\.?\s*k\.?\s*g\.?|u\.?\s*k\.?\s*g\.?|(?:class|cls|std|grade)[\s._\-]*(\d{1,2}|[ivx]+)|[ivx]{1,4})$/i.test(v)
+    ).length;
+    if (clsHits / vals.length >= 0.5) {
+      map.className = c;
+      used.add(c);
+      break;
+    }
+  }
+
+  // 3. Gender column
+  for (let c = 0; c < maxCols; c++) {
+    if (used.has(c)) continue;
+    const vals = sample.map((r) => cleanCellText(r[c])).filter(Boolean);
+    if (vals.length === 0) continue;
+    const genderHits = vals.filter((v) => /^(m|f|male|female|boy|girl|other)$/i.test(v)).length;
+    if (genderHits / vals.length >= 0.6) {
+      map.gender = c;
+      used.add(c);
+      break;
+    }
+  }
+
+  // 4. Section column (single letter A-D)
+  for (let c = 0; c < maxCols; c++) {
+    if (used.has(c)) continue;
+    const vals = sample.map((r) => cleanCellText(r[c])).filter(Boolean);
+    if (vals.length === 0) continue;
+    const secHits = vals.filter((v) => /^[A-D]$/i.test(v)).length;
+    if (secHits / vals.length >= 0.6) {
+      map.section = c;
+      used.add(c);
+      break;
+    }
+  }
+
+  // 5. Roll/Serial column (small numbers 1..150)
+  for (let c = 0; c < maxCols; c++) {
+    if (used.has(c)) continue;
+    const vals = sample.map((r) => cleanCellText(r[c])).filter(Boolean);
+    if (vals.length === 0) continue;
+    const numHits = vals.filter((v) => /^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 200).length;
+    if (numHits / vals.length >= 0.7) {
+      map.rollNo = c;
+      used.add(c);
+      break;
+    }
+  }
+
+  // 6. Text columns -> first is Student Name, second is Father Name, third is Mother Name
+  const nameCols: number[] = [];
+  for (let c = 0; c < maxCols; c++) {
+    if (used.has(c)) continue;
+    const vals = sample.map((r) => cleanCellText(r[c])).filter(Boolean);
+    if (vals.length === 0) continue;
+    const nameHits = vals.filter(isLikelyPersonName).length;
+    if (nameHits / vals.length >= 0.5) {
+      nameCols.push(c);
+    }
+  }
+  if (nameCols[0] !== undefined) map.name = nameCols[0];
+  if (nameCols[1] !== undefined) map.fatherName = nameCols[1];
+  if (nameCols[2] !== undefined) map.motherName = nameCols[2];
+
+  return map;
 }
 
 export async function parseStudentsFromExcel(
@@ -366,62 +718,153 @@ export async function parseStudentsFromExcel(
 ): Promise<ExtractedStudentDraft[]> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
+  const fileClassHint = detectClassHintFromText(file.name.replace(/\.[^.]+$/, ''));
   const results: ExtractedStudentDraft[] = [];
 
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) continue;
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
-    const sheetClassHint = detectClassFromSheetName(sheetName);
-    let lastSeenClass = sheetClassHint || fallbackClass;
 
-    rows.forEach((row, idx) => {
-      const name = findFieldValue(row, [
-        'student name',
-        "student's name",
-        'name',
-        'full name',
-        'pupil name',
-        'candidate name',
-      ]);
-      if (!name) return;
+    const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      blankrows: false,
+    });
+    const matrix: string[][] = rawMatrix
+      .map((row) => (Array.isArray(row) ? row.map(cleanCellText) : []))
+      .filter((row) => row.some((c) => c.length > 0));
 
-      const rawClass = findFieldValue(row, ['class', 'class name', 'std', 'standard', 'grade']);
-      const detectedClass = rawClass ? normalizeClassName(rawClass) : lastSeenClass;
-      if (rawClass) lastSeenClass = detectedClass;
+    if (matrix.length === 0) continue;
 
-      const section =
-        sanitizeStr(findFieldValue(row, ['section', 'sec']), 10).toUpperCase() || 'A';
-      const rollNo =
-        sanitizeStr(findFieldValue(row, ['roll no', 'roll no.', 'roll', 'roll number', 'sr no', 's.no']), 20) ||
-        String(idx + 1).padStart(2, '0');
+    const sheetClassHint = detectClassHintFromText(sheetName);
+    let currentClass = sheetClassHint?.className || fileClassHint?.className || fallbackClass;
+    let currentSection = sheetClassHint?.section || fileClassHint?.section || 'A';
+
+    // Scan top rows to find the best header row (supports title banners above the table)
+    let headerRowIdx = -1;
+    let bestMap: ColumnMap = {
+      name: -1,
+      className: -1,
+      section: -1,
+      rollNo: -1,
+      admissionNo: -1,
+      fatherName: -1,
+      motherName: -1,
+      phone: -1,
+      gender: -1,
+      score: 0,
+    };
+
+    const scanLimit = Math.min(matrix.length, 25);
+    for (let r = 0; r < scanLimit; r++) {
+      const candidate = mapHeaderRow(matrix[r]);
+      if (candidate.name !== -1 && candidate.score > bestMap.score) {
+        bestMap = candidate;
+        headerRowIdx = r;
+      }
+    }
+
+    // Check any banner rows ABOVE the header for a class hint (e.g. "CLASS 5 STUDENT LIST")
+    if (headerRowIdx > 0) {
+      for (let r = 0; r < headerRowIdx; r++) {
+        const joined = matrix[r].filter(Boolean).join(' ');
+        const hint = detectClassHintFromText(joined);
+        if (hint) {
+          currentClass = hint.className;
+          if (hint.section) currentSection = hint.section;
+        }
+      }
+    }
+
+    let colMap = bestMap;
+    let startRow = headerRowIdx + 1;
+
+    // Fallback: if no header row was found, infer columns from data patterns
+    if (headerRowIdx === -1 || colMap.name === -1) {
+      colMap = inferColumnsWithoutHeaders(matrix);
+      startRow = 0;
+    }
+
+    if (colMap.name === -1) continue;
+
+    let classRollCounter = 0;
+
+    for (let r = startRow; r < matrix.length; r++) {
+      const row = matrix[r];
+      const nonEmptyCells = row.filter((c) => c.length > 0);
+      if (nonEmptyCells.length === 0) continue;
+
+      // Detect inline class divider rows inside a single all-class sheet (e.g. "CLASS 2" or "NURSERY - SECTION A")
+      if (nonEmptyCells.length <= 2) {
+        const dividerHint = detectClassHintFromText(nonEmptyCells.join(' '));
+        if (dividerHint) {
+          currentClass = dividerHint.className;
+          currentSection = dividerHint.section || 'A';
+          classRollCounter = 0;
+          continue;
+        }
+      }
+
+      // Detect repeated header rows mid-sheet (common when multiple classes are stacked in one sheet)
+      const midHeader = mapHeaderRow(row);
+      if (midHeader.name !== -1 && midHeader.score >= 6) {
+        colMap = midHeader;
+        continue;
+      }
+
+      const rawName = row[colMap.name] || '';
+      if (!isLikelyPersonName(rawName)) continue;
+
+      const rawClassCell = colMap.className !== -1 ? row[colMap.className] || '' : '';
+      const rawSectionCell = colMap.section !== -1 ? row[colMap.section] || '' : '';
+
+      let resolvedClass = currentClass;
+      let resolvedSection = sanitizeStr(rawSectionCell, 10).toUpperCase() || currentSection || 'A';
+
+      if (rawClassCell) {
+        const split = splitClassAndSection(rawClassCell, rawSectionCell);
+        if (split.className) {
+          resolvedClass = split.className;
+          currentClass = resolvedClass;
+        }
+        if (split.section) {
+          resolvedSection = split.section;
+        }
+      }
+
+      // Keep section clean (single letter/short code)
+      if (resolvedSection.length > 4) {
+        resolvedSection = resolvedSection.slice(0, 1);
+      }
+
+      classRollCounter += 1;
+      const rawRoll = colMap.rollNo !== -1 ? row[colMap.rollNo] || '' : '';
+      const rollNo = sanitizeStr(rawRoll, 20) || String(classRollCounter).padStart(2, '0');
       const admissionNo = sanitizeStr(
-        findFieldValue(row, ['admission no', 'admission no.', 'adm no', 'adm. no', 'reg no']),
+        colMap.admissionNo !== -1 ? row[colMap.admissionNo] || '' : '',
         40
       );
       const fatherName = sanitizeStr(
-        findFieldValue(row, ["father's name", 'father name', 'father', 'guardian']),
+        colMap.fatherName !== -1 ? row[colMap.fatherName] || '' : '',
         120
       );
       const motherName = sanitizeStr(
-        findFieldValue(row, ["mother's name", 'mother name', 'mother']),
+        colMap.motherName !== -1 ? row[colMap.motherName] || '' : '',
         120
       );
-      const phone = sanitizeStr(
-        findFieldValue(row, ['phone', 'mobile', 'contact', 'phone no', 'mobile no']),
-        25
-      );
-      const genderRaw = findFieldValue(row, ['gender', 'sex']).toLowerCase();
-      const gender: 'Male' | 'Female' | 'Other' = genderRaw.startsWith('f')
-        ? 'Female'
-        : genderRaw.startsWith('o')
-          ? 'Other'
-          : 'Male';
+      const phone = sanitizeStr(colMap.phone !== -1 ? row[colMap.phone] || '' : '', 25);
+      const genderRaw = (colMap.gender !== -1 ? row[colMap.gender] || '' : '').toLowerCase();
+      const gender: 'Male' | 'Female' | 'Other' =
+        genderRaw.startsWith('f') || genderRaw.startsWith('g')
+          ? 'Female'
+          : genderRaw.startsWith('o')
+            ? 'Other'
+            : 'Male';
 
       results.push({
-        name: sanitizeStr(name, 120),
-        className: detectedClass,
-        section,
+        name: sanitizeStr(rawName, 120),
+        className: resolvedClass,
+        section: resolvedSection || 'A',
         rollNo,
         admissionNo,
         fatherName,
@@ -429,8 +872,66 @@ export async function parseStudentsFromExcel(
         phone,
         gender,
       });
-    });
+    }
   }
 
   return results;
 }
+
+export async function excelFileToPlainText(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array' });
+  const parts: string[] = [];
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+    const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false }).trim();
+    if (csv) {
+      parts.push(`=== SHEET: ${sheetName} ===\n${csv}`);
+    }
+  }
+  return parts.join('\n\n').slice(0, 120_000);
+}
+
+export function downloadStudentExcelTemplate(): void {
+  const sampleRows = [
+    {
+      'Roll No': '01',
+      'Admission No': 'SVG-2026-001',
+      'Student Name': 'Aarav Kumar',
+      Class: 'CLASS 1',
+      Section: 'A',
+      "Father's Name": 'Rajesh Kumar',
+      "Mother's Name": 'Sunita Devi',
+      Phone: '9876543210',
+      Gender: 'Male',
+    },
+    {
+      'Roll No': '02',
+      'Admission No': 'SVG-2026-002',
+      'Student Name': 'Ananya Kumari',
+      Class: 'CLASS 1',
+      Section: 'A',
+      "Father's Name": 'Manoj Prasad',
+      "Mother's Name": 'Kiran Devi',
+      Phone: '9876543211',
+      Gender: 'Female',
+    },
+    {
+      'Roll No': '01',
+      'Admission No': 'SVG-2026-003',
+      'Student Name': 'Zoya Parween',
+      Class: 'CLASS 2',
+      Section: 'A',
+      "Father's Name": 'Md. Imran Ansari',
+      "Mother's Name": 'Shabnam Parween',
+      Phone: '9876543212',
+      Gender: 'Female',
+    },
+  ];
+  const ws = XLSX.utils.json_to_sheet(sampleRows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Students');
+  XLSX.writeFile(wb, 'SV_Gurukulam_Students_Template.xlsx');
+}
+
