@@ -1,0 +1,1923 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { getSupabaseClient, SupabaseConfigError } from './supabaseClient.ts';
+import {
+  ActivityLogRecord,
+  AttendanceEntry,
+  AttendanceRecord,
+  ClassAdminAccount,
+  DEFAULT_SCHOOL_SETTINGS,
+  ExaminationRecord,
+  GradeValue,
+  PassStatus,
+  ResultCardRecord,
+  sanitizeStr,
+  SchoolClass,
+  SchoolSettings,
+  StudentRecord,
+  SubjectMark,
+  TeacherAttendanceRecord,
+  TeacherRecord,
+} from '../types/school.ts';
+
+export interface StoredSuperAdmin {
+  id: string;
+  username: string;
+  name: string;
+  passwordHash: string;
+  updatedAt: string;
+}
+
+export interface StoredClassAdmin extends ClassAdminAccount {
+  passwordHash: string;
+}
+
+export interface UserRow {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  assignedClass: string;
+  classTeacherName: string;
+  passwordHash: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface DbUserRow {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  assigned_class: string;
+  class_teacher_name: string;
+  password_hash: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbSettingsRow {
+  id: string;
+  owner_id: string;
+  school_name: string;
+  short_name: string;
+  motto: string;
+  affiliation_no: string;
+  address: string;
+  default_session: string;
+  default_exam: string;
+  pass_percentage: number;
+  attendance_start_time: string;
+  attendance_end_time: string;
+  attendance_time_enabled: boolean;
+  seeded: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbClassRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  order_index: number;
+  sections: string[];
+  default_subjects: string[];
+  class_teacher: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbStudentRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  class_name: string;
+  section: string;
+  roll_no: string;
+  admission_no: string;
+  father_name: string;
+  mother_name: string;
+  phone: string;
+  gender: string;
+  session: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbTeacherRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  designation: string;
+  specialization: string;
+  assigned_class: string;
+  phone: string;
+  email: string;
+  qualification: string;
+  photo_data_url: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbTeacherAttendanceRow {
+  id: string;
+  date: string;
+  teacher_id: string;
+  teacher_name: string;
+  assigned_class: string;
+  status: string;
+  verified_by_face: boolean;
+  confidence: number;
+  marked_at: string;
+  marked_by: string;
+  edited_at: string;
+}
+
+interface DbExamRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  session: string;
+  exam_date: string;
+  classes_scope: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbResultRow {
+  id: string;
+  owner_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  admission_no: string;
+  roll_no: string;
+  father_name: string;
+  mother_name: string;
+  session: string;
+  exam_name: string;
+  subjects: SubjectMark[];
+  total_max: number;
+  total_obtained: number;
+  percentage: number;
+  grade: string;
+  status: string;
+  height_feet: string;
+  weight_kg: string;
+  uniform: string;
+  hair: string;
+  nail: string;
+  shoes: string;
+  attendance: string;
+  home_work: string;
+  hand_writing: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbStudentAttendanceRow {
+  id: string;
+  owner_id: string;
+  date: string;
+  class_name: string;
+  section: string;
+  present_count: number;
+  absent_count: number;
+  late_count: number;
+  total_count: number;
+  entries: AttendanceEntry[];
+  marked_by: string;
+  edited_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbActivityLogRow {
+  id: string;
+  seq: number;
+  owner_id: string;
+  actor_name: string;
+  action: string;
+  module: string;
+  details: string;
+  created_at: string;
+}
+
+const LEGACY_DB_PATH = path.resolve(process.cwd(), 'data', 'school-db.json');
+
+export const DEFAULT_SUPER_ADMIN_USERNAME =
+  (process.env.SUPER_ADMIN_USERNAME && process.env.SUPER_ADMIN_USERNAME.trim().toLowerCase()) ||
+  'shamshad';
+export const DEFAULT_SUPER_ADMIN_NAME = 'Shamshad Ansari';
+
+export function makeSafeId(prefix: string): string {
+  const rand = crypto.randomBytes(5).toString('hex');
+  const ts = Date.now().toString(36);
+  return `${prefix}_${ts}_${rand}`;
+}
+
+export function nowLabel(): string {
+  return new Date().toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPasswordHash(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+export function defaultExamsList(): ExaminationRecord[] {
+  const ts = nowLabel();
+  return [
+    {
+      id: 'exm_middle_exam',
+      ownerId: 'super_admin_primary',
+      name: 'Middle Examination',
+      session: '2026-27',
+      examDate: '2026-08-15',
+      classesScope: 'All Classes',
+      status: 'Upcoming',
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: 'exm_half_yearly',
+      ownerId: 'super_admin_primary',
+      name: 'Half Yearly Examination',
+      session: '2026-27',
+      examDate: '2026-10-15',
+      classesScope: 'All Classes',
+      status: 'Upcoming',
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: 'exm_final_year',
+      ownerId: 'super_admin_primary',
+      name: 'Final Year Examination',
+      session: '2026-27',
+      examDate: '2027-03-15',
+      classesScope: 'All Classes',
+      status: 'Upcoming',
+      createdAt: ts,
+      updatedAt: ts,
+    },
+  ];
+}
+
+export function defaultSettingsRecord(): SchoolSettings {
+  const ts = nowLabel();
+  return {
+    id: 'settings_default',
+    ownerId: 'super_admin_primary',
+    ...DEFAULT_SCHOOL_SETTINGS,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function wrapDbError(context: string, error: unknown): never {
+  if (error instanceof SupabaseConfigError) {
+    throw error;
+  }
+  const pgErr = error as { code?: string; message?: string } | null;
+  const code = String(pgErr?.code || '');
+  const msg = String(pgErr?.message || '');
+
+  if (code === '42501' || /permission denied/i.test(msg)) {
+    console.error(`Supabase permission error in ${context}:`, pgErr?.message || error);
+    throw new SupabaseConfigError(
+      'Supabase permission denied for table. Please run the GRANT SQL for service_role in Supabase SQL Editor AND ensure SUPABASE_SERVICE_ROLE_KEY uses your Secret (service_role) key.'
+    );
+  }
+
+  if (code === '42P01' || code === 'PGRST205' || /does not exist|Could not find the table/i.test(msg)) {
+    console.error(`Supabase schema error in ${context}:`, pgErr?.message || error);
+    throw new SupabaseConfigError(
+      'Required Supabase tables were not found. Please run supabase/schema.sql in your Supabase SQL Editor.'
+    );
+  }
+
+  console.error(`Supabase error in ${context}:`, error);
+  throw new Error('Supabase database query failed. Please verify your tables and try again.', {
+    cause: error,
+  });
+}
+
+// ---------- ROW MAPPERS ----------
+
+function mapDbUser(row: DbUserRow): UserRow {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    role: row.role,
+    assignedClass: row.assigned_class,
+    classTeacherName: row.class_teacher_name,
+    passwordHash: row.password_hash,
+    active: Boolean(row.active),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapUserToSuperAdmin(row: DbUserRow): StoredSuperAdmin {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    passwordHash: row.password_hash,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapUserToClassAdmin(row: DbUserRow): StoredClassAdmin {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    assignedClass: row.assigned_class,
+    classTeacherName: row.class_teacher_name,
+    active: Boolean(row.active),
+    passwordHash: row.password_hash,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapSettingsRow(row: DbSettingsRow): SchoolSettings {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    schoolName: row.school_name,
+    shortName: row.short_name,
+    motto: row.motto,
+    affiliationNo: row.affiliation_no,
+    address: row.address,
+    defaultSession: row.default_session,
+    defaultExam: row.default_exam,
+    passPercentage: row.pass_percentage,
+    attendanceStartTime: row.attendance_start_time,
+    attendanceEndTime: row.attendance_end_time,
+    attendanceTimeEnabled: Boolean(row.attendance_time_enabled),
+    seeded: Boolean(row.seeded),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapClassRow(row: DbClassRow): SchoolClass {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    order: row.order_index,
+    sections: Array.isArray(row.sections) ? row.sections : ['A'],
+    defaultSubjects: Array.isArray(row.default_subjects) ? row.default_subjects : [],
+    classTeacher: row.class_teacher,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapStudentRow(row: DbStudentRow): StudentRecord {
+  const gender: 'Male' | 'Female' | 'Other' =
+    row.gender === 'Female' || row.gender === 'Other' ? row.gender : 'Male';
+  const status: 'Active' | 'Inactive' = row.status === 'Inactive' ? 'Inactive' : 'Active';
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    className: row.class_name,
+    section: row.section,
+    rollNo: row.roll_no,
+    admissionNo: row.admission_no,
+    fatherName: row.father_name,
+    motherName: row.mother_name,
+    phone: row.phone,
+    gender,
+    session: row.session,
+    status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapTeacherRow(row: DbTeacherRow): TeacherRecord {
+  const status: 'Active' | 'On Leave' | 'Inactive' =
+    row.status === 'On Leave' || row.status === 'Inactive' ? row.status : 'Active';
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    designation: row.designation,
+    specialization: row.specialization,
+    assignedClass: row.assigned_class,
+    phone: row.phone,
+    email: row.email,
+    qualification: row.qualification,
+    photoDataUrl: row.photo_data_url,
+    status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapTeacherAttendanceRow(row: DbTeacherAttendanceRow): TeacherAttendanceRecord {
+  const status: 'Present' | 'Absent' | 'Late' =
+    row.status === 'Absent' || row.status === 'Late' ? row.status : 'Present';
+  return {
+    id: row.id,
+    date: row.date,
+    teacherId: row.teacher_id,
+    teacherName: row.teacher_name,
+    assignedClass: row.assigned_class,
+    status,
+    verifiedByFace: Boolean(row.verified_by_face),
+    confidence: row.confidence,
+    markedAt: row.marked_at,
+    markedBy: row.marked_by,
+    editedAt: row.edited_at || undefined,
+  };
+}
+
+function mapExamRow(row: DbExamRow): ExaminationRecord {
+  const status: 'Upcoming' | 'Ongoing' | 'Completed' =
+    row.status === 'Ongoing' || row.status === 'Completed' ? row.status : 'Upcoming';
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    session: row.session,
+    examDate: row.exam_date,
+    classesScope: row.classes_scope,
+    status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapResultRow(row: DbResultRow): ResultCardRecord {
+  const grade = (['A+', 'A', 'B+', 'B', 'C', 'D'].includes(row.grade)
+    ? row.grade
+    : 'D') as GradeValue;
+  const status: PassStatus = row.status === 'Pass' ? 'Pass' : 'Fail';
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    studentId: row.student_id,
+    studentName: row.student_name,
+    className: row.class_name,
+    section: row.section,
+    admissionNo: row.admission_no,
+    rollNo: row.roll_no,
+    fatherName: row.father_name,
+    motherName: row.mother_name,
+    session: row.session,
+    examName: row.exam_name,
+    subjects: Array.isArray(row.subjects) ? row.subjects : [],
+    totalMax: row.total_max,
+    totalObtained: row.total_obtained,
+    percentage: Number(row.percentage) || 0,
+    grade,
+    status,
+    heightFeet: row.height_feet,
+    weightKg: row.weight_kg,
+    uniform: row.uniform,
+    hair: row.hair,
+    nail: row.nail,
+    shoes: row.shoes,
+    attendance: row.attendance,
+    homeWork: row.home_work,
+    handWriting: row.hand_writing,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapStudentAttendanceRow(row: DbStudentAttendanceRow): AttendanceRecord {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    date: row.date,
+    className: row.class_name,
+    section: row.section,
+    presentCount: row.present_count,
+    absentCount: row.absent_count,
+    lateCount: row.late_count,
+    totalCount: row.total_count,
+    entries: Array.isArray(row.entries) ? row.entries : [],
+    markedBy: row.marked_by || undefined,
+    editedAt: row.edited_at || undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapLogRow(row: DbActivityLogRow): ActivityLogRecord {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    actorName: row.actor_name,
+    action: row.action,
+    module: row.module,
+    details: row.details,
+    createdAt: row.created_at,
+  };
+}
+
+// ---------- LAZY INITIALIZATION & ONE-TIME LEGACY DATA IMPORT ----------
+
+let initPromise: Promise<void> | null = null;
+
+interface LegacyDatabaseShape {
+  superAdmin?: Partial<StoredSuperAdmin>;
+  classAdmins?: StoredClassAdmin[];
+  settings?: Partial<SchoolSettings>;
+  classes?: SchoolClass[];
+  students?: StudentRecord[];
+  teachers?: TeacherRecord[];
+  teacherAttendance?: TeacherAttendanceRecord[];
+  exams?: ExaminationRecord[];
+  results?: ResultCardRecord[];
+  attendance?: AttendanceRecord[];
+  logs?: ActivityLogRecord[];
+}
+
+async function migrateLegacyJsonIfEmpty(): Promise<void> {
+  if (!fs.existsSync(LEGACY_DB_PATH)) return;
+  let parsed: LegacyDatabaseShape;
+  try {
+    parsed = JSON.parse(fs.readFileSync(LEGACY_DB_PATH, 'utf8')) as LegacyDatabaseShape;
+  } catch {
+    return;
+  }
+
+  const supabase = getSupabaseClient();
+  const ts = nowLabel();
+
+  if (parsed.superAdmin?.username) {
+    await supabase.from('users').upsert(
+      {
+        id: parsed.superAdmin.id || 'super_admin_primary',
+        username: parsed.superAdmin.username.toLowerCase(),
+        name: parsed.superAdmin.name || DEFAULT_SUPER_ADMIN_NAME,
+        role: 'super_admin',
+        assigned_class: 'ALL',
+        class_teacher_name: parsed.superAdmin.name || DEFAULT_SUPER_ADMIN_NAME,
+        password_hash: parsed.superAdmin.passwordHash || '',
+        active: true,
+        created_at: ts,
+        updated_at: String(parsed.superAdmin.updatedAt || ts),
+      },
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.classAdmins) && parsed.classAdmins.length > 0) {
+    await supabase.from('users').upsert(
+      parsed.classAdmins.map((admin) => ({
+        id: admin.id,
+        username: admin.username.toLowerCase(),
+        name: admin.name,
+        role: 'class_admin',
+        assigned_class: admin.assignedClass,
+        class_teacher_name: admin.classTeacherName,
+        password_hash: admin.passwordHash,
+        active: Boolean(admin.active),
+        created_at: String(admin.createdAt || ts),
+        updated_at: String(admin.updatedAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (parsed.settings) {
+    const merged = { ...defaultSettingsRecord(), ...parsed.settings };
+    await supabase.from('school_settings').upsert(
+      {
+        id: 'settings_default',
+        owner_id: merged.ownerId || 'super_admin_primary',
+        school_name: merged.schoolName,
+        short_name: merged.shortName,
+        motto: merged.motto,
+        affiliation_no: merged.affiliationNo,
+        address: merged.address,
+        default_session: merged.defaultSession,
+        default_exam: merged.defaultExam,
+        pass_percentage: Number(merged.passPercentage) || 35,
+        attendance_start_time: merged.attendanceStartTime,
+        attendance_end_time: merged.attendanceEndTime,
+        attendance_time_enabled: Boolean(merged.attendanceTimeEnabled),
+        seeded: Boolean(merged.seeded),
+        created_at: String(merged.createdAt || ts),
+        updated_at: String(merged.updatedAt || ts),
+      },
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.classes) && parsed.classes.length > 0) {
+    await supabase.from('school_classes').upsert(
+      parsed.classes.map((c) => ({
+        id: c.id,
+        owner_id: c.ownerId || 'super_admin_primary',
+        name: c.name,
+        order_index: Number(c.order) || 0,
+        sections: Array.isArray(c.sections) ? c.sections : ['A'],
+        default_subjects: Array.isArray(c.defaultSubjects) ? c.defaultSubjects : [],
+        class_teacher: c.classTeacher || '',
+        created_at: String(c.createdAt || ts),
+        updated_at: String(c.updatedAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.students) && parsed.students.length > 0) {
+    await supabase.from('students').upsert(
+      parsed.students.map((s) => ({
+        id: s.id,
+        owner_id: s.ownerId || 'super_admin_primary',
+        name: s.name,
+        class_name: s.className,
+        section: s.section || 'A',
+        roll_no: s.rollNo || '01',
+        admission_no: s.admissionNo || '',
+        father_name: s.fatherName || '',
+        mother_name: s.motherName || '',
+        phone: s.phone || '',
+        gender: s.gender || 'Male',
+        session: s.session || '2026-27',
+        status: s.status || 'Active',
+        created_at: String(s.createdAt || ts),
+        updated_at: String(s.updatedAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.teachers) && parsed.teachers.length > 0) {
+    await supabase.from('teachers').upsert(
+      parsed.teachers.map((t) => ({
+        id: t.id,
+        owner_id: t.ownerId || 'super_admin_primary',
+        name: t.name,
+        designation: t.designation || 'Assistant Teacher',
+        specialization: t.specialization || '',
+        assigned_class: t.assignedClass || '',
+        phone: t.phone || '',
+        email: t.email || '',
+        qualification: t.qualification || '',
+        photo_data_url: t.photoDataUrl || '',
+        status: t.status || 'Active',
+        created_at: String(t.createdAt || ts),
+        updated_at: String(t.updatedAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.teacherAttendance) && parsed.teacherAttendance.length > 0) {
+    await supabase.from('teacher_attendance').upsert(
+      parsed.teacherAttendance.map((ta) => ({
+        id: ta.id,
+        date: ta.date,
+        teacher_id: ta.teacherId,
+        teacher_name: ta.teacherName,
+        assigned_class: ta.assignedClass || '',
+        status: ta.status || 'Present',
+        verified_by_face: Boolean(ta.verifiedByFace),
+        confidence: Number(ta.confidence) || 0,
+        marked_at: ta.markedAt || ts,
+        marked_by: ta.markedBy || 'Admin',
+        edited_at: ta.editedAt || '',
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.exams) && parsed.exams.length > 0) {
+    await supabase.from('examinations').upsert(
+      parsed.exams.map((ex) => ({
+        id: ex.id,
+        owner_id: ex.ownerId || 'super_admin_primary',
+        name: ex.name,
+        session: ex.session || '2026-27',
+        exam_date: ex.examDate || '2026-10-15',
+        classes_scope: ex.classesScope || 'All Classes',
+        status: ex.status || 'Upcoming',
+        created_at: String(ex.createdAt || ts),
+        updated_at: String(ex.updatedAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.results) && parsed.results.length > 0) {
+    await supabase.from('results').upsert(
+      parsed.results.map((r) => ({
+        id: r.id,
+        owner_id: r.ownerId || 'super_admin_primary',
+        student_id: r.studentId || '',
+        student_name: r.studentName,
+        class_name: r.className,
+        section: r.section || 'A',
+        admission_no: r.admissionNo || '',
+        roll_no: r.rollNo || '01',
+        father_name: r.fatherName || '',
+        mother_name: r.motherName || '',
+        session: r.session || '2026-27',
+        exam_name: r.examName || 'HALF YEARLY EXAMINATION',
+        subjects: Array.isArray(r.subjects) ? r.subjects : [],
+        total_max: Number(r.totalMax) || 0,
+        total_obtained: Number(r.totalObtained) || 0,
+        percentage: Number(r.percentage) || 0,
+        grade: r.grade || 'D',
+        status: r.status || 'Fail',
+        height_feet: r.heightFeet || '',
+        weight_kg: r.weightKg || '',
+        uniform: r.uniform || '',
+        hair: r.hair || '',
+        nail: r.nail || '',
+        shoes: r.shoes || '',
+        attendance: r.attendance || '',
+        home_work: r.homeWork || '',
+        hand_writing: r.handWriting || '',
+        created_at: String(r.createdAt || ts),
+        updated_at: String(r.updatedAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.attendance) && parsed.attendance.length > 0) {
+    await supabase.from('student_attendance').upsert(
+      parsed.attendance.map((att) => ({
+        id: att.id,
+        owner_id: att.ownerId || 'super_admin_primary',
+        date: att.date,
+        class_name: att.className,
+        section: att.section || 'A',
+        present_count: Number(att.presentCount) || 0,
+        absent_count: Number(att.absentCount) || 0,
+        late_count: Number(att.lateCount) || 0,
+        total_count: Number(att.totalCount) || 0,
+        entries: Array.isArray(att.entries) ? att.entries : [],
+        marked_by: att.markedBy || '',
+        edited_at: att.editedAt || '',
+        created_at: String(att.createdAt || ts),
+        updated_at: String(att.updatedAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+
+  if (Array.isArray(parsed.logs) && parsed.logs.length > 0) {
+    const oldestFirst = [...parsed.logs].slice(0, 200).reverse();
+    await supabase.from('activity_logs').upsert(
+      oldestFirst.map((l) => ({
+        id: l.id,
+        owner_id: l.ownerId || 'system',
+        actor_name: l.actorName || 'Admin',
+        action: l.action || 'Updated',
+        module: l.module || 'System',
+        details: l.details || '',
+        created_at: String(l.createdAt || ts),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+  }
+}
+
+export async function ensureSchoolInitialized(): Promise<void> {
+  if (!initPromise) {
+    initPromise = (async () => {
+      const supabase = getSupabaseClient();
+
+      const { data: existingUsers, error: userErr } = await supabase
+        .from('users')
+        .select('id')
+        .limit(1);
+      if (userErr) throw userErr;
+
+      if (!existingUsers || existingUsers.length === 0) {
+        await migrateLegacyJsonIfEmpty();
+      }
+
+      const { data: superRows, error: superErr } = await supabase
+        .from('users')
+        .select('id')
+        .eq('role', 'super_admin')
+        .limit(1);
+      if (superErr) throw superErr;
+
+      if (!superRows || superRows.length === 0) {
+        const ts = nowLabel();
+        const envPass = process.env.SUPER_ADMIN_PASSWORD?.trim();
+        const { error: insertSuperErr } = await supabase.from('users').upsert(
+          {
+            id: 'super_admin_primary',
+            username: DEFAULT_SUPER_ADMIN_USERNAME,
+            name: DEFAULT_SUPER_ADMIN_NAME,
+            role: 'super_admin',
+            assigned_class: 'ALL',
+            class_teacher_name: DEFAULT_SUPER_ADMIN_NAME,
+            password_hash: envPass ? hashPassword(envPass) : '',
+            active: true,
+            created_at: ts,
+            updated_at: ts,
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+        if (insertSuperErr) throw insertSuperErr;
+      }
+
+      const { data: settingsRows, error: settingsErr } = await supabase
+        .from('school_settings')
+        .select('id')
+        .eq('id', 'settings_default')
+        .limit(1);
+      if (settingsErr) throw settingsErr;
+
+      if (!settingsRows || settingsRows.length === 0) {
+        const def = defaultSettingsRecord();
+        const { error: insertSetErr } = await supabase.from('school_settings').upsert(
+          {
+            id: def.id,
+            owner_id: def.ownerId,
+            school_name: def.schoolName,
+            short_name: def.shortName,
+            motto: def.motto,
+            affiliation_no: def.affiliationNo,
+            address: def.address,
+            default_session: def.defaultSession,
+            default_exam: def.defaultExam,
+            pass_percentage: def.passPercentage,
+            attendance_start_time: def.attendanceStartTime,
+            attendance_end_time: def.attendanceEndTime,
+            attendance_time_enabled: def.attendanceTimeEnabled,
+            seeded: def.seeded,
+            created_at: String(def.createdAt),
+            updated_at: String(def.updatedAt),
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+        if (insertSetErr) throw insertSetErr;
+      }
+
+      const { data: existingExams, error: examErr } = await supabase
+        .from('examinations')
+        .select('id, name');
+      if (examErr) throw examErr;
+
+      if (!existingExams || existingExams.length === 0) {
+        const { error: insertExErr } = await supabase.from('examinations').upsert(
+          defaultExamsList().map((ex) => ({
+            id: ex.id,
+            owner_id: ex.ownerId,
+            name: ex.name,
+            session: ex.session,
+            exam_date: ex.examDate,
+            classes_scope: ex.classesScope,
+            status: ex.status,
+            created_at: String(ex.createdAt),
+            updated_at: String(ex.updatedAt),
+          })),
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+        if (insertExErr) throw insertExErr;
+      } else if (
+        existingExams.length === 2 &&
+        existingExams.some((e) => e.id === 'exm_half_yearly') &&
+        existingExams.some((e) => e.id === 'exm_final_year') &&
+        !existingExams.some((e) => /middle/i.test(String(e.name || '')))
+      ) {
+        const middle = defaultExamsList()[0];
+        await supabase.from('examinations').upsert(
+          {
+            id: middle.id,
+            owner_id: middle.ownerId,
+            name: middle.name,
+            session: middle.session,
+            exam_date: middle.examDate,
+            classes_scope: middle.classesScope,
+            status: middle.status,
+            created_at: String(middle.createdAt),
+            updated_at: String(middle.updatedAt),
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+      }
+    })().catch((err) => {
+      initPromise = null;
+      wrapDbError('ensureSchoolInitialized', err);
+    });
+  }
+  return initPromise;
+}
+
+// ---------- USERS / AUTH ----------
+
+export async function getSuperAdmin(): Promise<StoredSuperAdmin> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('role', 'super_admin')
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('Primary Super Admin account missing.');
+    return mapUserToSuperAdmin(data as DbUserRow);
+  } catch (err) {
+    wrapDbError('getSuperAdmin', err);
+  }
+}
+
+export async function updateSuperAdmin(payload: {
+  id: string;
+  username: string;
+  name: string;
+  passwordHash: string;
+  updatedAt: string;
+}): Promise<StoredSuperAdmin> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('users').upsert(
+      {
+        id: payload.id,
+        username: payload.username,
+        name: payload.name,
+        role: 'super_admin',
+        assigned_class: 'ALL',
+        class_teacher_name: payload.name,
+        password_hash: payload.passwordHash,
+        active: true,
+        created_at: payload.updatedAt,
+        updated_at: payload.updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return payload;
+  } catch (err) {
+    wrapDbError('updateSuperAdmin', err);
+  }
+}
+
+export async function getUserById(id: string): Promise<UserRow | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapDbUser(data as DbUserRow) : null;
+  } catch (err) {
+    wrapDbError('getUserById', err);
+  }
+}
+
+export async function getUserByUsername(username: string): Promise<UserRow | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('username', username.toLowerCase())
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapDbUser(data as DbUserRow) : null;
+  } catch (err) {
+    wrapDbError('getUserByUsername', err);
+  }
+}
+
+export async function listClassAdmins(): Promise<StoredClassAdmin[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('role', 'class_admin')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return ((data ?? []) as DbUserRow[]).map(mapUserToClassAdmin);
+  } catch (err) {
+    wrapDbError('listClassAdmins', err);
+  }
+}
+
+export async function createClassAdminRecord(
+  record: StoredClassAdmin
+): Promise<StoredClassAdmin> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('users').insert({
+      id: record.id,
+      username: record.username.toLowerCase(),
+      name: record.name,
+      role: 'class_admin',
+      assigned_class: record.assignedClass,
+      class_teacher_name: record.classTeacherName,
+      password_hash: record.passwordHash,
+      active: record.active,
+      created_at: String(record.createdAt || nowLabel()),
+      updated_at: String(record.updatedAt || nowLabel()),
+    });
+    if (error) throw error;
+    return record;
+  } catch (err) {
+    wrapDbError('createClassAdminRecord', err);
+  }
+}
+
+export async function updateClassAdminRecord(
+  record: StoredClassAdmin
+): Promise<StoredClassAdmin> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase
+      .from('users')
+      .update({
+        username: record.username.toLowerCase(),
+        name: record.name,
+        assigned_class: record.assignedClass,
+        class_teacher_name: record.classTeacherName,
+        active: record.active,
+        password_hash: record.passwordHash,
+        updated_at: String(record.updatedAt || nowLabel()),
+      })
+      .eq('id', record.id)
+      .eq('role', 'class_admin');
+    if (error) throw error;
+    return record;
+  } catch (err) {
+    wrapDbError('updateClassAdminRecord', err);
+  }
+}
+
+export async function updateUserPassword(
+  id: string,
+  passwordHash: string,
+  updatedAt: string
+): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase
+      .from('users')
+      .update({ password_hash: passwordHash, updated_at: updatedAt })
+      .eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('updateUserPassword', err);
+  }
+}
+
+export async function deleteClassAdminRecord(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase
+      .from('users')
+      .delete()
+      .eq('id', id)
+      .eq('role', 'class_admin');
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteClassAdminRecord', err);
+  }
+}
+
+// ---------- SCHOOL SETTINGS ----------
+
+export async function getSettings(): Promise<SchoolSettings> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('school_settings')
+      .select('*')
+      .eq('id', 'settings_default')
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapSettingsRow(data as DbSettingsRow) : defaultSettingsRecord();
+  } catch (err) {
+    wrapDbError('getSettings', err);
+  }
+}
+
+export async function saveSettings(record: SchoolSettings): Promise<SchoolSettings> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const createdAt = String(record.createdAt || nowLabel());
+    const updatedAt = String(record.updatedAt || nowLabel());
+    const { error } = await supabase.from('school_settings').upsert(
+      {
+        id: 'settings_default',
+        owner_id: record.ownerId,
+        school_name: record.schoolName,
+        short_name: record.shortName,
+        motto: record.motto,
+        affiliation_no: record.affiliationNo,
+        address: record.address,
+        default_session: record.defaultSession,
+        default_exam: record.defaultExam,
+        pass_percentage: record.passPercentage,
+        attendance_start_time: record.attendanceStartTime,
+        attendance_end_time: record.attendanceEndTime,
+        attendance_time_enabled: record.attendanceTimeEnabled,
+        seeded: record.seeded,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return { ...record, createdAt, updatedAt };
+  } catch (err) {
+    wrapDbError('saveSettings', err);
+  }
+}
+
+// ---------- CLASSES ----------
+
+export async function listClasses(): Promise<SchoolClass[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('school_classes')
+      .select('*')
+      .order('order_index', { ascending: true })
+      .order('name', { ascending: true });
+    if (error) throw error;
+    return ((data ?? []) as DbClassRow[]).map(mapClassRow);
+  } catch (err) {
+    wrapDbError('listClasses', err);
+  }
+}
+
+export async function getClassById(id: string): Promise<SchoolClass | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('school_classes')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapClassRow(data as DbClassRow) : null;
+  } catch (err) {
+    wrapDbError('getClassById', err);
+  }
+}
+
+export async function upsertClass(record: SchoolClass): Promise<SchoolClass> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const createdAt = String(record.createdAt || nowLabel());
+    const updatedAt = String(record.updatedAt || nowLabel());
+    const { error } = await supabase.from('school_classes').upsert(
+      {
+        id: record.id,
+        owner_id: record.ownerId,
+        name: record.name,
+        order_index: record.order,
+        sections: record.sections,
+        default_subjects: record.defaultSubjects,
+        class_teacher: record.classTeacher,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return { ...record, createdAt, updatedAt };
+  } catch (err) {
+    wrapDbError('upsertClass', err);
+  }
+}
+
+export async function deleteClassById(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('school_classes').delete().eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteClassById', err);
+  }
+}
+
+// ---------- STUDENTS ----------
+
+export async function listStudents(): Promise<StudentRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('students')
+      .select('*')
+      .order('id', { ascending: false });
+    if (error) throw error;
+    return ((data ?? []) as DbStudentRow[]).map(mapStudentRow);
+  } catch (err) {
+    wrapDbError('listStudents', err);
+  }
+}
+
+export async function getStudentById(id: string): Promise<StudentRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('students')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapStudentRow(data as DbStudentRow) : null;
+  } catch (err) {
+    wrapDbError('getStudentById', err);
+  }
+}
+
+export async function upsertStudent(record: StudentRecord): Promise<StudentRecord> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const createdAt = String(record.createdAt || nowLabel());
+    const updatedAt = String(record.updatedAt || nowLabel());
+    const { error } = await supabase.from('students').upsert(
+      {
+        id: record.id,
+        owner_id: record.ownerId,
+        name: record.name,
+        class_name: record.className,
+        section: record.section,
+        roll_no: record.rollNo,
+        admission_no: record.admissionNo,
+        father_name: record.fatherName,
+        mother_name: record.motherName,
+        phone: record.phone,
+        gender: record.gender,
+        session: record.session,
+        status: record.status,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return { ...record, createdAt, updatedAt };
+  } catch (err) {
+    wrapDbError('upsertStudent', err);
+  }
+}
+
+export async function insertStudentsBulk(records: StudentRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('students').insert(
+      records.map((r) => ({
+        id: r.id,
+        owner_id: r.ownerId,
+        name: r.name,
+        class_name: r.className,
+        section: r.section,
+        roll_no: r.rollNo,
+        admission_no: r.admissionNo,
+        father_name: r.fatherName,
+        mother_name: r.motherName,
+        phone: r.phone,
+        gender: r.gender,
+        session: r.session,
+        status: r.status,
+        created_at: String(r.createdAt || nowLabel()),
+        updated_at: String(r.updatedAt || nowLabel()),
+      }))
+    );
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('insertStudentsBulk', err);
+  }
+}
+
+export async function deleteStudentById(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('students').delete().eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteStudentById', err);
+  }
+}
+
+// ---------- TEACHERS & TEACHER ATTENDANCE ----------
+
+export async function listTeachers(): Promise<TeacherRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('teachers')
+      .select('*')
+      .order('id', { ascending: false });
+    if (error) throw error;
+    return ((data ?? []) as DbTeacherRow[]).map(mapTeacherRow);
+  } catch (err) {
+    wrapDbError('listTeachers', err);
+  }
+}
+
+export async function getTeacherById(id: string): Promise<TeacherRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('teachers')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapTeacherRow(data as DbTeacherRow) : null;
+  } catch (err) {
+    wrapDbError('getTeacherById', err);
+  }
+}
+
+export async function upsertTeacher(record: TeacherRecord): Promise<TeacherRecord> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const createdAt = String(record.createdAt || nowLabel());
+    const updatedAt = String(record.updatedAt || nowLabel());
+    const { error } = await supabase.from('teachers').upsert(
+      {
+        id: record.id,
+        owner_id: record.ownerId,
+        name: record.name,
+        designation: record.designation,
+        specialization: record.specialization,
+        assigned_class: record.assignedClass,
+        phone: record.phone,
+        email: record.email,
+        qualification: record.qualification,
+        photo_data_url: record.photoDataUrl || '',
+        status: record.status,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return { ...record, createdAt, updatedAt };
+  } catch (err) {
+    wrapDbError('upsertTeacher', err);
+  }
+}
+
+export async function deleteTeacherById(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('teachers').delete().eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteTeacherById', err);
+  }
+}
+
+export async function listTeacherAttendance(): Promise<TeacherAttendanceRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('teacher_attendance')
+      .select('*')
+      .order('date', { ascending: false })
+      .order('marked_at', { ascending: false });
+    if (error) throw error;
+    return ((data ?? []) as DbTeacherAttendanceRow[]).map(mapTeacherAttendanceRow);
+  } catch (err) {
+    wrapDbError('listTeacherAttendance', err);
+  }
+}
+
+export async function getTeacherAttendanceById(
+  id: string
+): Promise<TeacherAttendanceRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('teacher_attendance')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapTeacherAttendanceRow(data as DbTeacherAttendanceRow) : null;
+  } catch (err) {
+    wrapDbError('getTeacherAttendanceById', err);
+  }
+}
+
+export async function getTeacherAttendanceByDateAndTeacher(
+  date: string,
+  teacherId: string
+): Promise<TeacherAttendanceRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('teacher_attendance')
+      .select('*')
+      .eq('date', date)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapTeacherAttendanceRow(data as DbTeacherAttendanceRow) : null;
+  } catch (err) {
+    wrapDbError('getTeacherAttendanceByDateAndTeacher', err);
+  }
+}
+
+export async function insertTeacherAttendanceRecord(
+  record: TeacherAttendanceRecord
+): Promise<TeacherAttendanceRecord> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('teacher_attendance').insert({
+      id: record.id,
+      date: record.date,
+      teacher_id: record.teacherId,
+      teacher_name: record.teacherName,
+      assigned_class: record.assignedClass,
+      status: record.status,
+      verified_by_face: record.verifiedByFace,
+      confidence: record.confidence ?? 0,
+      marked_at: record.markedAt,
+      marked_by: record.markedBy,
+      edited_at: record.editedAt || '',
+    });
+    if (error) throw error;
+    return record;
+  } catch (err) {
+    wrapDbError('insertTeacherAttendanceRecord', err);
+  }
+}
+
+export async function updateTeacherAttendanceStatus(
+  id: string,
+  status: 'Present' | 'Absent' | 'Late',
+  editedAt: string
+): Promise<TeacherAttendanceRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('teacher_attendance')
+      .update({ status, edited_at: editedAt })
+      .eq('id', id)
+      .select('*')
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapTeacherAttendanceRow(data as DbTeacherAttendanceRow) : null;
+  } catch (err) {
+    wrapDbError('updateTeacherAttendanceStatus', err);
+  }
+}
+
+// ---------- EXAMINATIONS ----------
+
+export async function listExams(): Promise<ExaminationRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('examinations')
+      .select('*')
+      .order('exam_date', { ascending: true })
+      .order('name', { ascending: true });
+    if (error) throw error;
+    return ((data ?? []) as DbExamRow[]).map(mapExamRow);
+  } catch (err) {
+    wrapDbError('listExams', err);
+  }
+}
+
+export async function getExamById(id: string): Promise<ExaminationRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('examinations')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapExamRow(data as DbExamRow) : null;
+  } catch (err) {
+    wrapDbError('getExamById', err);
+  }
+}
+
+export async function upsertExam(record: ExaminationRecord): Promise<ExaminationRecord> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const createdAt = String(record.createdAt || nowLabel());
+    const updatedAt = String(record.updatedAt || nowLabel());
+    const { error } = await supabase.from('examinations').upsert(
+      {
+        id: record.id,
+        owner_id: record.ownerId,
+        name: record.name,
+        session: record.session,
+        exam_date: record.examDate,
+        classes_scope: record.classesScope,
+        status: record.status,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return { ...record, createdAt, updatedAt };
+  } catch (err) {
+    wrapDbError('upsertExam', err);
+  }
+}
+
+export async function deleteExamById(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('examinations').delete().eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteExamById', err);
+  }
+}
+
+// ---------- RESULTS ----------
+
+export async function listResults(): Promise<ResultCardRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('results')
+      .select('*')
+      .order('id', { ascending: false });
+    if (error) throw error;
+    return ((data ?? []) as DbResultRow[]).map(mapResultRow);
+  } catch (err) {
+    wrapDbError('listResults', err);
+  }
+}
+
+export async function getResultById(id: string): Promise<ResultCardRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('results')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapResultRow(data as DbResultRow) : null;
+  } catch (err) {
+    wrapDbError('getResultById', err);
+  }
+}
+
+export async function upsertResult(record: ResultCardRecord): Promise<ResultCardRecord> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const createdAt = String(record.createdAt || nowLabel());
+    const updatedAt = String(record.updatedAt || nowLabel());
+    const { error } = await supabase.from('results').upsert(
+      {
+        id: record.id,
+        owner_id: record.ownerId,
+        student_id: record.studentId,
+        student_name: record.studentName,
+        class_name: record.className,
+        section: record.section,
+        admission_no: record.admissionNo,
+        roll_no: record.rollNo,
+        father_name: record.fatherName,
+        mother_name: record.motherName,
+        session: record.session,
+        exam_name: record.examName,
+        subjects: record.subjects,
+        total_max: record.totalMax,
+        total_obtained: record.totalObtained,
+        percentage: record.percentage,
+        grade: record.grade,
+        status: record.status,
+        height_feet: record.heightFeet,
+        weight_kg: record.weightKg,
+        uniform: record.uniform,
+        hair: record.hair,
+        nail: record.nail,
+        shoes: record.shoes,
+        attendance: record.attendance,
+        home_work: record.homeWork,
+        hand_writing: record.handWriting,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return { ...record, createdAt, updatedAt };
+  } catch (err) {
+    wrapDbError('upsertResult', err);
+  }
+}
+
+export async function insertResultsBulk(records: ResultCardRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('results').insert(
+      records.map((r) => ({
+        id: r.id,
+        owner_id: r.ownerId,
+        student_id: r.studentId,
+        student_name: r.studentName,
+        class_name: r.className,
+        section: r.section,
+        admission_no: r.admissionNo,
+        roll_no: r.rollNo,
+        father_name: r.fatherName,
+        mother_name: r.motherName,
+        session: r.session,
+        exam_name: r.examName,
+        subjects: r.subjects,
+        total_max: r.totalMax,
+        total_obtained: r.totalObtained,
+        percentage: r.percentage,
+        grade: r.grade,
+        status: r.status,
+        height_feet: r.heightFeet,
+        weight_kg: r.weightKg,
+        uniform: r.uniform,
+        hair: r.hair,
+        nail: r.nail,
+        shoes: r.shoes,
+        attendance: r.attendance,
+        home_work: r.homeWork,
+        hand_writing: r.handWriting,
+        created_at: String(r.createdAt || nowLabel()),
+        updated_at: String(r.updatedAt || nowLabel()),
+      }))
+    );
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('insertResultsBulk', err);
+  }
+}
+
+export async function deleteResultById(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('results').delete().eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteResultById', err);
+  }
+}
+
+// ---------- STUDENT ATTENDANCE ----------
+
+export async function listStudentAttendance(): Promise<AttendanceRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('student_attendance')
+      .select('*')
+      .order('date', { ascending: false })
+      .order('updated_at', { ascending: false });
+    if (error) throw error;
+    return ((data ?? []) as DbStudentAttendanceRow[]).map(mapStudentAttendanceRow);
+  } catch (err) {
+    wrapDbError('listStudentAttendance', err);
+  }
+}
+
+export async function getStudentAttendanceById(
+  id: string
+): Promise<AttendanceRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('student_attendance')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? mapStudentAttendanceRow(data as DbStudentAttendanceRow) : null;
+  } catch (err) {
+    wrapDbError('getStudentAttendanceById', err);
+  }
+}
+
+export async function upsertStudentAttendance(
+  record: AttendanceRecord
+): Promise<AttendanceRecord> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const createdAt = String(record.createdAt || nowLabel());
+    const updatedAt = String(record.updatedAt || nowLabel());
+    const { error } = await supabase.from('student_attendance').upsert(
+      {
+        id: record.id,
+        owner_id: record.ownerId,
+        date: record.date,
+        class_name: record.className,
+        section: record.section,
+        present_count: record.presentCount,
+        absent_count: record.absentCount,
+        late_count: record.lateCount,
+        total_count: record.totalCount,
+        entries: record.entries,
+        marked_by: record.markedBy || '',
+        edited_at: record.editedAt || '',
+        created_at: createdAt,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return { ...record, createdAt, updatedAt };
+  } catch (err) {
+    wrapDbError('upsertStudentAttendance', err);
+  }
+}
+
+// ---------- ACTIVITY LOGS ----------
+
+export async function listActivityLogs(limitCount = 200): Promise<ActivityLogRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('activity_logs')
+      .select('*')
+      .order('seq', { ascending: false })
+      .limit(limitCount);
+    if (error) throw error;
+    return ((data ?? []) as DbActivityLogRow[]).map(mapLogRow);
+  } catch (err) {
+    wrapDbError('listActivityLogs', err);
+  }
+}
+
+export async function appendActivityLog(
+  actorName: string,
+  action: string,
+  module: string,
+  details: string
+): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('activity_logs').insert({
+      id: makeSafeId('log'),
+      owner_id: 'system',
+      actor_name: sanitizeStr(actorName, 80) || 'Admin',
+      action: sanitizeStr(action, 80) || 'Updated',
+      module: sanitizeStr(module, 40) || 'System',
+      details: sanitizeStr(details, 300) || 'Action recorded',
+      created_at: nowLabel(),
+    });
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('appendActivityLog', err);
+  }
+}
+
+// ---------- SEED / RESET HELPERS ----------
+
+export async function insertClassesIfEmpty(sampleClasses: SchoolClass[]): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data: existing, error: checkErr } = await supabase
+      .from('school_classes')
+      .select('id')
+      .limit(1);
+    if (checkErr) throw checkErr;
+    if ((existing && existing.length > 0) || sampleClasses.length === 0) return;
+    const { error } = await supabase.from('school_classes').insert(
+      sampleClasses.map((c) => ({
+        id: c.id,
+        owner_id: c.ownerId,
+        name: c.name,
+        order_index: c.order,
+        sections: c.sections,
+        default_subjects: c.defaultSubjects,
+        class_teacher: c.classTeacher,
+        created_at: String(c.createdAt || nowLabel()),
+        updated_at: String(c.updatedAt || nowLabel()),
+      }))
+    );
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('insertClassesIfEmpty', err);
+  }
+}
+
+export async function resetSchoolRecords(): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const tablesToClear = [
+      'school_classes',
+      'students',
+      'teachers',
+      'teacher_attendance',
+      'examinations',
+      'results',
+      'student_attendance',
+      'activity_logs',
+    ];
+    for (const table of tablesToClear) {
+      const { error } = await supabase.from(table).delete().neq('id', '');
+      if (error) throw error;
+    }
+
+    await saveSettings(defaultSettingsRecord());
+    const { error: exErr } = await supabase.from('examinations').upsert(
+      defaultExamsList().map((ex) => ({
+        id: ex.id,
+        owner_id: ex.ownerId,
+        name: ex.name,
+        session: ex.session,
+        exam_date: ex.examDate,
+        classes_scope: ex.classesScope,
+        status: ex.status,
+        created_at: String(ex.createdAt),
+        updated_at: String(ex.updatedAt),
+      })),
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+    if (exErr) throw exErr;
+  } catch (err) {
+    wrapDbError('resetSchoolRecords', err);
+  }
+}
