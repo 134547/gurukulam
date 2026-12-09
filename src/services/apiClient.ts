@@ -230,6 +230,17 @@ export function deleteStudentApi(id: string): Promise<{ ok: boolean }> {
   });
 }
 
+export function bulkDeleteStudentsApi(payload: {
+  ids?: string[];
+  deleteAll?: boolean;
+  className?: string;
+}): Promise<{ ok: boolean; deletedCount: number }> {
+  return apiRequest<{ ok: boolean; deletedCount: number }>('/api/students/bulk-delete', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function extractStudentsFromFileApi(payload: {
   mimeType: string;
   base64Data: string;
@@ -285,6 +296,23 @@ export function editTeacherAttendanceApi(
   );
 }
 
+export function saveManualTeacherAttendanceApi(payload: {
+  teacherId: string;
+  date: string;
+  status: 'Present' | 'Absent' | 'Late';
+}): Promise<{ record: TeacherAttendanceRecord }> {
+  return apiRequest<{ record: TeacherAttendanceRecord }>('/api/teacher-attendance', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteTeacherAttendanceApi(id: string): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/teacher-attendance/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export function saveExamApi(
   id: string | null,
   data: Omit<ExaminationRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
@@ -323,6 +351,12 @@ export function saveAttendanceApi(
   return apiRequest<{ record: AttendanceRecord }>('/api/attendance', {
     method: 'POST',
     body: JSON.stringify(data),
+  });
+}
+
+export function deleteAttendanceApi(id: string): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/attendance/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
 }
 

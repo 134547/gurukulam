@@ -1,26 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CalendarCheck,
   Camera,
   CheckCircle2,
   Clock,
+  Eye,
   Lock,
   Pencil,
   ScanFace,
   ShieldCheck,
+  Trash2,
   User,
   VideoOff,
+  X,
 } from 'lucide-react';
 import {
+  AuthUser,
   isWithinAttendanceWindow,
   SchoolSettings,
   TeacherAttendanceRecord,
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
-import { editTeacherAttendanceApi, verifyTeacherFaceApi } from '../services/apiClient';
+import {
+  deleteTeacherAttendanceApi,
+  editTeacherAttendanceApi,
+  saveManualTeacherAttendanceApi,
+  verifyTeacherFaceApi,
+} from '../services/apiClient';
 
 interface TeacherFaceAttendanceProps {
+  authUser: AuthUser;
   teachers: TeacherRecord[];
   teacherAttendance: TeacherAttendanceRecord[];
   settings: SchoolSettings;
@@ -28,12 +39,15 @@ interface TeacherFaceAttendanceProps {
 }
 
 export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
+  authUser,
   teachers,
   teacherAttendance,
   settings,
   onUpdated,
 }) => {
+  const isSuperAdmin = authUser.role === 'super_admin';
   const today = todayIsoDate();
+  const [registerDate, setRegisterDate] = useState<string>(today);
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>(teachers[0]?.id || '');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -46,6 +60,10 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState<'Present' | 'Absent' | 'Late'>('Present');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [markingTeacherId, setMarkingTeacherId] = useState<string | null>(null);
+  const [viewingRecord, setViewingRecord] = useState<TeacherAttendanceRecord | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [registerError, setRegisterError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -55,6 +73,8 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
     settings.attendanceEndTime,
     settings.attendanceTimeEnabled
   );
+
+  const canMarkManually = windowStatus.open || isSuperAdmin;
 
   useEffect(() => {
     if (!selectedTeacherId && teachers.length > 0) {
@@ -85,6 +105,19 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
   const todayRecords = useMemo(
     () => teacherAttendance.filter((a) => a.date === today),
     [teacherAttendance, today]
+  );
+
+  const dateRecordsMap = useMemo(() => {
+    const map = new Map<string, TeacherAttendanceRecord>();
+    teacherAttendance
+      .filter((a) => a.date === registerDate)
+      .forEach((rec) => map.set(rec.teacherId, rec));
+    return map;
+  }, [teacherAttendance, registerDate]);
+
+  const dateRecordsList = useMemo(
+    () => teacherAttendance.filter((a) => a.date === registerDate),
+    [teacherAttendance, registerDate]
   );
 
   const selectedTodayRecord = useMemo(
@@ -162,16 +195,48 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
     }
   };
 
+  const handleManualMark = async (teacherId: string, status: 'Present' | 'Absent' | 'Late') => {
+    setRegisterError(null);
+    setMarkingTeacherId(teacherId);
+    try {
+      await saveManualTeacherAttendanceApi({ teacherId, date: registerDate, status });
+      await onUpdated();
+    } catch (err) {
+      setRegisterError(err instanceof Error ? err.message : 'Failed to save teacher attendance.');
+    } finally {
+      setMarkingTeacherId(null);
+    }
+  };
+
   const handleSaveEdit = async (id: string) => {
     setSavingEdit(true);
+    setRegisterError(null);
     try {
       await editTeacherAttendanceApi(id, editStatus);
       setEditingRecordId(null);
       await onUpdated();
+    } catch (err) {
+      setRegisterError(err instanceof Error ? err.message : 'Failed to update teacher attendance.');
     } finally {
       setSavingEdit(false);
     }
   };
+
+  const handleDeleteRecord = async (id: string) => {
+    setRegisterError(null);
+    try {
+      await deleteTeacherAttendanceApi(id);
+      setConfirmDeleteId(null);
+      if (viewingRecord?.id === id) setViewingRecord(null);
+      await onUpdated();
+    } catch (err) {
+      setRegisterError(err instanceof Error ? err.message : 'Failed to delete attendance record.');
+    }
+  };
+
+  const presentCount = dateRecordsList.filter((r) => r.status === 'Present').length;
+  const lateCount = dateRecordsList.filter((r) => r.status === 'Late').length;
+  const absentCount = dateRecordsList.filter((r) => r.status === 'Absent').length;
 
   return (
     <div className="space-y-5">
@@ -187,8 +252,8 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
           <Clock className="w-4 h-4 shrink-0" />
           <span>
             {windowStatus.open
-              ? 'Teacher Face Attendance is OPEN'
-              : 'Attendance Time Closed (OFF) — Marking Disabled'}
+              ? 'Teacher Attendance is OPEN'
+              : 'Attendance Time Closed (OFF) — Face Scan Disabled'}
           </span>
         </div>
         <div className="text-xs font-semibold tabular-nums">
@@ -197,12 +262,220 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
         </div>
       </div>
 
-      {/* Main Scanner Grid */}
+      {/* Daily Teacher Attendance Register (All Teachers — Manual Mark + View / Edit / Delete) */}
+      <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <CalendarCheck className="w-4 h-4 text-[#0e2a82]" />
+              Daily Teacher Attendance Register
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Present: <strong className="text-emerald-700">{presentCount}</strong> · Late:{' '}
+              <strong className="text-amber-700">{lateCount}</strong> · Absent:{' '}
+              <strong className="text-red-600">{absentCount}</strong> · Total Marked:{' '}
+              <strong>{dateRecordsList.length}</strong> / {teachers.length}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-semibold text-slate-500">Date:</label>
+            <input
+              type="date"
+              value={registerDate}
+              onChange={(e) => setRegisterDate(e.target.value)}
+              className="h-9 px-3 text-xs font-mono-num bg-white border border-slate-200 rounded-lg"
+            />
+          </div>
+        </div>
+
+        {registerError && (
+          <div className="mx-5 mt-3 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+            {registerError}
+          </div>
+        )}
+
+        {teachers.length === 0 ? (
+          <div className="py-10 text-center text-sm text-slate-500">
+            No teachers registered yet. Super Admin can add teachers in the Teachers section first.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                  <th className="py-3 px-4">Teacher</th>
+                  <th className="py-3 px-4">Assigned Class</th>
+                  <th className="py-3 px-4">Method / Time</th>
+                  <th className="py-3 px-4">Mark Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {teachers.map((teacher) => {
+                  const rec = dateRecordsMap.get(teacher.id);
+                  const isBusy = markingTeacherId === teacher.id;
+                  return (
+                    <tr key={teacher.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                            {teacher.photoDataUrl ? (
+                              <img
+                                src={teacher.photoDataUrl}
+                                alt={teacher.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <User className="w-4 h-4 text-slate-400" />
+                            )}
+                          </div>
+                          <div>
+                            <div className="font-semibold text-slate-900">{teacher.name}</div>
+                            <div className="text-[11px] text-slate-500">{teacher.designation}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700 font-medium">
+                        {teacher.assignedClass || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        {rec ? (
+                          <div>
+                            <span
+                              className={`font-semibold ${
+                                rec.verifiedByFace ? 'text-emerald-700' : 'text-slate-600'
+                              }`}
+                            >
+                              {rec.verifiedByFace
+                                ? `Face Verified (${rec.confidence ?? 90}%)`
+                                : 'Manual'}
+                            </span>
+                            <div className="text-[11px] text-slate-400 font-mono-num">
+                              {rec.markedAt}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Not marked</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        {editingRecordId === rec?.id && rec ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <select
+                              value={editStatus}
+                              onChange={(e) =>
+                                setEditStatus(e.target.value as 'Present' | 'Absent' | 'Late')
+                              }
+                              className="h-8 px-2 text-xs border border-slate-300 rounded-md bg-white"
+                            >
+                              <option value="Present">Present</option>
+                              <option value="Late">Late</option>
+                              <option value="Absent">Absent</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={savingEdit}
+                              onClick={() => handleSaveEdit(rec.id)}
+                              className="px-2.5 py-1 text-xs font-bold bg-[#0e2a82] text-white rounded cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingRecordId(null)}
+                              className="px-2 py-1 text-xs text-slate-600 hover:underline cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                            {(['Present', 'Late', 'Absent'] as const).map((st) => {
+                              const active = rec?.status === st;
+                              return (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  disabled={!canMarkManually || isBusy}
+                                  onClick={() => handleManualMark(teacher.id, st)}
+                                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                                    active
+                                      ? st === 'Present'
+                                        ? 'bg-emerald-600 text-white'
+                                        : st === 'Absent'
+                                          ? 'bg-red-600 text-white'
+                                          : 'bg-amber-600 text-white'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {st}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {rec ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingRecord(rec)}
+                              title="View Attendance Record"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRecordId(rec.id);
+                                setEditStatus(rec.status);
+                              }}
+                              title="Edit Attendance"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            {isSuperAdmin &&
+                              (confirmDeleteId === rec.id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRecord(rec.id)}
+                                  className="px-2 py-1 text-xs font-bold bg-red-600 text-white rounded hover:bg-red-700 cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(rec.id)}
+                                  title="Delete Attendance Record"
+                                  className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Live Face Scan Verification Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Left: Teacher Selection & Super-Admin Reference Photo */}
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900">1. Select Registered Teacher</h2>
+            <h2 className="text-base font-bold text-slate-900">1. Face Scan — Select Teacher</h2>
             <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
               <Lock className="w-3 h-3" /> Super Admin Photo Locked
             </span>
@@ -280,7 +553,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                     {selectedTodayRecord.verifiedByFace && selectedTodayRecord.confidence
                       ? ` · Face Verified (${selectedTodayRecord.confidence}%)`
                       : ''}
-                    . Duplicate attendance is locked — use the Edit option below to modify.
+                    . Use the register above to view, edit, or update status.
                   </div>
                 </div>
               )}
@@ -371,123 +644,85 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
         </div>
       </div>
 
-      {/* Today's Teacher Attendance Log (with Edit option) */}
-      <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">
-            Today&apos;s Teacher Attendance ({today})
-          </h3>
-          <span className="text-xs font-semibold text-slate-500 tabular-nums">
-            {todayRecords.length} marked
-          </span>
+      {/* View Teacher Attendance Record Modal */}
+      {viewingRecord && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">{viewingRecord.teacherName}</h3>
+                <p className="text-xs text-blue-100">
+                  Teacher Attendance · {viewingRecord.date}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingRecord(null)}
+                className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 grid grid-cols-2 gap-3.5 text-sm">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Status</div>
+                <div
+                  className={`font-extrabold mt-0.5 ${
+                    viewingRecord.status === 'Present'
+                      ? 'text-emerald-700'
+                      : viewingRecord.status === 'Late'
+                        ? 'text-amber-700'
+                        : 'text-red-600'
+                  }`}
+                >
+                  {viewingRecord.status}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Assigned Class</div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingRecord.assignedClass || 'General Faculty'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Verification</div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingRecord.verifiedByFace
+                    ? `Face Verified (${viewingRecord.confidence ?? 90}%)`
+                    : 'Manual Register'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Marked At</div>
+                <div className="font-semibold text-slate-800 mt-0.5 font-mono-num text-xs">
+                  {viewingRecord.markedAt}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Marked By</div>
+                <div className="font-semibold text-slate-800 mt-0.5">{viewingRecord.markedBy}</div>
+              </div>
+              {viewingRecord.editedAt && (
+                <div>
+                  <div className="text-[11px] font-bold uppercase text-slate-400">Last Edited</div>
+                  <div className="font-semibold text-amber-700 mt-0.5 font-mono-num text-xs">
+                    {viewingRecord.editedAt}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingRecord(null)}
+                className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
-
-        {todayRecords.length === 0 ? (
-          <div className="py-10 text-center text-sm text-slate-500">
-            No teacher face attendance marked yet today.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
-                  <th className="py-3 px-4">Teacher</th>
-                  <th className="py-3 px-4">Class</th>
-                  <th className="py-3 px-4">Verification</th>
-                  <th className="py-3 px-4">Time</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Edit</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {todayRecords.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-semibold text-slate-900">{rec.teacherName}</td>
-                    <td className="py-3 px-4 text-slate-700">{rec.assignedClass || '—'}</td>
-                    <td className="py-3 px-4 text-xs">
-                      {rec.verifiedByFace ? (
-                        <span className="text-emerald-700 font-semibold">
-                          Face Verified ({rec.confidence ?? 90}%)
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Manual</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-mono-num text-slate-600">
-                      {rec.markedAt}
-                      {rec.editedAt && (
-                        <span className="block text-[10px] text-amber-700">
-                          Edited {rec.editedAt}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      {editingRecordId === rec.id ? (
-                        <select
-                          value={editStatus}
-                          onChange={(e) =>
-                            setEditStatus(e.target.value as 'Present' | 'Absent' | 'Late')
-                          }
-                          className="h-8 px-2 text-xs border border-slate-300 rounded-md bg-white"
-                        >
-                          <option value="Present">Present</option>
-                          <option value="Late">Late</option>
-                          <option value="Absent">Absent</option>
-                        </select>
-                      ) : (
-                        <span
-                          className={`text-xs font-bold ${
-                            rec.status === 'Present'
-                              ? 'text-emerald-700'
-                              : rec.status === 'Late'
-                                ? 'text-amber-700'
-                                : 'text-red-600'
-                          }`}
-                        >
-                          {rec.status}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {editingRecordId === rec.id ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={savingEdit}
-                            onClick={() => handleSaveEdit(rec.id)}
-                            className="px-2.5 py-1 text-xs font-bold bg-[#0e2a82] text-white rounded cursor-pointer"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingRecordId(null)}
-                            className="px-2 py-1 text-xs text-slate-600 hover:underline cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingRecordId(rec.id);
-                            setEditStatus(rec.status);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          Edit
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 };

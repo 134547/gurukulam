@@ -1,18 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarCheck,
   Camera,
   Check,
   Clock,
+  Eye,
   FilePlus2,
+  GraduationCap,
   Lock,
   Pencil,
+  Phone,
   Plus,
   ScanFace,
   Search,
   Trash2,
   Upload,
   User,
+  UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -20,6 +26,7 @@ import {
   AttendanceRecord,
   AttendanceRosterStudent,
   AuthUser,
+  ClassAdminAccount,
   DEFAULT_SECTIONS,
   DEFAULT_SUBJECT_NAMES,
   ExaminationRecord,
@@ -64,6 +71,59 @@ function resizePhotoToDataUrl(file: File, maxDim = 480): Promise<string> {
   });
 }
 
+// ================= REUSABLE CONFIRMATION MODAL =================
+
+interface ConfirmModalProps {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  busy?: boolean;
+  onCancel: () => void;
+  onConfirm: () => Promise<void> | void;
+}
+
+const ConfirmDeleteModal: React.FC<ConfirmModalProps> = ({
+  title,
+  message,
+  confirmLabel = 'Delete',
+  busy = false,
+  onCancel,
+  onConfirm,
+}) => (
+  <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div className="p-5 flex items-start gap-3.5">
+        <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+          <AlertTriangle className="w-5 h-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-bold text-slate-900">{title}</h3>
+          <p className="text-sm text-slate-600 mt-1 leading-relaxed">{message}</p>
+        </div>
+      </div>
+      <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onCancel}
+          className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onConfirm}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold rounded-lg bg-red-600 text-white hover:bg-red-700 cursor-pointer disabled:opacity-60"
+        >
+          <Trash2 className="w-4 h-4" />
+          {busy ? 'Deleting...' : confirmLabel}
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
 // ================= STUDENTS VIEW =================
 
 interface StudentsViewProps {
@@ -76,6 +136,11 @@ interface StudentsViewProps {
     data: Omit<StudentRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onDeleteStudent: (id: string, name: string) => Promise<void>;
+  onBulkDeleteStudents: (payload: {
+    ids?: string[];
+    deleteAll?: boolean;
+    className?: string;
+  }) => Promise<{ deletedCount: number }>;
   onRefreshData: () => Promise<void>;
   onMakeResultForStudent: (student: StudentRecord) => void;
 }
@@ -87,6 +152,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   settings,
   onSaveStudent,
   onDeleteStudent,
+  onBulkDeleteStudents,
   onRefreshData,
   onMakeResultForStudent,
 }) => {
@@ -96,6 +162,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [showForm, setShowForm] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewingStudent, setViewingStudent] = useState<StudentRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: 'single'; student: StudentRecord }
+    | { type: 'selected'; ids: string[] }
+    | { type: 'all'; count: number; scopeLabel: string; filteredOnly: boolean }
+    | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -118,6 +194,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     [classes, isSuperAdmin, authUser.assignedClass]
   );
 
+  // Prune stale selections whenever students list changes
+  useEffect(() => {
+    const validIds = new Set(students.map((s) => s.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [students]);
+
   const filtered = useMemo(() => {
     return students
       .filter((s) => {
@@ -132,7 +222,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           return (
             s.name.toLowerCase().includes(q) ||
             s.rollNo.toLowerCase().includes(q) ||
-            s.fatherName.toLowerCase().includes(q)
+            s.fatherName.toLowerCase().includes(q) ||
+            s.admissionNo.toLowerCase().includes(q) ||
+            s.phone.toLowerCase().includes(q)
           );
         }
         return true;
@@ -143,6 +235,30 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
       });
   }, [students, effectiveClassFilter, search]);
+
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((s) => selectedIds.has(s.id));
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        filtered.forEach((s) => next.delete(s.id));
+      } else {
+        filtered.forEach((s) => next.add(s.id));
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const openNew = () => {
     setEditingId(null);
@@ -168,6 +284,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const openEdit = (s: StudentRecord) => {
+    setViewingStudent(null);
     setEditingId(s.id);
     setFormError(null);
     setForm({
@@ -201,61 +318,177 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
+  const handleExecuteDelete = async () => {
+    if (!confirmAction) return;
+    setDeleting(true);
+    setActionNotice(null);
+    try {
+      if (confirmAction.type === 'single') {
+        await onDeleteStudent(confirmAction.student.id, confirmAction.student.name);
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(confirmAction.student.id);
+          return next;
+        });
+        if (viewingStudent?.id === confirmAction.student.id) {
+          setViewingStudent(null);
+        }
+        setActionNotice(`Deleted student "${confirmAction.student.name}".`);
+      } else if (confirmAction.type === 'selected') {
+        const res = await onBulkDeleteStudents({ ids: confirmAction.ids });
+        setSelectedIds(new Set());
+        setActionNotice(`Deleted ${res.deletedCount} selected student(s).`);
+      } else if (confirmAction.type === 'all') {
+        if (confirmAction.filteredOnly) {
+          const res = await onBulkDeleteStudents({ ids: filtered.map((s) => s.id) });
+          setSelectedIds(new Set());
+          setActionNotice(`Deleted ${res.deletedCount} matching student(s).`);
+        } else {
+          const res = await onBulkDeleteStudents({
+            deleteAll: true,
+            className: effectiveClassFilter === 'ALL' ? undefined : effectiveClassFilter,
+          });
+          setSelectedIds(new Set());
+          setActionNotice(`Deleted ${res.deletedCount} student(s) (${confirmAction.scopeLabel}).`);
+        }
+      }
+      setConfirmAction(null);
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Delete failed. Please try again.');
+      setConfirmAction(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const deleteAllScopeLabel = search.trim()
+    ? `${filtered.length} matching search results`
+    : effectiveClassFilter !== 'ALL'
+      ? `all ${filtered.length} students in ${effectiveClassFilter}`
+      : `all ${students.length} enrolled students across all classes`;
+
   return (
     <div className="space-y-5">
-      <div className="sticky top-14 lg:top-0 z-20 -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 px-5 sm:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
-          <p className="text-sm text-slate-500">
-            {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
-            {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
-            {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
-          </p>
+      <div className="sticky top-14 lg:top-0 z-20 -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 px-5 sm:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
+            <p className="text-sm text-slate-500">
+              {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
+              {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
+              {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, roll, father..."
+                className="h-10 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+              />
+            </div>
+            {isSuperAdmin && (
+              <select
+                value={classFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-[#0e2a82]"
+              >
+                <option value="ALL">All Classes</option>
+                {classOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex items-center gap-2 h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4 text-[#0e2a82]" />
+              Import Excel / PDF / Image
+            </button>
+            <button
+              type="button"
+              onClick={openNew}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              Add Student
+            </button>
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmAction({
+                    type: 'all',
+                    count: filtered.length,
+                    scopeLabel: deleteAllScopeLabel,
+                    filteredOnly: Boolean(search.trim()),
+                  })
+                }
+                className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 cursor-pointer whitespace-nowrap"
+                title="Delete All Students"
+              >
+                <Trash2 className="w-4 h-4" />
+                {effectiveClassFilter !== 'ALL' && !search.trim()
+                  ? `Delete All (${effectiveClassFilter})`
+                  : 'Delete All'}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, roll, father..."
-              className="h-10 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
-            />
-          </div>
-          {isSuperAdmin && (
-            <select
-              value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
-              className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-[#0e2a82]"
+        {/* Sticky Bulk Selection Bar */}
+        {selectedIds.size > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-red-50 border border-red-200">
+            <div className="flex items-center gap-3 text-xs font-bold text-red-900">
+              <span>{selectedIds.size} student(s) selected</span>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-red-700 underline hover:text-red-900 cursor-pointer font-semibold"
+              >
+                Clear selection
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setConfirmAction({
+                  type: 'selected',
+                  ids: Array.from(selectedIds),
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-600 text-white text-xs font-bold hover:bg-red-700 cursor-pointer"
             >
-              <option value="ALL">All Classes</option>
-              {classOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          )}
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete Selected ({selectedIds.size})
+            </button>
+          </div>
+        )}
+      </div>
+
+      {actionNotice && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium px-4 py-2.5 rounded-lg flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            {actionNotice}
+          </span>
           <button
             type="button"
-            onClick={() => setShowImportModal(true)}
-            className="inline-flex items-center gap-2 h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            onClick={() => setActionNotice(null)}
+            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
           >
-            <Upload className="w-4 h-4 text-[#0e2a82]" />
-            Import Excel / PDF / Image
-          </button>
-          <button
-            type="button"
-            onClick={openNew}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            Add Student
+            <X className="w-4 h-4" />
           </button>
         </div>
-      </div>
+      )}
 
       {showForm && (
         <form
@@ -446,72 +679,253 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
-                  <th className="py-3 px-4">Roll</th>
-                  <th className="py-3 px-4">Name</th>
-                  <th className="py-3 px-4">Class / Sec</th>
-                  <th className="py-3 px-4">Admission No.</th>
-                  <th className="py-3 px-4">Father&apos;s Name</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 pl-4 pr-2 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      onChange={toggleSelectAllFiltered}
+                      aria-label="Select all students"
+                      className="w-4 h-4 accent-[#0e2a82] rounded cursor-pointer"
+                    />
+                  </th>
+                  <th className="py-3 px-3">Roll</th>
+                  <th className="py-3 px-3">Name</th>
+                  <th className="py-3 px-3">Class / Sec</th>
+                  <th className="py-3 px-3">Admission No.</th>
+                  <th className="py-3 px-3">Father&apos;s Name</th>
+                  <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-bold text-[#0e2a82] tabular-nums">{s.rollNo}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-900">{s.name}</td>
-                    <td className="py-3 px-4 text-slate-700">
-                      {s.className} · {s.section}
-                    </td>
-                    <td className="py-3 px-4 font-mono-num text-xs text-slate-600">
-                      {s.admissionNo || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{s.fatherName || '—'}</td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`text-xs font-semibold ${
-                          s.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
-                        }`}
-                      >
-                        {s.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onMakeResultForStudent(s)}
-                          title="Create Result Card"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-50 text-[#0e2a82] hover:bg-blue-100 cursor-pointer"
+                {filtered.map((s) => {
+                  const isChecked = selectedIds.has(s.id);
+                  return (
+                    <tr
+                      key={s.id}
+                      className={`hover:bg-slate-50/70 ${isChecked ? 'bg-blue-50/40' : ''}`}
+                    >
+                      <td className="py-3 pl-4 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectOne(s.id)}
+                          aria-label={`Select ${s.name}`}
+                          className="w-4 h-4 accent-[#0e2a82] rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3 px-3 font-bold text-[#0e2a82] tabular-nums">
+                        {s.rollNo}
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-900">{s.name}</td>
+                      <td className="py-3 px-3 text-slate-700">
+                        {s.className} · {s.section}
+                      </td>
+                      <td className="py-3 px-3 font-mono-num text-xs text-slate-600">
+                        {s.admissionNo || '—'}
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">{s.fatherName || '—'}</td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`text-xs font-semibold ${
+                            s.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
                         >
-                          <FilePlus2 className="w-3.5 h-3.5" />
-                          Result
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(s)}
-                          className="p-1.5 text-slate-500 hover:text-[#0e2a82] cursor-pointer"
-                          title="Edit"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteStudent(s.id, s.name)}
-                          className="p-1.5 text-red-500 hover:text-red-700 cursor-pointer"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {s.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewingStudent(s)}
+                            title="View Student Details"
+                            className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(s)}
+                            className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            title="Edit Student"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmAction({ type: 'single', student: s })}
+                            className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                            title="Delete Student"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onMakeResultForStudent(s)}
+                            title="Create Result Card"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md bg-blue-50 text-[#0e2a82] hover:bg-blue-100 cursor-pointer"
+                          >
+                            <FilePlus2 className="w-3.5 h-3.5" />
+                            Result
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {/* View Student Details Modal */}
+      {viewingStudent && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <GraduationCap className="w-5 h-5 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold truncate">{viewingStudent.name}</h3>
+                  <p className="text-xs text-blue-100">
+                    {viewingStudent.className} · Section {viewingStudent.section} · Roll{' '}
+                    {viewingStudent.rollNo}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingStudent(null)}
+                className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 grid grid-cols-2 gap-3.5 text-sm">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Admission No.</div>
+                <div className="font-semibold text-slate-800 mt-0.5 font-mono-num">
+                  {viewingStudent.admissionNo || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Status</div>
+                <div
+                  className={`font-bold mt-0.5 ${
+                    viewingStudent.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
+                  }`}
+                >
+                  {viewingStudent.status}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">
+                  Father&apos;s Name
+                </div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingStudent.fatherName || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">
+                  Mother&apos;s Name
+                </div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingStudent.motherName || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Phone</div>
+                <div className="font-semibold text-slate-800 mt-0.5 font-mono-num">
+                  {viewingStudent.phone || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Gender</div>
+                <div className="font-semibold text-slate-800 mt-0.5">{viewingStudent.gender}</div>
+              </div>
+              <div className="col-span-2">
+                <div className="text-[11px] font-bold uppercase text-slate-400">
+                  Academic Session
+                </div>
+                <div className="font-semibold text-slate-800 mt-0.5">{viewingStudent.session}</div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewingStudent;
+                  setViewingStudent(null);
+                  setConfirmAction({ type: 'single', student: target });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEdit(viewingStudent)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingStudent;
+                    setViewingStudent(null);
+                    onMakeResultForStudent(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white hover:bg-[#0b2166] cursor-pointer"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  Create Result
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Single / Selected / All Delete */}
+      {confirmAction && (
+        <ConfirmDeleteModal
+          title={
+            confirmAction.type === 'single'
+              ? `Delete ${confirmAction.student.name}?`
+              : confirmAction.type === 'selected'
+                ? `Delete ${confirmAction.ids.length} Selected Student(s)?`
+                : 'Delete All Students?'
+          }
+          message={
+            confirmAction.type === 'single'
+              ? `Are you sure you want to permanently remove ${confirmAction.student.name} (${confirmAction.student.className}, Roll ${confirmAction.student.rollNo})?`
+              : confirmAction.type === 'selected'
+                ? `Are you sure you want to permanently delete ${confirmAction.ids.length} selected student record(s)? This cannot be undone.`
+                : `Are you sure you want to permanently delete ${confirmAction.scopeLabel}? This action cannot be undone.`
+          }
+          confirmLabel={
+            confirmAction.type === 'single'
+              ? 'Delete Student'
+              : confirmAction.type === 'selected'
+                ? `Delete Selected (${confirmAction.ids.length})`
+                : `Delete All (${confirmAction.count})`
+          }
+          busy={deleting}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={handleExecuteDelete}
+        />
+      )}
 
       {showImportModal && (
         <StudentImportModal
@@ -552,11 +966,12 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   onRefreshData,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
-  const [subTab, setSubTab] = useState<'directory' | 'face-attendance'>(
-    isSuperAdmin ? 'directory' : 'face-attendance'
-  );
+  const [subTab, setSubTab] = useState<'directory' | 'face-attendance'>('directory');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewingTeacher, setViewingTeacher] = useState<TeacherRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TeacherRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -572,6 +987,24 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   });
 
   const classOptions = useMemo(() => getAllAvailableClasses(classes), [classes]);
+
+  const openEditTeacher = (t: TeacherRecord) => {
+    setViewingTeacher(null);
+    setEditingId(t.id);
+    setPhotoError(null);
+    setForm({
+      name: t.name,
+      designation: t.designation,
+      specialization: t.specialization,
+      assignedClass: t.assignedClass,
+      phone: t.phone,
+      email: t.email,
+      qualification: t.qualification,
+      photoDataUrl: t.photoDataUrl || '',
+      status: t.status,
+    });
+    setShowForm(true);
+  };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -602,13 +1035,25 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await onDeleteTeacher(deleteTarget.id, deleteTarget.name);
+      if (viewingTeacher?.id === deleteTarget.id) setViewingTeacher(null);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Teachers</h1>
           <p className="text-sm text-slate-500">
-            Faculty directory, Super Admin photo registry, and live face-scan attendance
+            Faculty directory, Super Admin photo registry, and teacher attendance
           </p>
         </div>
 
@@ -635,7 +1080,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
               }`}
             >
               <ScanFace className="w-3.5 h-3.5" />
-              Face Attendance
+              Teacher Attendance
             </button>
           </div>
 
@@ -669,6 +1114,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
       {subTab === 'face-attendance' ? (
         <TeacherFaceAttendance
+          authUser={authUser}
           teachers={teachers}
           teacherAttendance={teacherAttendance}
           settings={settings}
@@ -789,7 +1235,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Assigned Class
+                    Assigned Class (Class Teacher)
                   </label>
                   <select
                     value={form.assignedClass}
@@ -891,7 +1337,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                       <th className="py-3 px-4">Face Photo</th>
                       <th className="py-3 px-4">Phone</th>
                       <th className="py-3 px-4">Status</th>
-                      {isSuperAdmin && <th className="py-3 px-4 text-right">Actions</th>}
+                      <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -945,39 +1391,38 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                             {t.status}
                           </span>
                         </td>
-                        {isSuperAdmin && (
-                          <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingId(t.id);
-                                setPhotoError(null);
-                                setForm({
-                                  name: t.name,
-                                  designation: t.designation,
-                                  specialization: t.specialization,
-                                  assignedClass: t.assignedClass,
-                                  phone: t.phone,
-                                  email: t.email,
-                                  qualification: t.qualification,
-                                  photoDataUrl: t.photoDataUrl || '',
-                                  status: t.status,
-                                });
-                                setShowForm(true);
-                              }}
-                              className="p-1.5 text-slate-500 hover:text-[#0e2a82] cursor-pointer"
+                              onClick={() => setViewingTeacher(t)}
+                              title="View Teacher Details"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
                             >
-                              <Pencil className="w-4 h-4" />
+                              <Eye className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteTeacher(t.id, t.name)}
-                              className="p-1.5 text-red-500 hover:text-red-700 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        )}
+                            {isSuperAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditTeacher(t)}
+                                  title="Edit Teacher"
+                                  className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(t)}
+                                  title="Delete Teacher"
+                                  className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -986,6 +1431,148 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             )}
           </div>
         </>
+      )}
+
+      {/* Teacher Profile View Modal */}
+      {viewingTeacher && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-12 rounded-xl overflow-hidden bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                  {viewingTeacher.photoDataUrl ? (
+                    <img
+                      src={viewingTeacher.photoDataUrl}
+                      alt={viewingTeacher.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User className="w-6 h-6 text-white" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold truncate">{viewingTeacher.name}</h3>
+                  <p className="text-xs text-blue-100">
+                    {viewingTeacher.designation}
+                    {viewingTeacher.assignedClass ? ` · ${viewingTeacher.assignedClass}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingTeacher(null)}
+                className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 grid grid-cols-2 gap-3.5 text-sm">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Assigned Class</div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingTeacher.assignedClass || 'General Faculty'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Status</div>
+                <div
+                  className={`font-bold mt-0.5 ${
+                    viewingTeacher.status === 'Active'
+                      ? 'text-emerald-700'
+                      : viewingTeacher.status === 'On Leave'
+                        ? 'text-amber-700'
+                        : 'text-slate-500'
+                  }`}
+                >
+                  {viewingTeacher.status}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Qualification</div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingTeacher.qualification || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Specialization</div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingTeacher.specialization || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Phone</div>
+                <div className="font-semibold text-slate-800 mt-0.5 font-mono-num">
+                  {viewingTeacher.phone || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Email</div>
+                <div className="font-semibold text-slate-800 mt-0.5 truncate">
+                  {viewingTeacher.email || '—'}
+                </div>
+              </div>
+              <div className="col-span-2">
+                <div className="text-[11px] font-bold uppercase text-slate-400">
+                  Attendance Logged
+                </div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {teacherAttendance.filter((a) => a.teacherId === viewingTeacher.id).length} day(s)
+                  recorded
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+              {isSuperAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingTeacher;
+                    setViewingTeacher(null);
+                    setDeleteTarget(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-2">
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => openEditTeacher(viewingTeacher)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewingTeacher(null)}
+                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <ConfirmDeleteModal
+          title={`Delete Teacher "${deleteTarget.name}"?`}
+          message={`Are you sure you want to permanently remove ${deleteTarget.name} from the faculty directory?`}
+          confirmLabel="Delete Teacher"
+          busy={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
+        />
       )}
     </div>
   );
@@ -997,25 +1584,37 @@ interface ClassesViewProps {
   authUser: AuthUser;
   classes: SchoolClass[];
   students: StudentRecord[];
+  teachers: TeacherRecord[];
+  classAdmins: ClassAdminAccount[];
   results: ResultCardRecord[];
   onSaveClass: (
     id: string | null,
     data: Omit<SchoolClass, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onDeleteClass: (id: string, name: string) => Promise<void>;
+  onMakeResultForStudent: (student: StudentRecord) => void;
 }
 
 export const ClassesView: React.FC<ClassesViewProps> = ({
   authUser,
   classes,
   students,
+  teachers,
+  classAdmins,
   results,
   onSaveClass,
   onDeleteClass,
+  onMakeResultForStudent,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewingClass, setViewingClass] = useState<SchoolClass | null>(null);
+  const [modalSearch, setModalSearch] = useState('');
+  const [modalSection, setModalSection] = useState('ALL');
+  const [viewingClassStudent, setViewingClassStudent] = useState<StudentRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SchoolClass | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: '',
@@ -1023,6 +1622,47 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
     sectionsText: 'A, B',
     classTeacher: '',
   });
+
+  // Resolve class teacher info from Class record, Teachers directory, or Class Admins
+  const resolveClassTeacherInfo = (cls: SchoolClass) => {
+    const matchedTeacher =
+      teachers.find((t) => t.assignedClass.toLowerCase() === cls.name.toLowerCase()) ??
+      (cls.classTeacher
+        ? teachers.find((t) => t.name.toLowerCase() === cls.classTeacher.trim().toLowerCase())
+        : undefined);
+    const matchedAdmin = classAdmins.find(
+      (a) => a.active && a.assignedClass.toLowerCase() === cls.name.toLowerCase()
+    );
+    const teacherName =
+      cls.classTeacher?.trim() ||
+      matchedTeacher?.name ||
+      matchedAdmin?.classTeacherName ||
+      '';
+    return {
+      teacherName,
+      matchedTeacher,
+      matchedAdmin,
+    };
+  };
+
+  const openEditClass = (cls: SchoolClass) => {
+    setViewingClass(null);
+    setEditingId(cls.id);
+    setForm({
+      name: cls.name,
+      order: cls.order,
+      sectionsText: cls.sections.join(', '),
+      classTeacher: cls.classTeacher,
+    });
+    setShowForm(true);
+  };
+
+  const openViewClass = (cls: SchoolClass) => {
+    setModalSearch('');
+    setModalSection('ALL');
+    setViewingClassStudent(null);
+    setViewingClass(cls);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1046,12 +1686,54 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await onDeleteClass(deleteTarget.id, deleteTarget.name);
+      if (viewingClass?.id === deleteTarget.id) setViewingClass(null);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const viewingClassStudents = useMemo(() => {
+    if (!viewingClass) return [];
+    return students
+      .filter((s) => {
+        if (s.className.toLowerCase() !== viewingClass.name.toLowerCase()) return false;
+        if (modalSection !== 'ALL' && s.section.toUpperCase() !== modalSection.toUpperCase()) {
+          return false;
+        }
+        if (modalSearch.trim()) {
+          const q = modalSearch.toLowerCase();
+          return (
+            s.name.toLowerCase().includes(q) ||
+            s.rollNo.toLowerCase().includes(q) ||
+            s.fatherName.toLowerCase().includes(q) ||
+            s.admissionNo.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true }));
+  }, [viewingClass, students, modalSection, modalSearch]);
+
+  const viewingClassAllStudentsCount = useMemo(() => {
+    if (!viewingClass) return 0;
+    return students.filter((s) => s.className.toLowerCase() === viewingClass.name.toLowerCase())
+      .length;
+  }, [viewingClass, students]);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Classes</h1>
-          <p className="text-sm text-slate-500">Academic classes, sections, and class teachers</p>
+          <p className="text-sm text-slate-500">
+            Academic classes, assigned class teachers, and enrolled student rosters
+          </p>
         </div>
         {isSuperAdmin && (
           <button
@@ -1079,6 +1761,18 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
           onSubmit={handleSubmit}
           className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
         >
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900">
+              {editingId ? 'Edit Class & Class Teacher' : 'Add New Class'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1124,11 +1818,18 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
               </label>
               <input
                 type="text"
+                list="registered-teachers-list"
                 maxLength={100}
+                placeholder="Type or select teacher"
                 value={form.classTeacher}
                 onChange={(e) => setForm({ ...form, classTeacher: e.target.value })}
                 className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg"
               />
+              <datalist id="registered-teachers-list">
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.name} />
+                ))}
+              </datalist>
             </div>
           </div>
           <div className="flex justify-end gap-2">
@@ -1163,61 +1864,329 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
             const resCount = results.filter(
               (r) => r.className.toLowerCase() === cls.name.toLowerCase()
             ).length;
+            const { teacherName, matchedAdmin } = resolveClassTeacherInfo(cls);
+
             return (
               <div
                 key={cls.id}
-                className="bg-white border border-slate-200/80 rounded-xl p-4 flex flex-col justify-between gap-3"
+                className="bg-white border border-slate-200/80 rounded-xl p-4 flex flex-col justify-between gap-3 hover:border-slate-300 transition-colors"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900">{cls.name}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Sections: {cls.sections.join(', ')}
-                      {cls.classTeacher ? ` · Teacher: ${cls.classTeacher}` : ''}
-                    </p>
-                  </div>
-                  {isSuperAdmin && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingId(cls.id);
-                          setForm({
-                            name: cls.name,
-                            order: cls.order,
-                            sectionsText: cls.sections.join(', '),
-                            classTeacher: cls.classTeacher,
-                          });
-                          setShowForm(true);
-                        }}
-                        className="p-1.5 text-slate-500 hover:text-[#0e2a82] cursor-pointer"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteClass(cls.id, cls.name)}
-                        className="p-1.5 text-red-500 hover:text-red-700 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-extrabold text-slate-900">{cls.name}</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Sections: {cls.sections.join(', ')}
+                      </p>
                     </div>
-                  )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openViewClass(cls)}
+                        title="View Class Students & Teacher"
+                        className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      {isSuperAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditClass(cls)}
+                            title="Edit Class"
+                            className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(cls)}
+                            title="Delete Class"
+                            className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Class Teacher Badge */}
+                  <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center gap-2 text-xs">
+                    <UserCheck className="w-4 h-4 text-[#0e2a82] shrink-0" />
+                    <div className="min-w-0">
+                      <span className="text-slate-500 font-medium">Class Teacher: </span>
+                      {teacherName ? (
+                        <span className="font-bold text-slate-900">{teacherName}</span>
+                      ) : (
+                        <span className="text-slate-400 italic">Not assigned</span>
+                      )}
+                      {matchedAdmin && (
+                        <span className="text-[11px] text-slate-500 ml-1.5">
+                          (@{matchedAdmin.username})
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                  <span>{stuCount} Students</span>
-                  <span>{resCount} Results</span>
+
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-3 text-slate-600 font-semibold tabular-nums">
+                    <span>{stuCount} Students</span>
+                    <span className="text-slate-300">·</span>
+                    <span>{resCount} Results</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openViewClass(cls)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-[#0e2a82] font-bold hover:bg-blue-100 cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    View Students
+                  </button>
                 </div>
               </div>
             );
           })
         )}
       </div>
+
+      {/* Class Details & Students Roster Modal */}
+      {viewingClass && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            {/* Modal Header */}
+            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-extrabold">{viewingClass.name} — Students &amp; Teacher</h3>
+                <p className="text-xs text-blue-100 mt-0.5">
+                  Sections: {viewingClass.sections.join(', ')} · {viewingClassAllStudentsCount}{' '}
+                  Enrolled {viewingClassAllStudentsCount === 1 ? 'Student' : 'Students'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => openEditClass(viewingClass)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit Class
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewingClass(null)}
+                  className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Class Teacher Info Banner */}
+            {(() => {
+              const { teacherName, matchedTeacher, matchedAdmin } =
+                resolveClassTeacherInfo(viewingClass);
+              return (
+                <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl overflow-hidden bg-blue-100 border border-blue-200 flex items-center justify-center shrink-0">
+                      {matchedTeacher?.photoDataUrl ? (
+                        <img
+                          src={matchedTeacher.photoDataUrl}
+                          alt={teacherName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <UserCheck className="w-5 h-5 text-[#0e2a82]" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                        Class Teacher
+                      </div>
+                      <div className="text-sm font-extrabold text-slate-900">
+                        {teacherName || 'Not Assigned Yet'}
+                      </div>
+                      <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+                        {matchedTeacher?.designation && <span>{matchedTeacher.designation}</span>}
+                        {matchedTeacher?.phone && (
+                          <span className="inline-flex items-center gap-1 font-mono-num">
+                            <Phone className="w-3 h-3" />
+                            {matchedTeacher.phone}
+                          </span>
+                        )}
+                        {matchedAdmin && (
+                          <span className="font-semibold text-[#0e2a82]">
+                            Class Admin: @{matchedAdmin.username}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Search & Section Filter */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={modalSearch}
+                        onChange={(e) => setModalSearch(e.target.value)}
+                        placeholder="Search student or roll..."
+                        className="h-9 pl-8 pr-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                      />
+                    </div>
+                    <select
+                      value={modalSection}
+                      onChange={(e) => setModalSection(e.target.value)}
+                      className="h-9 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-semibold"
+                    >
+                      <option value="ALL">All Sections</option>
+                      {viewingClass.sections.map((sec) => (
+                        <option key={sec} value={sec}>
+                          Section {sec}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Student Roster List */}
+            <div className="flex-1 overflow-y-auto">
+              {viewingClassStudents.length === 0 ? (
+                <div className="py-14 text-center text-sm text-slate-500">
+                  {viewingClassAllStudentsCount === 0
+                    ? `No students are enrolled in ${viewingClass.name} yet.`
+                    : 'No students match your search/section filter.'}
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 z-10">
+                    <tr className="text-xs font-bold text-slate-600">
+                      <th className="py-2.5 px-4">Roll</th>
+                      <th className="py-2.5 px-4">Student Name</th>
+                      <th className="py-2.5 px-4">Section</th>
+                      <th className="py-2.5 px-4">Father&apos;s Name</th>
+                      <th className="py-2.5 px-4">Phone</th>
+                      <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {viewingClassStudents.map((stu) => (
+                      <tr key={stu.id} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-4 font-bold text-[#0e2a82] tabular-nums">
+                          {stu.rollNo}
+                        </td>
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">
+                          {stu.name}
+                          {stu.admissionNo && (
+                            <span className="block text-[11px] text-slate-400 font-mono-num">
+                              Adm: {stu.admissionNo}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-700">{stu.section}</td>
+                        <td className="py-2.5 px-4 text-slate-700">{stu.fatherName || '—'}</td>
+                        <td className="py-2.5 px-4 font-mono-num text-xs text-slate-600">
+                          {stu.phone || '—'}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span
+                            className={`text-xs font-semibold ${
+                              stu.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {stu.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setViewingClassStudent(stu)}
+                              title="View Student Info"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setViewingClass(null);
+                                onMakeResultForStudent(stu);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-50 text-[#0e2a82] hover:bg-blue-100 cursor-pointer"
+                            >
+                              <FilePlus2 className="w-3.5 h-3.5" />
+                              Result
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {/* Quick Student Detail Sub-bar inside Class Modal */}
+            {viewingClassStudent && (
+              <div className="px-5 py-3 bg-blue-50 border-t border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-slate-800">
+                  <strong className="text-[#0e2a82]">{viewingClassStudent.name}</strong> (Roll{' '}
+                  {viewingClassStudent.rollNo}, Sec {viewingClassStudent.section}) · Father:{' '}
+                  <strong>{viewingClassStudent.fatherName || '—'}</strong> · Mother:{' '}
+                  <strong>{viewingClassStudent.motherName || '—'}</strong> · Phone:{' '}
+                  <strong className="font-mono-num">{viewingClassStudent.phone || '—'}</strong> ·
+                  Gender: <strong>{viewingClassStudent.gender}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingClassStudent(null)}
+                  className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+              <span>
+                Showing {viewingClassStudents.length} of {viewingClassAllStudentsCount} students
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewingClass(null)}
+                className="px-4 py-1.5 rounded-lg bg-[#0e2a82] text-white font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <ConfirmDeleteModal
+          title={`Delete Class "${deleteTarget.name}"?`}
+          message={`Are you sure you want to delete class ${deleteTarget.name}? Existing student records will remain intact, but the class configuration will be removed.`}
+          confirmLabel="Delete Class"
+          busy={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 };
 
-// ================= ATTENDANCE VIEW (STUDENT ANY-CLASS + TEACHER FACE SCAN) =================
+// ================= ATTENDANCE VIEW (STUDENT + TEACHER ATTENDANCE) =================
 
 interface AttendanceViewProps {
   authUser: AuthUser;
@@ -1230,6 +2199,7 @@ interface AttendanceViewProps {
   onSaveAttendance: (
     data: Omit<AttendanceRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & { isEdit?: boolean }
   ) => Promise<void>;
+  onDeleteAttendance: (id: string) => Promise<void>;
   onRefreshData: () => Promise<void>;
 }
 
@@ -1242,8 +2212,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   teacherAttendance,
   settings,
   onSaveAttendance,
+  onDeleteAttendance,
   onRefreshData,
 }) => {
+  const isSuperAdmin = authUser.role === 'super_admin';
   const [mode, setMode] = useState<'students' | 'teachers'>('students');
   const [date, setDate] = useState(todayIsoDate());
   const [selectedClass, setSelectedClass] = useState(
@@ -1255,6 +2227,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [viewingSheet, setViewingSheet] = useState<AttendanceRecord | null>(null);
+  const [deleteSheetTarget, setDeleteSheetTarget] = useState<AttendanceRecord | null>(null);
+  const [deletingSheet, setDeletingSheet] = useState(false);
 
   const classOptions = useMemo(() => getAllAvailableClasses(classes), [classes]);
   const windowStatus = isWithinAttendanceWindow(
@@ -1275,7 +2250,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   );
 
   const isLocked = Boolean(existingSheet) && !editUnlocked;
-  const canModifyNow = windowStatus.open || (authUser.role === 'super_admin' && editUnlocked);
+  const canModifyNow = windowStatus.open || (isSuperAdmin && editUnlocked);
 
   useEffect(() => {
     setSavedNotice(null);
@@ -1318,6 +2293,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     );
   };
 
+  const markAllAs = (status: 'Present' | 'Absent') => {
+    if (isLocked || !canModifyNow) return;
+    setEntries((prev) => prev.map((e) => ({ ...e, status })));
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setSavedNotice(null);
@@ -1348,13 +2328,28 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     }
   };
 
+  const handleDeleteSheet = async () => {
+    if (!deleteSheetTarget) return;
+    setDeletingSheet(true);
+    try {
+      await onDeleteAttendance(deleteSheetTarget.id);
+      if (viewingSheet?.id === deleteSheetTarget.id) setViewingSheet(null);
+      setDeleteSheetTarget(null);
+      setSavedNotice(
+        `Deleted attendance sheet for ${deleteSheetTarget.className} (Sec ${deleteSheetTarget.section}) on ${deleteSheetTarget.date}.`
+      );
+    } finally {
+      setDeletingSheet(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Attendance</h1>
           <p className="text-sm text-slate-500">
-            Any Class Admin can mark student attendance for any class · Teacher face-scan attendance
+            Daily Student Class Attendance &amp; Teacher Attendance (Register + Face Scan)
           </p>
         </div>
 
@@ -1369,7 +2364,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             }`}
           >
             <CalendarCheck className="w-3.5 h-3.5" />
-            Student Class Attendance
+            Student Attendance
           </button>
           <button
             type="button"
@@ -1381,13 +2376,14 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             }`}
           >
             <ScanFace className="w-3.5 h-3.5" />
-            Teacher Face Attendance
+            Teacher Attendance
           </button>
         </div>
       </div>
 
       {mode === 'teachers' ? (
         <TeacherFaceAttendance
+          authUser={authUser}
           teachers={teachers}
           teacherAttendance={teacherAttendance}
           settings={settings}
@@ -1407,7 +2403,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <Clock className="w-4 h-4 shrink-0" />
               <span>
                 {windowStatus.open
-                  ? 'Attendance Window is OPEN'
+                  ? 'Student Attendance Window is OPEN'
                   : 'Attendance Time Finished (OFF) — Attendance Closed'}
               </span>
             </div>
@@ -1448,13 +2444,31 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   </option>
                 ))}
               </select>
+              {!isLocked && canModifyNow && entries.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => markAllAs('Present')}
+                    className="h-9 px-2.5 text-xs font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                  >
+                    All Present
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => markAllAs('Absent')}
+                    className="h-9 px-2.5 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
+                  >
+                    All Absent
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
               {existingSheet && !editUnlocked ? (
                 <button
                   type="button"
-                  disabled={!windowStatus.open && authUser.role !== 'super_admin'}
+                  disabled={!windowStatus.open && !isSuperAdmin}
                   onClick={() => setEditUnlocked(true)}
                   className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm font-bold hover:bg-amber-100 cursor-pointer disabled:opacity-50"
                 >
@@ -1556,7 +2570,180 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               </table>
             )}
           </div>
+
+          {/* Saved Student Attendance History (View / Edit / Delete) */}
+          <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">Saved Student Attendance Sheets</h2>
+              <span className="text-xs text-slate-500 font-semibold tabular-nums">
+                {attendance.length} record(s)
+              </span>
+            </div>
+            {attendance.length === 0 ? (
+              <div className="py-8 text-center text-sm text-slate-500">
+                No saved student attendance sheets yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Class / Sec</th>
+                      <th className="py-3 px-4">Present</th>
+                      <th className="py-3 px-4">Absent</th>
+                      <th className="py-3 px-4">Late</th>
+                      <th className="py-3 px-4">Marked By</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {attendance.slice(0, 30).map((sheet) => (
+                      <tr key={sheet.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 font-mono-num text-xs font-semibold text-slate-800">
+                          {sheet.date}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-slate-900">
+                          {sheet.className} · Sec {sheet.section}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-emerald-700 tabular-nums">
+                          {sheet.presentCount}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-red-600 tabular-nums">
+                          {sheet.absentCount}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-amber-700 tabular-nums">
+                          {sheet.lateCount}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600">
+                          {sheet.markedBy || 'Admin'}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingSheet(sheet)}
+                              title="View Attendance Sheet"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDate(sheet.date);
+                                setSelectedClass(sheet.className);
+                                setSection(sheet.section);
+                                setTimeout(() => setEditUnlocked(true), 40);
+                              }}
+                              title="Load & Edit Sheet"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteSheetTarget(sheet)}
+                                title="Delete Attendance Sheet"
+                                className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </>
+      )}
+
+      {/* View Student Attendance Sheet Modal */}
+      {viewingSheet && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[86vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">
+                  {viewingSheet.className} (Sec {viewingSheet.section}) — Attendance Sheet
+                </h3>
+                <p className="text-xs text-blue-100 mt-0.5">
+                  Date: {viewingSheet.date} · Present: {viewingSheet.presentCount} · Absent:{' '}
+                  {viewingSheet.absentCount} · Late: {viewingSheet.lateCount}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingSheet(null)}
+                className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="sticky top-0 bg-slate-50 border-b border-slate-200">
+                  <tr className="text-xs font-bold text-slate-600">
+                    <th className="py-2.5 px-4 w-20">Roll</th>
+                    <th className="py-2.5 px-4">Student Name</th>
+                    <th className="py-2.5 px-4 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {viewingSheet.entries.map((entry) => (
+                    <tr key={entry.studentId}>
+                      <td className="py-2.5 px-4 font-bold text-[#0e2a82] tabular-nums">
+                        {entry.rollNo}
+                      </td>
+                      <td className="py-2.5 px-4 font-semibold text-slate-900">
+                        {entry.studentName}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <span
+                          className={`text-xs font-bold ${
+                            entry.status === 'Present'
+                              ? 'text-emerald-700'
+                              : entry.status === 'Late'
+                                ? 'text-amber-700'
+                                : 'text-red-600'
+                          }`}
+                        >
+                          {entry.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+              <span>Marked by: {viewingSheet.markedBy || 'Admin'}</span>
+              <button
+                type="button"
+                onClick={() => setViewingSheet(null)}
+                className="px-4 py-1.5 rounded-lg bg-[#0e2a82] text-white font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteSheetTarget && (
+        <ConfirmDeleteModal
+          title="Delete Attendance Sheet?"
+          message={`Are you sure you want to delete the attendance record for ${deleteSheetTarget.className} (Sec ${deleteSheetTarget.section}) on ${deleteSheetTarget.date}?`}
+          confirmLabel="Delete Sheet"
+          busy={deletingSheet}
+          onCancel={() => setDeleteSheetTarget(null)}
+          onConfirm={handleDeleteSheet}
+        />
       )}
     </div>
   );
@@ -1585,6 +2772,9 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
   const isSuperAdmin = authUser.role === 'super_admin';
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewingExam, setViewingExam] = useState<ExaminationRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ExaminationRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: '',
@@ -1593,6 +2783,19 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
     classesScope: 'All Classes',
     status: 'Upcoming' as 'Upcoming' | 'Ongoing' | 'Completed',
   });
+
+  const openEditExam = (exam: ExaminationRecord) => {
+    setViewingExam(null);
+    setEditingId(exam.id);
+    setForm({
+      name: exam.name,
+      session: exam.session,
+      examDate: exam.examDate,
+      classesScope: exam.classesScope,
+      status: exam.status,
+    });
+    setShowForm(true);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1603,6 +2806,18 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
       setShowForm(false);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await onDeleteExam(deleteTarget.id, deleteTarget.name);
+      if (viewingExam?.id === deleteTarget.id) setViewingExam(null);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1747,9 +2962,9 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                     Session {exam.session} · {exam.classesScope} · Date: {exam.examDate}
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
                   <span
-                    className={`text-xs font-bold ${
+                    className={`text-xs font-bold mr-1 ${
                       exam.status === 'Completed'
                         ? 'text-emerald-700'
                         : exam.status === 'Ongoing'
@@ -1759,29 +2974,29 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                   >
                     {exam.status}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setViewingExam(exam)}
+                    title="View Exam Details"
+                    className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
                   {isSuperAdmin && (
                     <>
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingId(exam.id);
-                          setForm({
-                            name: exam.name,
-                            session: exam.session,
-                            examDate: exam.examDate,
-                            classesScope: exam.classesScope,
-                            status: exam.status,
-                          });
-                          setShowForm(true);
-                        }}
-                        className="p-1.5 text-slate-500 hover:text-[#0e2a82] cursor-pointer"
+                        onClick={() => openEditExam(exam)}
+                        title="Edit Exam"
+                        className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDeleteExam(exam.id, exam.name)}
-                        className="p-1.5 text-red-500 hover:text-red-700 cursor-pointer"
+                        onClick={() => setDeleteTarget(exam)}
+                        title="Delete Exam"
+                        className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1793,6 +3008,108 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* View Exam Details Modal */}
+      {viewingExam && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">{viewingExam.name}</h3>
+                <p className="text-xs text-blue-100">Examination Details</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingExam(null)}
+                className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 grid grid-cols-2 gap-3.5 text-sm">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Session</div>
+                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.session}</div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Status</div>
+                <div
+                  className={`font-bold mt-0.5 ${
+                    viewingExam.status === 'Completed'
+                      ? 'text-emerald-700'
+                      : viewingExam.status === 'Ongoing'
+                        ? 'text-[#0e2a82]'
+                        : 'text-amber-700'
+                  }`}
+                >
+                  {viewingExam.status}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Start Date</div>
+                <div className="font-semibold text-slate-800 mt-0.5 font-mono-num">
+                  {viewingExam.examDate}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">Classes Scope</div>
+                <div className="font-semibold text-slate-800 mt-0.5">
+                  {viewingExam.classesScope}
+                </div>
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+              {isSuperAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingExam;
+                    setViewingExam(null);
+                    setDeleteTarget(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-2">
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => openEditExam(viewingExam)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewingExam(null)}
+                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <ConfirmDeleteModal
+          title={`Delete Exam "${deleteTarget.name}"?`}
+          message={`Are you sure you want to delete "${deleteTarget.name}" (${deleteTarget.session})?`}
+          confirmLabel="Delete Exam"
+          busy={deleting}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 };
+

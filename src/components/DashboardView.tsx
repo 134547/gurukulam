@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -9,47 +9,113 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  Award,
   BookOpen,
   Calendar,
   CheckCircle2,
   Database,
+  ExternalLink,
   GraduationCap,
   Percent,
   Plus,
+  Search,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import {
+  ALL_GRADES,
   AttendanceRecord,
   AuthUser,
-  ClassAdminAccount,
   DEFAULT_CLASS_NAMES,
   ExaminationRecord,
+  GradeValue,
   NavTab,
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
   StudentRecord,
+  TeacherAttendanceRecord,
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
-import { UsernameControlSection } from './UsernameControlSection';
+
+const GRADE_COLUMN_META: Record<
+  GradeValue,
+  {
+    range: string;
+    headerBg: string;
+    headerBorder: string;
+    badgeBg: string;
+    badgeText: string;
+    accentText: string;
+  }
+> = {
+  'A+': {
+    range: '80% – 100%',
+    headerBg: 'bg-emerald-50',
+    headerBorder: 'border-emerald-200',
+    badgeBg: 'bg-emerald-600 text-white',
+    badgeText: 'text-emerald-800',
+    accentText: 'text-emerald-700',
+  },
+  A: {
+    range: '70% – 79%',
+    headerBg: 'bg-teal-50',
+    headerBorder: 'border-teal-200',
+    badgeBg: 'bg-teal-600 text-white',
+    badgeText: 'text-teal-800',
+    accentText: 'text-teal-700',
+  },
+  'B+': {
+    range: '60% – 69%',
+    headerBg: 'bg-sky-50',
+    headerBorder: 'border-sky-200',
+    badgeBg: 'bg-sky-600 text-white',
+    badgeText: 'text-sky-800',
+    accentText: 'text-sky-700',
+  },
+  B: {
+    range: '50% – 59%',
+    headerBg: 'bg-amber-50',
+    headerBorder: 'border-amber-200',
+    badgeBg: 'bg-amber-600 text-white',
+    badgeText: 'text-amber-800',
+    accentText: 'text-amber-700',
+  },
+  C: {
+    range: '40% – 49%',
+    headerBg: 'bg-orange-50',
+    headerBorder: 'border-orange-200',
+    badgeBg: 'bg-orange-600 text-white',
+    badgeText: 'text-orange-800',
+    accentText: 'text-orange-700',
+  },
+  D: {
+    range: 'Below 40%',
+    headerBg: 'bg-rose-50',
+    headerBorder: 'border-rose-200',
+    badgeBg: 'bg-rose-600 text-white',
+    badgeText: 'text-rose-800',
+    accentText: 'text-rose-700',
+  },
+};
 
 interface DashboardViewProps {
   authUser: AuthUser;
   students: StudentRecord[];
   teachers: TeacherRecord[];
   classes: SchoolClass[];
-  classAdmins: ClassAdminAccount[];
   results: ResultCardRecord[];
   attendance: AttendanceRecord[];
+  teacherAttendance: TeacherAttendanceRecord[];
   exams: ExaminationRecord[];
   settings: SchoolSettings;
   seeding: boolean;
   onNavigate: (tab: NavTab) => void;
   onCreateResult: () => void;
+  onOpenResult?: (res: ResultCardRecord) => void;
   onSeedSampleData: () => void;
-  onRefreshData: () => Promise<void>;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -57,19 +123,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   students,
   teachers,
   classes,
-  classAdmins,
   results,
   attendance,
+  teacherAttendance,
   exams,
   settings,
   seeding,
   onNavigate,
   onCreateResult,
+  onOpenResult,
   onSeedSampleData,
-  onRefreshData,
 }) => {
-  const isSuperAdmin = authUser.role === 'super_admin';
   const today = todayIsoDate();
+  const isSuperAdmin = authUser.role === 'super_admin';
+  const [gradeClassFilter, setGradeClassFilter] = useState<string>('ALL');
+  const [gradeExamFilter, setGradeExamFilter] = useState<string>('ALL');
+  const [gradeSearch, setGradeSearch] = useState('');
+  const [expandedGrade, setExpandedGrade] = useState<GradeValue | null>(null);
 
   const totalClassesCount = classes.length > 0 ? classes.length : DEFAULT_CLASS_NAMES.length;
   const totalStudentsCount = Math.max(students.length, results.length);
@@ -79,7 +149,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ? Math.round((results.reduce((acc, r) => acc + r.percentage, 0) / results.length) * 10) / 10
       : 0;
 
-  // Today's attendance summary
+  // Today's student attendance summary
   const todayAttendance = useMemo(() => {
     const sheets = attendance.filter((a) => a.date === today);
     if (sheets.length === 0) return null;
@@ -89,6 +159,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const total = sheets.reduce((s, a) => s + a.totalCount, 0);
     return { present, absent, late, total, sheetCount: sheets.length };
   }, [attendance, today]);
+
+  // Today's teacher attendance summary
+  const todayTeacherAttendance = useMemo(() => {
+    const records = teacherAttendance.filter((a) => a.date === today);
+    if (records.length === 0) return null;
+    const present = records.filter((r) => r.status === 'Present').length;
+    const absent = records.filter((r) => r.status === 'Absent').length;
+    const late = records.filter((r) => r.status === 'Late').length;
+    return { present, absent, late, total: records.length };
+  }, [teacherAttendance, today]);
 
   // Upcoming Exams
   const upcomingExams = useMemo(
@@ -155,6 +235,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       };
     });
   }, [orderedClassNames, students, results]);
+
+  // Available exams for Grade section filter
+  const availableExamNames = useMemo(() => {
+    const set = new Set<string>();
+    results.forEach((r) => {
+      if (r.examName) set.add(r.examName);
+    });
+    return Array.from(set);
+  }, [results]);
+
+  // Grade columns data (A+, A, B+, B, C, D)
+  const gradeBuckets = useMemo(() => {
+    const q = gradeSearch.trim().toLowerCase();
+    const filtered = results.filter((r) => {
+      if (
+        isSuperAdmin &&
+        gradeClassFilter !== 'ALL' &&
+        r.className.toLowerCase() !== gradeClassFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (gradeExamFilter !== 'ALL' && r.examName !== gradeExamFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${r.studentName} ${r.rollNo} ${r.className} ${r.fatherName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const buckets: Record<GradeValue, ResultCardRecord[]> = {
+      'A+': [],
+      A: [],
+      'B+': [],
+      B: [],
+      C: [],
+      D: [],
+    };
+
+    for (const r of filtered) {
+      if (r.grade in buckets) {
+        buckets[r.grade].push(r);
+      } else {
+        buckets.D.push(r);
+      }
+    }
+
+    for (const g of ALL_GRADES) {
+      buckets[g].sort((a, b) => b.percentage - a.percentage);
+    }
+
+    return {
+      buckets,
+      totalMatched: filtered.length,
+    };
+  }, [results, isSuperAdmin, gradeClassFilter, gradeExamFilter, gradeSearch]);
 
   const isEmptySchool = students.length === 0 && results.length === 0;
 
@@ -274,24 +411,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </button>
       </div>
 
-      {/* Super Admin Username Control Section (Dashboard Direct Access) */}
-      {isSuperAdmin && (
-        <UsernameControlSection
-          authUser={authUser}
-          classes={classes}
-          classAdmins={classAdmins}
-          onRefreshData={onRefreshData}
-        />
-      )}
-
-      {/* Middle Row: Today's Attendance & Upcoming Exams */}
+      {/* Middle Row: Today's Attendance (Students & Teachers) & Upcoming Exams */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Today's Attendance */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-5">
-          <div className="flex items-center justify-between mb-4">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#0e2a82]" />
-              <h2 className="text-sm font-bold text-slate-900">Today&apos;s Attendance</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                Today&apos;s Attendance (Students &amp; Teachers)
+              </h2>
             </div>
             <button
               type="button"
@@ -301,32 +430,72 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Open Register
             </button>
           </div>
-          {todayAttendance ? (
-            <div className="grid grid-cols-3 gap-3 py-1">
-              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-100">
-                <div className="text-xl font-extrabold text-emerald-700 tabular-nums">
-                  {todayAttendance.present}
-                </div>
-                <div className="text-xs text-emerald-800 font-medium">Present</div>
+
+          <div className="space-y-3">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                Students
               </div>
-              <div className="p-3 rounded-lg bg-red-50 border border-red-100">
-                <div className="text-xl font-extrabold text-red-700 tabular-nums">
-                  {todayAttendance.absent}
+              {todayAttendance ? (
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-100">
+                    <div className="text-lg font-extrabold text-emerald-700 tabular-nums">
+                      {todayAttendance.present}
+                    </div>
+                    <div className="text-[11px] text-emerald-800 font-medium">Present</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-100">
+                    <div className="text-lg font-extrabold text-red-700 tabular-nums">
+                      {todayAttendance.absent}
+                    </div>
+                    <div className="text-[11px] text-red-800 font-medium">Absent</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-100">
+                    <div className="text-lg font-extrabold text-amber-700 tabular-nums">
+                      {todayAttendance.late}
+                    </div>
+                    <div className="text-[11px] text-amber-800 font-medium">Late</div>
+                  </div>
                 </div>
-                <div className="text-xs text-red-800 font-medium">Absent</div>
-              </div>
-              <div className="p-3 rounded-lg bg-amber-50 border border-amber-100">
-                <div className="text-xl font-extrabold text-amber-700 tabular-nums">
-                  {todayAttendance.late}
+              ) : (
+                <div className="py-2.5 px-3 rounded-lg bg-slate-50 border border-slate-100 text-xs text-slate-500">
+                  Aaj ki student attendance abhi nahi lagi.
                 </div>
-                <div className="text-xs text-amber-800 font-medium">Late</div>
-              </div>
+              )}
             </div>
-          ) : (
-            <div className="py-6 text-center text-sm text-slate-500">
-              Aaj ki attendance abhi nahi lagi.
+
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                Teachers
+              </div>
+              {todayTeacherAttendance ? (
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-100">
+                    <div className="text-lg font-extrabold text-emerald-700 tabular-nums">
+                      {todayTeacherAttendance.present}
+                    </div>
+                    <div className="text-[11px] text-emerald-800 font-medium">Present</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-100">
+                    <div className="text-lg font-extrabold text-red-700 tabular-nums">
+                      {todayTeacherAttendance.absent}
+                    </div>
+                    <div className="text-[11px] text-red-800 font-medium">Absent</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-100">
+                    <div className="text-lg font-extrabold text-amber-700 tabular-nums">
+                      {todayTeacherAttendance.late}
+                    </div>
+                    <div className="text-[11px] text-amber-800 font-medium">Late</div>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-2.5 px-3 rounded-lg bg-slate-50 border border-slate-100 text-xs text-slate-500">
+                  Aaj ki teacher attendance abhi nahi lagi.
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         {/* Upcoming Exams */}
@@ -406,6 +575,245 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </ResponsiveContainer>
         </div>
       </div>
+
+      {/* Grade Section (A+ to D Columns) for Super Admin & Class Admin */}
+      <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-[#0e2a82]/10 text-[#0e2a82] flex items-center justify-center shrink-0">
+              <Award className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 leading-tight">Grade</h2>
+              <p className="text-xs text-slate-500">
+                {isSuperAdmin
+                  ? `All students grouped by grade (A+ to D) · ${gradeBuckets.totalMatched} results`
+                  : `${authUser.assignedClass} students grouped by grade (A+ to D) · ${gradeBuckets.totalMatched} results`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={gradeSearch}
+                onChange={(e) => setGradeSearch(e.target.value)}
+                placeholder="Search student or roll..."
+                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none focus:border-[#0e2a82] w-44"
+              />
+            </div>
+
+            {isSuperAdmin && (
+              <select
+                value={gradeClassFilter}
+                onChange={(e) => setGradeClassFilter(e.target.value)}
+                aria-label="Filter Grade by Class"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 bg-white focus:outline-none focus:border-[#0e2a82]"
+              >
+                <option value="ALL">All Classes</option>
+                {orderedClassNames.map((cn) => (
+                  <option key={cn} value={cn}>
+                    {cn}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {availableExamNames.length > 1 && (
+              <select
+                value={gradeExamFilter}
+                onChange={(e) => setGradeExamFilter(e.target.value)}
+                aria-label="Filter Grade by Exam"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 bg-white focus:outline-none focus:border-[#0e2a82]"
+              >
+                <option value="ALL">All Exams</option>
+                {availableExamNames.map((ex) => (
+                  <option key={ex} value={ex}>
+                    {ex}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        {/* 6 Columns: A+, A, B+, B, C, D */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+          {ALL_GRADES.map((grade) => {
+            const meta = GRADE_COLUMN_META[grade];
+            const list = gradeBuckets.buckets[grade];
+            const visibleList = list.slice(0, 8);
+            const hiddenCount = Math.max(0, list.length - visibleList.length);
+
+            return (
+              <div
+                key={grade}
+                className="border border-slate-200/90 rounded-xl overflow-hidden flex flex-col bg-slate-50/40"
+              >
+                {/* Column Header */}
+                <div
+                  className={`px-3 py-2.5 border-b ${meta.headerBg} ${meta.headerBorder} flex items-center justify-between gap-2`}
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center justify-center min-w-[28px] px-1.5 py-0.5 rounded-md text-xs font-black ${meta.badgeBg}`}
+                      >
+                        {grade}
+                      </span>
+                      <span className={`text-[11px] font-bold ${meta.badgeText}`}>Grade</span>
+                    </div>
+                    <div className="text-[10px] font-medium text-slate-500 mt-0.5">
+                      {meta.range}
+                    </div>
+                  </div>
+                  <span className="text-sm font-extrabold text-slate-800 tabular-nums">
+                    {list.length}
+                  </span>
+                </div>
+
+                {/* Column Student List */}
+                <div className="p-2 space-y-1.5 flex-1 max-h-[340px] overflow-y-auto">
+                  {list.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-slate-400">
+                      No students in {grade}
+                    </div>
+                  ) : (
+                    visibleList.map((row, idx) => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        onClick={() => onOpenResult?.(row)}
+                        title="Open Result Card"
+                        className="w-full text-left bg-white border border-slate-200/80 hover:border-[#0e2a82]/40 hover:bg-blue-50/30 rounded-lg px-2.5 py-2 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <span className="text-xs font-bold text-slate-800 leading-snug line-clamp-1">
+                            {idx + 1}. {row.studentName}
+                          </span>
+                          <span
+                            className={`text-[11px] font-extrabold tabular-nums shrink-0 ${meta.accentText}`}
+                          >
+                            {row.percentage.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-slate-500 tabular-nums">
+                          <span className="truncate">
+                            {row.className}
+                            {row.rollNo ? ` · Roll ${row.rollNo}` : ''}
+                          </span>
+                          <span className="shrink-0">
+                            {row.totalObtained}/{row.totalMax}
+                          </span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedGrade(grade)}
+                    className="w-full py-2 px-3 border-t border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-[#0e2a82] text-center cursor-pointer"
+                  >
+                    View all {list.length} ({hiddenCount} more)
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Expanded Grade Modal */}
+      {expandedGrade && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => setExpandedGrade(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className={`px-5 py-4 border-b flex items-center justify-between gap-3 ${GRADE_COLUMN_META[expandedGrade].headerBg} ${GRADE_COLUMN_META[expandedGrade].headerBorder}`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`inline-flex items-center justify-center min-w-[34px] px-2 py-1 rounded-lg text-sm font-black ${GRADE_COLUMN_META[expandedGrade].badgeBg}`}
+                >
+                  {expandedGrade}
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Grade {expandedGrade} Students ({gradeBuckets.buckets[expandedGrade].length})
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    Range: {GRADE_COLUMN_META[expandedGrade].range}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExpandedGrade(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-white/70 hover:text-slate-900 cursor-pointer"
+                aria-label="Close Grade List"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
+              {gradeBuckets.buckets[expandedGrade].map((row, idx) => (
+                <div
+                  key={row.id}
+                  className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900 truncate">
+                      {idx + 1}. {row.studentName}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {row.className}
+                      {row.section ? ` (${row.section})` : ''}
+                      {row.rollNo ? ` · Roll ${row.rollNo}` : ''}
+                      {row.examName ? ` · ${row.examName}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right tabular-nums">
+                      <div
+                        className={`text-sm font-extrabold ${GRADE_COLUMN_META[expandedGrade].accentText}`}
+                      >
+                        {row.percentage.toFixed(1)}%
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {row.totalObtained}/{row.totalMax}
+                      </div>
+                    </div>
+                    {onOpenResult && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedGrade(null);
+                          onOpenResult(row);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-xs font-semibold text-[#0e2a82] cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Result
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Class Toppers Grid */}
       <div>

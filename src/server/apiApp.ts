@@ -33,11 +33,15 @@ import {
   DEFAULT_SUPER_ADMIN_USERNAME,
   defaultExamsList,
   defaultSettingsRecord,
+  deleteAllStudents,
   deleteClassAdminRecord,
   deleteClassById,
   deleteExamById,
   deleteResultById,
+  deleteStudentAttendanceById,
   deleteStudentById,
+  deleteStudentsByIds,
+  deleteTeacherAttendanceById,
   deleteTeacherById,
   getClassById,
   getExamById,
@@ -79,6 +83,7 @@ import {
   upsertStudent,
   upsertStudentAttendance,
   upsertTeacher,
+  upsertTeacherAttendanceRecord,
   verifyPasswordHash,
 } from '../db/schoolRepo.ts';
 import { isSupabaseConfigured, SupabaseConfigError } from '../db/supabaseClient.ts';
@@ -1071,6 +1076,66 @@ app.post('/api/students/bulk', requireAuth, async (req: AuthedRequest, res) => {
   }
 });
 
+app.post('/api/students/bulk-delete', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const deleteAll = Boolean(req.body?.deleteAll);
+    const requestedClassRaw = req.body?.className ? String(req.body.className).trim() : '';
+
+    if (deleteAll) {
+      let targetClass: string | undefined;
+      if (user.role === 'class_admin') {
+        if (
+          requestedClassRaw &&
+          requestedClassRaw.toUpperCase() !== 'ALL' &&
+          !isClassAllowedForUser(user, normalizeClassName(requestedClassRaw))
+        ) {
+          res.status(403).json({
+            error: `You can only delete students in your assigned class (${user.assignedClass}).`,
+          });
+          return;
+        }
+        targetClass = user.assignedClass;
+      } else if (requestedClassRaw && requestedClassRaw.toUpperCase() !== 'ALL') {
+        targetClass = normalizeClassName(requestedClassRaw);
+      }
+
+      const deletedCount = await deleteAllStudents(targetClass);
+      await appendActivityLog(
+        user.name,
+        'Deleted All Students',
+        'Students',
+        `Deleted ${deletedCount} student(s)${targetClass ? ` in ${targetClass}` : ' across all classes'}.`
+      );
+      res.json({ ok: true, deletedCount });
+      return;
+    }
+
+    const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const cleanIds = rawIds
+      .slice(0, 20_000)
+      .map((x) => sanitizeStr(String(x || ''), 128))
+      .filter(Boolean);
+
+    if (cleanIds.length === 0) {
+      res.status(400).json({ error: 'No students selected for deletion.' });
+      return;
+    }
+
+    const allowedClass = user.role === 'class_admin' ? user.assignedClass : undefined;
+    const deletedCount = await deleteStudentsByIds(cleanIds, allowedClass);
+    await appendActivityLog(
+      user.name,
+      'Bulk Deleted Students',
+      'Students',
+      `Deleted ${deletedCount} selected student(s)${allowedClass ? ` in ${allowedClass}` : ''}.`
+    );
+    res.json({ ok: true, deletedCount });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/students/bulk-delete', err);
+  }
+});
+
 app.delete('/api/students/:id', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const user = req.authUser!;
@@ -1440,6 +1505,27 @@ app.post('/api/attendance', requireAuth, async (req: AuthedRequest, res) => {
   }
 });
 
+app.delete('/api/attendance/:id', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const id = String(req.params.id);
+    const target = await getStudentAttendanceById(id);
+    if (!target) {
+      res.status(404).json({ error: 'Attendance sheet not found.' });
+      return;
+    }
+    await deleteStudentAttendanceById(id);
+    await appendActivityLog(
+      req.authUser!.name,
+      'Deleted Attendance Sheet',
+      'Attendance',
+      `Deleted student attendance for ${target.className}-${target.section} (${target.date})`
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    sendRouteError(res, 'DELETE /api/attendance/:id', err);
+  }
+});
+
 // ---------- TEACHER FACE VERIFICATION ATTENDANCE ----------
 
 app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res) => {
@@ -1614,6 +1700,91 @@ app.put('/api/teacher-attendance/:id', requireAuth, async (req: AuthedRequest, r
     sendRouteError(res, 'PUT /api/teacher-attendance/:id', err);
   }
 });
+
+app.post('/api/teacher-attendance', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const teacherId = sanitizeStr(String(req.body?.teacherId || ''), 128);
+    const date = sanitizeStr(String(req.body?.date || todayIsoDate()), 10);
+    const statusRaw = String(req.body?.status || 'Present');
+    const status: 'Present' | 'Absent' | 'Late' =
+      statusRaw === 'Absent' || statusRaw === 'Late' ? statusRaw : 'Present';
+
+    if (user.role !== 'super_admin') {
+      const settings = await getSettings();
+      const windowCheck = isWithinAttendanceWindow(
+        settings.attendanceStartTime,
+        settings.attendanceEndTime,
+        settings.attendanceTimeEnabled
+      );
+      if (!windowCheck.open) {
+        res.status(403).json({
+          error: `Attendance is currently CLOSED. Allowed window is ${settings.attendanceStartTime} to ${settings.attendanceEndTime} (now ${windowCheck.currentTime}).`,
+        });
+        return;
+      }
+    }
+
+    const teacher = await getTeacherById(teacherId);
+    if (!teacher) {
+      res.status(404).json({ error: 'Teacher not found.' });
+      return;
+    }
+
+    const id = `tatt_${date}_${teacher.id}`;
+    const existing = await getTeacherAttendanceById(id);
+    const record: TeacherAttendanceRecord = {
+      id,
+      date,
+      teacherId: teacher.id,
+      teacherName: teacher.name,
+      assignedClass: teacher.assignedClass,
+      status,
+      verifiedByFace: existing?.verifiedByFace ?? false,
+      confidence: existing?.confidence,
+      markedAt: existing?.markedAt ?? nowLabel(),
+      markedBy: existing?.markedBy ?? user.name,
+      editedAt: existing ? nowLabel() : undefined,
+    };
+
+    const saved = await upsertTeacherAttendanceRecord(record);
+    await appendActivityLog(
+      user.name,
+      existing ? 'Updated Teacher Attendance' : 'Marked Teacher Attendance',
+      'Attendance',
+      `Marked ${teacher.name} as ${status} for ${date}.`
+    );
+    res.json({ record: saved });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/teacher-attendance', err);
+  }
+});
+
+app.delete(
+  '/api/teacher-attendance/:id',
+  requireAuth,
+  requireSuperAdmin,
+  async (req: AuthedRequest, res) => {
+    try {
+      const id = String(req.params.id);
+      const existing = await getTeacherAttendanceById(id);
+      if (!existing) {
+        res.status(404).json({ error: 'Teacher attendance record not found.' });
+        return;
+      }
+      await deleteTeacherAttendanceById(id);
+      await appendActivityLog(
+        req.authUser!.name,
+        'Deleted Teacher Attendance',
+        'Attendance',
+        `Deleted teacher attendance record for ${existing.teacherName} (${existing.date}).`
+      );
+      res.json({ ok: true });
+    } catch (err) {
+      sendRouteError(res, 'DELETE /api/teacher-attendance/:id', err);
+    }
+  }
+);
 
 // ---------- PDF / IMAGE STUDENT EXTRACTION ----------
 

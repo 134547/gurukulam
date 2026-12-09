@@ -17,6 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  bulkDeleteStudentsApi,
+  deleteAttendanceApi,
   deleteClassApi,
   deleteExamApi,
   deleteResultCardApi,
@@ -355,16 +357,16 @@ function SchoolPortalApp() {
               students={students}
               teachers={teachers}
               classes={classes}
-              classAdmins={classAdmins}
               results={results}
               attendance={attendance}
+              teacherAttendance={teacherAttendance}
               exams={exams}
               settings={settings}
               seeding={seeding}
               onNavigate={setActiveTab}
               onCreateResult={handleCreateResult}
+              onOpenResult={handleEditResult}
               onSeedSampleData={handleSeedSampleData}
-              onRefreshData={refreshData}
             />
           )}
 
@@ -424,6 +426,11 @@ function SchoolPortalApp() {
                 await deleteStudentApi(id);
                 await refreshData();
               }}
+              onBulkDeleteStudents={async (payload) => {
+                const res = await bulkDeleteStudentsApi(payload);
+                await refreshData();
+                return res;
+              }}
               onRefreshData={refreshData}
               onMakeResultForStudent={handleMakeResultForStudent}
             />
@@ -453,6 +460,8 @@ function SchoolPortalApp() {
               authUser={authUser}
               classes={classes}
               students={students}
+              teachers={teachers}
+              classAdmins={classAdmins}
               results={results}
               onSaveClass={async (id, form) => {
                 await saveClassApi(id, form);
@@ -462,6 +471,7 @@ function SchoolPortalApp() {
                 await deleteClassApi(id);
                 await refreshData();
               }}
+              onMakeResultForStudent={handleMakeResultForStudent}
             />
           )}
 
@@ -476,6 +486,10 @@ function SchoolPortalApp() {
               settings={settings}
               onSaveAttendance={async (form) => {
                 await saveAttendanceApi(form);
+                await refreshData();
+              }}
+              onDeleteAttendance={async (id) => {
+                await deleteAttendanceApi(id);
                 await refreshData();
               }}
               onRefreshData={refreshData}

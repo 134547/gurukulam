@@ -1366,6 +1366,51 @@ export async function deleteStudentById(id: string): Promise<void> {
   }
 }
 
+export async function deleteStudentsByIds(
+  ids: string[],
+  allowedClassName?: string
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(ids.filter((x) => typeof x === 'string' && x.trim().length > 0)));
+  if (uniqueIds.length === 0) return 0;
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    let deletedCount = 0;
+    const chunkSize = 200;
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const chunk = uniqueIds.slice(i, i + chunkSize);
+      let query = supabase.from('students').delete({ count: 'exact' }).in('id', chunk);
+      if (allowedClassName) {
+        query = query.ilike('class_name', allowedClassName);
+      }
+      const { error, count } = await query;
+      if (error) throw error;
+      deletedCount += count ?? chunk.length;
+    }
+    return deletedCount;
+  } catch (err) {
+    wrapDbError('deleteStudentsByIds', err);
+  }
+}
+
+export async function deleteAllStudents(className?: string): Promise<number> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    let query = supabase.from('students').delete({ count: 'exact' });
+    if (className && className.toUpperCase() !== 'ALL') {
+      query = query.ilike('class_name', className);
+    } else {
+      query = query.neq('id', '');
+    }
+    const { error, count } = await query;
+    if (error) throw error;
+    return count ?? 0;
+  } catch (err) {
+    wrapDbError('deleteAllStudents', err);
+  }
+}
+
 // ---------- TEACHERS & TEACHER ATTENDANCE ----------
 
 export async function listTeachers(): Promise<TeacherRecord[]> {
@@ -1539,6 +1584,46 @@ export async function updateTeacherAttendanceStatus(
     return data ? mapTeacherAttendanceRow(data as DbTeacherAttendanceRow) : null;
   } catch (err) {
     wrapDbError('updateTeacherAttendanceStatus', err);
+  }
+}
+
+export async function upsertTeacherAttendanceRecord(
+  record: TeacherAttendanceRecord
+): Promise<TeacherAttendanceRecord> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('teacher_attendance').upsert(
+      {
+        id: record.id,
+        date: record.date,
+        teacher_id: record.teacherId,
+        teacher_name: record.teacherName,
+        assigned_class: record.assignedClass,
+        status: record.status,
+        verified_by_face: record.verifiedByFace,
+        confidence: record.confidence ?? 0,
+        marked_at: record.markedAt,
+        marked_by: record.markedBy,
+        edited_at: record.editedAt || '',
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return record;
+  } catch (err) {
+    wrapDbError('upsertTeacherAttendanceRecord', err);
+  }
+}
+
+export async function deleteTeacherAttendanceById(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('teacher_attendance').delete().eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteTeacherAttendanceById', err);
   }
 }
 
@@ -1824,6 +1909,17 @@ export async function upsertStudentAttendance(
     return { ...record, createdAt, updatedAt };
   } catch (err) {
     wrapDbError('upsertStudentAttendance', err);
+  }
+}
+
+export async function deleteStudentAttendanceById(id: string): Promise<void> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('student_attendance').delete().eq('id', id);
+    if (error) throw error;
+  } catch (err) {
+    wrapDbError('deleteStudentAttendanceById', err);
   }
 }
 
