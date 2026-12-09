@@ -1,0 +1,452 @@
+export type NavTab =
+  | 'super-admin'
+  | 'dashboard'
+  | 'students'
+  | 'teachers'
+  | 'classes'
+  | 'attendance'
+  | 'examinations'
+  | 'results'
+  | 'result-maker'
+  | 'reports'
+  | 'activity-logs'
+  | 'profile';
+
+export type UserRole = 'super_admin' | 'class_admin';
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  name: string;
+  role: UserRole;
+  assignedClass: string;
+  classTeacherName: string;
+}
+
+export interface ClassAdminAccount {
+  id: string;
+  username: string;
+  name: string;
+  assignedClass: string;
+  classTeacherName: string;
+  active: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type GradeValue = 'A+' | 'A' | 'B+' | 'B' | 'C' | 'D';
+export type PassStatus = 'Pass' | 'Fail';
+
+export interface SubjectMark {
+  name: string;
+  maxMarks: number;
+  obtainedMarks: number;
+  remarks: string;
+}
+
+export interface SchoolSettings {
+  id: string;
+  ownerId: string;
+  schoolName: string;
+  shortName: string;
+  motto: string;
+  affiliationNo: string;
+  address: string;
+  defaultSession: string;
+  defaultExam: string;
+  passPercentage: number;
+  attendanceStartTime: string;
+  attendanceEndTime: string;
+  attendanceTimeEnabled: boolean;
+  seeded: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SchoolClass {
+  id: string;
+  ownerId: string;
+  name: string;
+  order: number;
+  sections: string[];
+  defaultSubjects: string[];
+  classTeacher: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StudentRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  className: string;
+  section: string;
+  rollNo: string;
+  admissionNo: string;
+  fatherName: string;
+  motherName: string;
+  phone: string;
+  gender: 'Male' | 'Female' | 'Other';
+  session: string;
+  status: 'Active' | 'Inactive';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AttendanceRosterStudent {
+  id: string;
+  name: string;
+  className: string;
+  section: string;
+  rollNo: string;
+}
+
+export interface TeacherRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  designation: string;
+  specialization: string;
+  assignedClass: string;
+  phone: string;
+  email: string;
+  qualification: string;
+  photoDataUrl?: string;
+  status: 'Active' | 'On Leave' | 'Inactive';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TeacherAttendanceRecord {
+  id: string;
+  date: string;
+  teacherId: string;
+  teacherName: string;
+  assignedClass: string;
+  status: 'Present' | 'Absent' | 'Late';
+  verifiedByFace: boolean;
+  confidence?: number;
+  markedAt: string;
+  markedBy: string;
+  editedAt?: string;
+}
+
+export interface ExaminationRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  session: string;
+  examDate: string;
+  classesScope: string;
+  status: 'Upcoming' | 'Ongoing' | 'Completed';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ResultCardRecord {
+  id: string;
+  ownerId: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  section: string;
+  admissionNo: string;
+  rollNo: string;
+  fatherName: string;
+  motherName: string;
+  session: string;
+  examName: string;
+  subjects: SubjectMark[];
+  totalMax: number;
+  totalObtained: number;
+  percentage: number;
+  grade: GradeValue;
+  status: PassStatus;
+  heightFeet: string;
+  weightKg: string;
+  uniform: string;
+  hair: string;
+  nail: string;
+  shoes: string;
+  attendance: string;
+  homeWork: string;
+  handWriting: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AttendanceEntry {
+  studentId: string;
+  studentName: string;
+  rollNo: string;
+  status: 'Present' | 'Absent' | 'Late';
+}
+
+export interface AttendanceRecord {
+  id: string;
+  ownerId: string;
+  date: string;
+  className: string;
+  section: string;
+  presentCount: number;
+  absentCount: number;
+  lateCount: number;
+  totalCount: number;
+  entries: AttendanceEntry[];
+  markedBy?: string;
+  editedAt?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ActivityLogRecord {
+  id: string;
+  ownerId: string;
+  actorName: string;
+  action: string;
+  module: string;
+  details: string;
+  createdAt?: unknown;
+}
+
+export interface SchoolBootstrapData {
+  settings: SchoolSettings;
+  classes: SchoolClass[];
+  students: StudentRecord[];
+  attendanceRoster: AttendanceRosterStudent[];
+  teachers: TeacherRecord[];
+  teacherAttendance: TeacherAttendanceRecord[];
+  exams: ExaminationRecord[];
+  results: ResultCardRecord[];
+  attendance: AttendanceRecord[];
+  logs: ActivityLogRecord[];
+  classAdmins: ClassAdminAccount[];
+}
+
+export const DEFAULT_SUBJECT_NAMES: string[] = [
+  'English',
+  'Hindi',
+  'Maths',
+  'Sanskrit',
+  'Science',
+  'Social Science',
+  'Computer',
+  'G.K',
+  'E.V.S',
+  'Art',
+  'P.T',
+];
+
+export const DEFAULT_CLASS_NAMES: string[] = [
+  'NURSERY',
+  'CLASS L.K.G',
+  'CLASS U.K.G',
+  'CLASS 1',
+  'CLASS 2',
+  'CLASS 3',
+  'CLASS 4',
+  'CLASS 5',
+  'CLASS 6',
+  'CLASS 7',
+  'CLASS 8',
+  'CLASS 9',
+  'CLASS 10',
+];
+
+export const DEFAULT_SECTIONS = ['A', 'B', 'C', 'D'];
+
+export const STANDARD_EXAMS: string[] = [
+  'MIDDLE EXAMINATION',
+  'HALF YEARLY EXAMINATION',
+  'FINAL YEAR EXAMINATION',
+];
+
+export const ALL_GRADES: GradeValue[] = ['A+', 'A', 'B+', 'B', 'C', 'D'];
+
+export const DEFAULT_SCHOOL_SETTINGS: Omit<SchoolSettings, 'id' | 'ownerId'> = {
+  schoolName: 'Swami Vivekanand Gurukulam Residential School',
+  shortName: 'SV Gurukulam',
+  motto: 'विद्या ददाति विनयम्',
+  affiliationNo: '1518002',
+  address: 'Near Block, Behind the Pintu Hotel, Chainpur, Palamu, Jharkhand',
+  defaultSession: '2026-27',
+  defaultExam: 'HALF YEARLY EXAMINATION',
+  passPercentage: 35,
+  attendanceStartTime: '07:00',
+  attendanceEndTime: '17:00',
+  attendanceTimeEnabled: true,
+  seeded: false,
+};
+
+export function calculateGrade(percentage: number): GradeValue {
+  if (percentage >= 80) return 'A+';
+  if (percentage >= 70) return 'A';
+  if (percentage >= 60) return 'B+';
+  if (percentage >= 50) return 'B';
+  if (percentage >= 40) return 'C';
+  return 'D';
+}
+
+export function calculateSubjectGrade(obtained: number, max: number): GradeValue | '' {
+  if (max <= 0) return '';
+  const pct = (obtained / max) * 100;
+  return calculateGrade(pct);
+}
+
+export function isSubjectPassing(
+  obtained: number,
+  max: number,
+  passMarks = 35
+): boolean {
+  if (max <= 0) return true;
+  if (max === 100) {
+    return obtained >= passMarks;
+  }
+  const required = (passMarks / 100) * max;
+  return obtained >= required;
+}
+
+export function getSubjectPassFailLabel(
+  sub: SubjectMark,
+  passMarks = 35,
+  hasAnyScore = false
+): PassStatus | '' {
+  if (sub.maxMarks <= 0) return '';
+  if (!hasAnyScore && sub.obtainedMarks === 0) return '';
+  return isSubjectPassing(sub.obtainedMarks, sub.maxMarks, passMarks) ? 'Pass' : 'Fail';
+}
+
+export function computeResultTotals(
+  subjects: SubjectMark[],
+  passPercentage = 35
+): {
+  totalMax: number;
+  totalObtained: number;
+  percentage: number;
+  grade: GradeValue;
+  status: PassStatus;
+  failedSubjectsCount: number;
+} {
+  let totalMax = 0;
+  let totalObtained = 0;
+  let failedSubjectsCount = 0;
+
+  for (const sub of subjects) {
+    const max = Number.isFinite(sub.maxMarks) ? Math.max(0, sub.maxMarks) : 0;
+    const obt = Number.isFinite(sub.obtainedMarks) ? Math.max(0, sub.obtainedMarks) : 0;
+    totalMax += max;
+    totalObtained += obt;
+    if (max > 0 && !isSubjectPassing(obt, max, passPercentage)) {
+      failedSubjectsCount += 1;
+    }
+  }
+  const rawPct = totalMax > 0 ? (totalObtained / totalMax) * 100 : 0;
+  const percentage = Math.min(100, Math.max(0, Math.round(rawPct * 100) / 100));
+  const grade = calculateGrade(percentage);
+  const status: PassStatus =
+    totalMax > 0 && percentage >= passPercentage && failedSubjectsCount === 0 ? 'Pass' : 'Fail';
+  return { totalMax, totalObtained, percentage, grade, status, failedSubjectsCount };
+}
+
+export function normalizeClassName(raw: string | undefined | null): string {
+  const cleaned = (raw ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (!cleaned) return 'CLASS 1';
+  if (/^NURS/.test(cleaned) || cleaned === 'NUR') return 'NURSERY';
+  if (/L\.?\s*K\.?\s*G/.test(cleaned)) return 'CLASS L.K.G';
+  if (/U\.?\s*K\.?\s*G/.test(cleaned)) return 'CLASS U.K.G';
+
+  const romanMap: Record<string, string> = {
+    I: '1',
+    II: '2',
+    III: '3',
+    IV: '4',
+    V: '5',
+    VI: '6',
+    VII: '7',
+    VIII: '8',
+    IX: '9',
+    X: '10',
+  };
+
+  const numMatch = cleaned.match(/(?:CLASS|STD|GRADE|CLS)?[\s._-]*(\d{1,2})(?:ST|ND|RD|TH)?$/);
+  if (numMatch) {
+    const num = Number(numMatch[1]);
+    if (num >= 1 && num <= 12) return `CLASS ${num}`;
+  }
+
+  const romanMatch = cleaned.match(/(?:CLASS|STD|GRADE|CLS)?[\s._-]*(X|IX|VIII|VII|VI|V|IV|III|II|I)$/);
+  if (romanMatch && romanMap[romanMatch[1]]) {
+    return `CLASS ${romanMap[romanMatch[1]]}`;
+  }
+
+  return cleaned.slice(0, 50);
+}
+
+export function isWithinAttendanceWindow(
+  startTime: string,
+  endTime: string,
+  enabled: boolean,
+  now = new Date()
+): { open: boolean; currentTime: string } {
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const currentTime = `${hh}:${mm}`;
+  if (!enabled) return { open: true, currentTime };
+  const start = /^\d{2}:\d{2}$/.test(startTime) ? startTime : '07:00';
+  const end = /^\d{2}:\d{2}$/.test(endTime) ? endTime : '17:00';
+  if (start <= end) {
+    return { open: currentTime >= start && currentTime <= end, currentTime };
+  }
+  return { open: currentTime >= start || currentTime <= end, currentTime };
+}
+
+export function getAllAvailableClasses(classes: SchoolClass[]): string[] {
+  if (classes.length === 0) return DEFAULT_CLASS_NAMES;
+  const set = new Set<string>(classes.map((c) => c.name));
+  for (const name of DEFAULT_CLASS_NAMES) {
+    set.add(name);
+  }
+  return Array.from(set);
+}
+
+export function sanitizeStr(val: string | undefined | null, maxLen: number): string {
+  return (val ?? '').trim().slice(0, maxLen);
+}
+
+export function clampNum(val: number, min: number, max: number): number {
+  if (!Number.isFinite(val)) return min;
+  return Math.min(max, Math.max(min, val));
+}
+
+export function formatFirestoreDate(ts: unknown): string {
+  if (!ts) return 'Just now';
+  if (
+    typeof ts === 'object' &&
+    ts !== null &&
+    'toDate' in ts &&
+    typeof (ts as { toDate: () => Date }).toDate === 'function'
+  ) {
+    const d = (ts as { toDate: () => Date }).toDate();
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+  return String(ts);
+}
+
+export function todayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export const REPORT_CARD_HEADER_URL = '/assets/report-card/header-banner.png';
+export const REPORT_CARD_FOOTER_URL = '/assets/report-card/footer-banner.png';
+export const SCHOOL_EMBLEM_URL = '/assets/aistudio/3622_2a6ac1de.jpg';
+export const SWAMI_PORTRAIT_URL = '/assets/report-card/swami.png';

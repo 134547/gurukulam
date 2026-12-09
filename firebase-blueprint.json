@@ -1,0 +1,366 @@
+{
+  "entities": {
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Configuration and institutional branding for SV Gurukulam School.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "shortName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "motto": { "type": "string", "maxLength": 120 },
+        "affiliationNo": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 240 },
+        "defaultSession": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "defaultExam": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "passPercentage": { "type": "number" },
+        "seeded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "schoolName",
+        "shortName",
+        "motto",
+        "affiliationNo",
+        "address",
+        "defaultSession",
+        "defaultExam",
+        "passPercentage",
+        "seeded",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized super admin registry for school management.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "addedBy", "createdAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "School academic class definition with sections and default subjects.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "order": { "type": "number" },
+        "sections": { "type": "array", "description": "Bounded list of section codes (max 10)." },
+        "defaultSubjects": { "type": "array", "description": "Bounded list of default subjects (max 25)." },
+        "classTeacher": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "order",
+        "sections",
+        "defaultSubjects",
+        "classTeacher",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record linked to a class and section.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "rollNo": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "admissionNo": { "type": "string", "maxLength": 40 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "motherName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Other"] },
+        "session": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "className",
+        "section",
+        "rollNo",
+        "admissionNo",
+        "fatherName",
+        "motherName",
+        "phone",
+        "gender",
+        "session",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Faculty member record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "specialization": { "type": "string", "maxLength": 120 },
+        "assignedClass": { "type": "string", "maxLength": 50 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "email": { "type": "string", "maxLength": 150 },
+        "qualification": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Active", "On Leave", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "designation",
+        "specialization",
+        "assignedClass",
+        "phone",
+        "email",
+        "qualification",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Examination": {
+      "title": "Examination",
+      "description": "Scheduled school examination term.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "session": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "examDate": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "classesScope": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Upcoming", "Ongoing", "Completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "session",
+        "examDate",
+        "classesScope",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResultCard": {
+      "title": "ResultCard",
+      "description": "Complete student examination report card with marks, grades, physical details, cleanliness, and discipline.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "admissionNo": { "type": "string", "maxLength": 40 },
+        "rollNo": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "motherName": { "type": "string", "maxLength": 120 },
+        "session": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "examName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "subjects": { "type": "array", "description": "Bounded list of up to 25 subject mark entries." },
+        "totalMax": { "type": "number" },
+        "totalObtained": { "type": "number" },
+        "percentage": { "type": "number" },
+        "grade": { "type": "string", "enum": ["A+", "A", "B+", "B", "C", "D"] },
+        "status": { "type": "string", "enum": ["Pass", "Fail"] },
+        "heightFeet": { "type": "string", "maxLength": 20 },
+        "weightKg": { "type": "string", "maxLength": 20 },
+        "uniform": { "type": "string", "maxLength": 40 },
+        "hair": { "type": "string", "maxLength": 40 },
+        "nail": { "type": "string", "maxLength": 40 },
+        "shoes": { "type": "string", "maxLength": 40 },
+        "attendance": { "type": "string", "maxLength": 40 },
+        "homeWork": { "type": "string", "maxLength": 40 },
+        "handWriting": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "studentId",
+        "studentName",
+        "className",
+        "section",
+        "admissionNo",
+        "rollNo",
+        "fatherName",
+        "motherName",
+        "session",
+        "examName",
+        "subjects",
+        "totalMax",
+        "totalObtained",
+        "percentage",
+        "grade",
+        "status",
+        "heightFeet",
+        "weightKg",
+        "uniform",
+        "hair",
+        "nail",
+        "shoes",
+        "attendance",
+        "homeWork",
+        "handWriting",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Class daily attendance register sheet.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "className": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "presentCount": { "type": "number" },
+        "absentCount": { "type": "number" },
+        "lateCount": { "type": "number" },
+        "totalCount": { "type": "number" },
+        "entries": { "type": "array", "description": "Bounded list of student attendance statuses (max 100)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "className",
+        "section",
+        "presentCount",
+        "absentCount",
+        "lateCount",
+        "totalCount",
+        "entries",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit log of school admin actions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "module": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "actorName", "action", "module", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/school_settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "School profile and result configuration settings."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized super admin accounts."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "School classes, sections, and default subject lists."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Enrolled student directory."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Faculty directory."
+    },
+    "/examinations/{examId}": {
+      "schema": { "$ref": "#/entities/Examination" },
+      "description": "Scheduled and completed examinations."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/ResultCard" },
+      "description": "Student examination result cards."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records per class and section."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit log entries for administrative actions."
+    }
+  }
+}

@@ -1,0 +1,181 @@
+/**
+ * Security Rules Specification Verification Suite (Dirty Dozen Payloads)
+ * Intended for execution with @firebase/rules-unit-testing against Firestore Emulator.
+ */
+
+export interface DirtyDozenCase {
+  id: number;
+  name: string;
+  collection: string;
+  docId: string;
+  operation: 'get' | 'list' | 'create' | 'update' | 'delete';
+  auth: { uid: string; email: string; email_verified: boolean } | null;
+  payload?: Record<string, unknown>;
+  expected: 'PERMISSION_DENIED';
+}
+
+export const DIRTY_DOZEN_PAYLOADS: DirtyDozenCase[] = [
+  {
+    id: 1,
+    name: 'Unverified Admin Email Spoof',
+    collection: 'students',
+    docId: 'stu_1',
+    operation: 'get',
+    auth: { uid: 'spoof_uid', email: 'arzaildc@gmail.com', email_verified: false },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 2,
+    name: 'Self-Assigned Admin Escalation',
+    collection: 'admins',
+    docId: 'attacker_uid',
+    operation: 'create',
+    auth: { uid: 'attacker_uid', email: 'attacker@example.com', email_verified: true },
+    payload: {
+      uid: 'attacker_uid',
+      email: 'attacker@example.com',
+      displayName: 'Attacker',
+      addedBy: 'attacker_uid',
+      createdAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 3,
+    name: 'Shadow Field Injection on Result Create',
+    collection: 'results',
+    docId: 'res_shadow',
+    operation: 'create',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    payload: {
+      ownerId: 'user_a',
+      studentId: '',
+      studentName: 'Test Student',
+      className: 'CLASS 1',
+      section: 'A',
+      admissionNo: '101',
+      rollNo: '01',
+      fatherName: 'Father',
+      motherName: 'Mother',
+      session: '2026-27',
+      examName: 'SECOND TERMINAL EXAMINATION',
+      subjects: [{ name: 'English', maxMarks: 100, obtainedMarks: 90, remarks: '' }],
+      totalMax: 100,
+      totalObtained: 90,
+      percentage: 90,
+      grade: 'A+',
+      status: 'Pass',
+      heightFeet: '',
+      weightKg: '',
+      uniform: '',
+      hair: '',
+      nail: '',
+      shoes: '',
+      attendance: '',
+      homeWork: '',
+      handWriting: '',
+      isVerified: true,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 4,
+    name: 'OwnerId Spoofing on Student Create',
+    collection: 'students',
+    docId: 'stu_spoof',
+    operation: 'create',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    payload: {
+      ownerId: 'user_b',
+      name: 'Spoofed Student',
+      className: 'CLASS 1',
+      section: 'A',
+      rollNo: '02',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 5,
+    name: 'Cross-Tenant PII Read',
+    collection: 'students',
+    docId: 'stu_owned_by_a',
+    operation: 'get',
+    auth: { uid: 'user_b', email: 'b@example.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 6,
+    name: 'Blanket List Query Scraping',
+    collection: 'results',
+    docId: '*',
+    operation: 'list',
+    auth: { uid: 'user_b', email: 'b@example.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 7,
+    name: 'Document ID Poisoning',
+    collection: 'results',
+    docId: 'invalid$doc!id/with spaces',
+    operation: 'create',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 8,
+    name: 'Immutable Field Mutation (ownerId / createdAt)',
+    collection: 'results',
+    docId: 'res_owned_by_a',
+    operation: 'update',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    payload: { ownerId: 'user_b' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 9,
+    name: 'Client Timestamp Forgery',
+    collection: 'teachers',
+    docId: 'tch_1',
+    operation: 'create',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    payload: { createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 10,
+    name: 'Value Poisoning on Allowed Update Key',
+    collection: 'results',
+    docId: 'res_owned_by_a',
+    operation: 'update',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    payload: { grade: 'INVALID_GRADE_POISON', studentName: 'X'.repeat(200) },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 11,
+    name: 'Unbounded Array Resource Exhaustion',
+    collection: 'results',
+    docId: 'res_exhaust',
+    operation: 'create',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    payload: {
+      subjects: Array.from({ length: 26 }, (_, i) => ({
+        name: `Sub ${i}`,
+        maxMarks: 100,
+        obtainedMarks: 50,
+        remarks: '',
+      })),
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 12,
+    name: 'Immutable Activity Log Update & Terminal Exam Bypass',
+    collection: 'activity_logs',
+    docId: 'log_1',
+    operation: 'update',
+    auth: { uid: 'user_a', email: 'a@example.com', email_verified: true },
+    payload: { details: 'Tampered log' },
+    expected: 'PERMISSION_DENIED',
+  },
+];

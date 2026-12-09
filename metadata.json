@@ -1,0 +1,6 @@
+{
+  "name": "SV Gurukulam — School & Result Portal",
+  "description": "School administration dashboard and official printable Report Card Maker for Swami Vivekanand Gurukulam Residential School.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

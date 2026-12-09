@@ -1,0 +1,917 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toPng } from 'html-to-image';
+import { jsPDF } from 'jspdf';
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  Plus,
+  Printer,
+  Save,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  AuthUser,
+  computeResultTotals,
+  DEFAULT_SECTIONS,
+  DEFAULT_SUBJECT_NAMES,
+  ExaminationRecord,
+  getAllAvailableClasses,
+  getSubjectPassFailLabel,
+  ResultCardRecord,
+  SchoolClass,
+  SchoolSettings,
+  STANDARD_EXAMS,
+  StudentRecord,
+  SubjectMark,
+} from '../types/school';
+import { CircularProgressRing } from './CircularProgressRing';
+import { ReportCardDraft, ReportCardPreview } from './ReportCardPreview';
+
+interface ResultCardMakerProps {
+  authUser: AuthUser;
+  editingResult: ResultCardRecord | null;
+  prefillStudent: StudentRecord | null;
+  students: StudentRecord[];
+  classes: SchoolClass[];
+  exams: ExaminationRecord[];
+  settings: SchoolSettings;
+  onSave: (
+    existingId: string | null,
+    payload: Omit<ResultCardRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+  ) => Promise<ResultCardRecord>;
+  onDelete: (id: string, studentName: string) => Promise<void>;
+  onNew: () => void;
+  onBackToList: () => void;
+}
+
+function buildEmptyDraft(
+  settings: SchoolSettings,
+  authUser: AuthUser,
+  prefillStudent?: StudentRecord | null
+): ReportCardDraft {
+  const defaultClass =
+    authUser.role === 'class_admin'
+      ? authUser.assignedClass
+      : prefillStudent?.className ?? 'CLASS 1';
+  return {
+    studentName: prefillStudent?.name ?? '',
+    className: defaultClass,
+    section: prefillStudent?.section ?? 'A',
+    admissionNo: prefillStudent?.admissionNo ?? '',
+    rollNo: prefillStudent?.rollNo ?? '',
+    fatherName: prefillStudent?.fatherName ?? '',
+    motherName: prefillStudent?.motherName ?? '',
+    session: prefillStudent?.session ?? settings.defaultSession ?? '2026-27',
+    examName: settings.defaultExam || 'HALF YEARLY EXAMINATION',
+    subjects: DEFAULT_SUBJECT_NAMES.map((name) => ({
+      name,
+      maxMarks: 100,
+      obtainedMarks: 0,
+      remarks: '',
+    })),
+    heightFeet: '',
+    weightKg: '',
+    uniform: '',
+    hair: '',
+    nail: '',
+    shoes: '',
+    attendance: '',
+    homeWork: '',
+    handWriting: '',
+  };
+}
+
+export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
+  authUser,
+  editingResult,
+  prefillStudent,
+  students,
+  classes,
+  exams,
+  settings,
+  onSave,
+  onDelete,
+  onNew,
+  onBackToList,
+}) => {
+  const isClassAdmin = authUser.role === 'class_admin';
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [activeResultId, setActiveResultId] = useState<string | null>(editingResult?.id ?? null);
+  const [linkedStudentId, setLinkedStudentId] = useState<string>(
+    editingResult?.studentId ?? prefillStudent?.id ?? ''
+  );
+  const [draft, setDraft] = useState<ReportCardDraft>(() => {
+    if (editingResult) {
+      return {
+        studentName: editingResult.studentName,
+        className: editingResult.className,
+        section: editingResult.section,
+        admissionNo: editingResult.admissionNo,
+        rollNo: editingResult.rollNo,
+        fatherName: editingResult.fatherName,
+        motherName: editingResult.motherName,
+        session: editingResult.session,
+        examName: editingResult.examName,
+        subjects:
+          editingResult.subjects.length > 0
+            ? editingResult.subjects.map((s) => ({ ...s }))
+            : DEFAULT_SUBJECT_NAMES.map((name) => ({
+                name,
+                maxMarks: 100,
+                obtainedMarks: 0,
+                remarks: '',
+              })),
+        heightFeet: editingResult.heightFeet,
+        weightKg: editingResult.weightKg,
+        uniform: editingResult.uniform,
+        hair: editingResult.hair,
+        nail: editingResult.nail,
+        shoes: editingResult.shoes,
+        attendance: editingResult.attendance,
+        homeWork: editingResult.homeWork,
+        handWriting: editingResult.handWriting,
+      };
+    }
+    return buildEmptyDraft(settings, authUser, prefillStudent);
+  });
+
+  const [saving, setSaving] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (editingResult) {
+      setActiveResultId(editingResult.id);
+      setLinkedStudentId(editingResult.studentId || '');
+      setDraft({
+        studentName: editingResult.studentName,
+        className: isClassAdmin ? authUser.assignedClass : editingResult.className,
+        section: editingResult.section,
+        admissionNo: editingResult.admissionNo,
+        rollNo: editingResult.rollNo,
+        fatherName: editingResult.fatherName,
+        motherName: editingResult.motherName,
+        session: editingResult.session,
+        examName: editingResult.examName,
+        subjects: editingResult.subjects.map((s) => ({ ...s })),
+        heightFeet: editingResult.heightFeet,
+        weightKg: editingResult.weightKg,
+        uniform: editingResult.uniform,
+        hair: editingResult.hair,
+        nail: editingResult.nail,
+        shoes: editingResult.shoes,
+        attendance: editingResult.attendance,
+        homeWork: editingResult.homeWork,
+        handWriting: editingResult.handWriting,
+      });
+    } else if (prefillStudent) {
+      setActiveResultId(null);
+      setLinkedStudentId(prefillStudent.id);
+      setDraft(buildEmptyDraft(settings, authUser, prefillStudent));
+    }
+  }, [editingResult, prefillStudent, settings, authUser, isClassAdmin]);
+
+  const classOptions = useMemo(
+    () => (isClassAdmin ? [authUser.assignedClass] : getAllAvailableClasses(classes)),
+    [classes, isClassAdmin, authUser.assignedClass]
+  );
+  const totals = useMemo(
+    () => computeResultTotals(draft.subjects, settings.passPercentage),
+    [draft.subjects, settings.passPercentage]
+  );
+
+  const updateField = <K extends keyof ReportCardDraft>(key: K, value: ReportCardDraft[K]) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSubjectChange = (
+    idx: number,
+    key: keyof SubjectMark,
+    value: string | number
+  ) => {
+    setDraft((prev) => {
+      const next = [...prev.subjects];
+      next[idx] = { ...next[idx], [key]: value };
+      return { ...prev, subjects: next };
+    });
+  };
+
+  const handleAddSubject = () => {
+    if (draft.subjects.length >= 25) return;
+    setDraft((prev) => ({
+      ...prev,
+      subjects: [
+        ...prev.subjects,
+        { name: '', maxMarks: 100, obtainedMarks: 0, remarks: '' },
+      ],
+    }));
+  };
+
+  const handleRemoveSubject = (idx: number) => {
+    if (draft.subjects.length <= 1) return;
+    setDraft((prev) => ({
+      ...prev,
+      subjects: prev.subjects.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handlePickStudent = (studentId: string) => {
+    setLinkedStudentId(studentId);
+    const found = students.find((s) => s.id === studentId);
+    if (!found) return;
+    setDraft((prev) => ({
+      ...prev,
+      studentName: found.name,
+      className: found.className,
+      section: found.section,
+      admissionNo: found.admissionNo,
+      rollNo: found.rollNo,
+      fatherName: found.fatherName,
+      motherName: found.motherName,
+      session: found.session || prev.session,
+    }));
+  };
+
+  const handleResetNew = () => {
+    setActiveResultId(null);
+    setLinkedStudentId('');
+    setConfirmDelete(false);
+    setFeedback(null);
+    setDraft(buildEmptyDraft(settings, authUser, null));
+    onNew();
+  };
+
+  const handleSave = async () => {
+    setFeedback(null);
+    if (!draft.studentName.trim()) {
+      setFeedback({ type: 'error', text: "Please enter the Student's Name before saving." });
+      return;
+    }
+    if (!draft.rollNo.trim()) {
+      setFeedback({ type: 'error', text: 'Please enter the Roll No. before saving.' });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const saved = await onSave(activeResultId, {
+        studentId: linkedStudentId,
+        studentName: draft.studentName.trim(),
+        className: draft.className,
+        section: draft.section,
+        admissionNo: draft.admissionNo.trim(),
+        rollNo: draft.rollNo.trim(),
+        fatherName: draft.fatherName.trim(),
+        motherName: draft.motherName.trim(),
+        session: draft.session.trim() || settings.defaultSession,
+        examName: draft.examName.trim() || settings.defaultExam,
+        subjects: draft.subjects,
+        totalMax: totals.totalMax,
+        totalObtained: totals.totalObtained,
+        percentage: totals.percentage,
+        grade: totals.grade,
+        status: totals.status,
+        heightFeet: draft.heightFeet.trim(),
+        weightKg: draft.weightKg.trim(),
+        uniform: draft.uniform.trim(),
+        hair: draft.hair.trim(),
+        nail: draft.nail.trim(),
+        shoes: draft.shoes.trim(),
+        attendance: draft.attendance.trim(),
+        homeWork: draft.homeWork.trim(),
+        handWriting: draft.handWriting.trim(),
+      });
+      setActiveResultId(saved.id);
+      setFeedback({ type: 'success', text: 'Result card saved to database.' });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save result card.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleSavePdf = async () => {
+    if (!cardRef.current) return;
+    setExportingPdf(true);
+    setFeedback(null);
+    try {
+      const dataUrl = await toPng(cardRef.current, {
+        quality: 1,
+        pixelRatio: 2.5,
+        backgroundColor: '#ffffff',
+        cacheBust: true,
+      });
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imgProps = pdf.getImageProperties(dataUrl);
+      const margin = 8;
+      const maxW = pageWidth - margin * 2;
+      const maxH = pageHeight - margin * 2;
+      let renderW = maxW;
+      let renderH = (imgProps.height * renderW) / imgProps.width;
+      if (renderH > maxH) {
+        renderH = maxH;
+        renderW = (imgProps.width * renderH) / imgProps.height;
+      }
+      const xOffset = (pageWidth - renderW) / 2;
+      const yOffset = margin;
+      pdf.addImage(dataUrl, 'PNG', xOffset, yOffset, renderW, renderH);
+      const safeName = (draft.studentName || 'Report_Card')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 40);
+      pdf.save(`${safeName}_${draft.className.replace(/\s+/g, '_')}_Result.pdf`);
+      setFeedback({ type: 'success', text: 'PDF downloaded successfully.' });
+    } catch (err) {
+      console.error('PDF export failed:', err);
+      setFeedback({
+        type: 'error',
+        text: 'Could not generate PDF directly. Please use Print → Save as PDF.',
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!activeResultId) {
+      handleResetNew();
+      return;
+    }
+    setSaving(true);
+    try {
+      await onDelete(activeResultId, draft.studentName || 'Student');
+      handleResetNew();
+    } finally {
+      setSaving(false);
+      setConfirmDelete(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Top Breadcrumb / Back Action */}
+      <div className="no-print flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onBackToList}
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-[#0e2a82] transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to All Results
+        </button>
+        {activeResultId && (
+          <span className="text-xs font-medium text-slate-500">
+            Editing Saved Result · Roll {draft.rollNo || '—'}
+          </span>
+        )}
+      </div>
+
+      {/* Main Two-Column Workspace matching Screenshot 2 */}
+      <div className="flex flex-col xl:flex-row items-start justify-center gap-6">
+        {/* LEFT COLUMN: Result Card Maker Form */}
+        <div className="no-print w-full xl:w-[410px] shrink-0 space-y-4">
+          {/* Card 1: Student Info */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold text-[#0e2a82]">Result Card Maker</h2>
+              <button
+                type="button"
+                onClick={handleResetNew}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                New
+              </button>
+            </div>
+
+            {students.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Quick Fill from Student Directory
+                </label>
+                <select
+                  value={linkedStudentId}
+                  onChange={(e) => handlePickStudent(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#0e2a82]"
+                >
+                  <option value="">-- Select student (optional) --</option>
+                  {students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} — {s.className} ({s.section}) · Roll {s.rollNo}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Student&apos;s Name
+              </label>
+              <input
+                type="text"
+                value={draft.studentName}
+                onChange={(e) => updateField('studentName', e.target.value)}
+                placeholder="e.g. TAIBA PARWEEN"
+                maxLength={120}
+                className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Class
+                </label>
+                <select
+                  value={draft.className}
+                  disabled={isClassAdmin}
+                  onChange={(e) => updateField('className', e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#0e2a82] disabled:bg-slate-100"
+                >
+                  {classOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Section
+                </label>
+                <select
+                  value={draft.section}
+                  onChange={(e) => updateField('section', e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#0e2a82]"
+                >
+                  {DEFAULT_SECTIONS.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Admission No.
+                </label>
+                <input
+                  type="text"
+                  value={draft.admissionNo}
+                  onChange={(e) => updateField('admissionNo', e.target.value)}
+                  placeholder="e.g. SVG-2026-001"
+                  maxLength={40}
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Roll No.
+                </label>
+                <input
+                  type="text"
+                  value={draft.rollNo}
+                  onChange={(e) => updateField('rollNo', e.target.value)}
+                  placeholder="e.g. 01"
+                  maxLength={20}
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Father&apos;s Name
+                </label>
+                <input
+                  type="text"
+                  value={draft.fatherName}
+                  onChange={(e) => updateField('fatherName', e.target.value)}
+                  maxLength={120}
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Mother&apos;s Name
+                </label>
+                <input
+                  type="text"
+                  value={draft.motherName}
+                  onChange={(e) => updateField('motherName', e.target.value)}
+                  maxLength={120}
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Session
+                </label>
+                <input
+                  type="text"
+                  value={draft.session}
+                  onChange={(e) => updateField('session', e.target.value)}
+                  placeholder="2026-27"
+                  maxLength={30}
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Examination Type
+                </label>
+                <div className="grid grid-cols-3 gap-1.5 mb-1.5">
+                  {STANDARD_EXAMS.map((examLabel) => {
+                    const active = draft.examName.toUpperCase() === examLabel;
+                    const shortLabel =
+                      examLabel === 'MIDDLE EXAMINATION'
+                        ? 'Middle Exam'
+                        : examLabel === 'HALF YEARLY EXAMINATION'
+                          ? 'Half Yearly'
+                          : 'Final Year';
+                    return (
+                      <button
+                        key={examLabel}
+                        type="button"
+                        onClick={() => updateField('examName', examLabel)}
+                        className={`h-8 px-1.5 text-[11px] font-bold rounded-lg border transition-colors cursor-pointer truncate ${
+                          active
+                            ? 'bg-[#0e2a82] text-white border-[#0e2a82]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <select
+                  value={
+                    [...STANDARD_EXAMS, ...exams.map((ex) => ex.name.toUpperCase())].includes(
+                      draft.examName.toUpperCase()
+                    )
+                      ? draft.examName.toUpperCase()
+                      : '__CUSTOM__'
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== '__CUSTOM__') {
+                      updateField('examName', e.target.value);
+                    }
+                  }}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#0e2a82]"
+                >
+                  <option value="MIDDLE EXAMINATION">MIDDLE EXAMINATION</option>
+                  <option value="HALF YEARLY EXAMINATION">HALF YEARLY EXAMINATION</option>
+                  <option value="FINAL YEAR EXAMINATION">FINAL YEAR EXAMINATION</option>
+                  {exams
+                    .map((ex) => ex.name.toUpperCase())
+                    .filter((name, idx, arr) => !STANDARD_EXAMS.includes(name) && arr.indexOf(name) === idx)
+                    .map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  {![...STANDARD_EXAMS, ...exams.map((ex) => ex.name.toUpperCase())].includes(
+                    draft.examName.toUpperCase()
+                  ) && <option value="__CUSTOM__">{draft.examName}</option>}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Subject Marks Editor + Live Summary */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
+            <div className="grid grid-cols-[1fr_54px_62px_72px_24px] gap-1.5 text-[11px] font-bold text-slate-500 px-0.5">
+              <span>Subject</span>
+              <span className="text-center">Max</span>
+              <span className="text-center">Obtained</span>
+              <span>Remarks</span>
+              <span />
+            </div>
+
+            <div className="space-y-1.5">
+              {draft.subjects.map((sub, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-[1fr_54px_62px_72px_24px] gap-1.5 items-center"
+                >
+                  <input
+                    type="text"
+                    value={sub.name}
+                    onChange={(e) => handleSubjectChange(idx, 'name', e.target.value)}
+                    placeholder="Subject"
+                    maxLength={80}
+                    className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={sub.maxMarks}
+                    onChange={(e) =>
+                      handleSubjectChange(idx, 'maxMarks', Math.max(0, Number(e.target.value) || 0))
+                    }
+                    className="h-8 px-1.5 text-xs text-center border border-slate-200 rounded-md text-slate-900 tabular-nums focus:outline-none focus:border-[#0e2a82]"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={sub.maxMarks || 1000}
+                    value={sub.obtainedMarks === 0 ? '' : sub.obtainedMarks}
+                    placeholder="0"
+                    onChange={(e) =>
+                      handleSubjectChange(
+                        idx,
+                        'obtainedMarks',
+                        Math.max(0, Number(e.target.value) || 0)
+                      )
+                    }
+                    className="h-8 px-1.5 text-xs text-center border border-slate-200 rounded-md text-slate-900 font-semibold tabular-nums focus:outline-none focus:border-[#0e2a82]"
+                  />
+                  <input
+                    type="text"
+                    value={sub.remarks}
+                    onChange={(e) => handleSubjectChange(idx, 'remarks', e.target.value)}
+                    placeholder={
+                      getSubjectPassFailLabel(
+                        sub,
+                        settings.passPercentage,
+                        totals.totalObtained > 0
+                      ) || 'Pass/Fail'
+                    }
+                    maxLength={120}
+                    className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-[#0e2a82]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSubject(idx)}
+                    disabled={draft.subjects.length <= 1}
+                    title="Remove subject"
+                    className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAddSubject}
+              disabled={draft.subjects.length >= 25}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Subject
+            </button>
+
+            {/* Live Donut Summary */}
+            <div className="pt-2 border-t border-slate-100 flex items-center gap-4">
+              <CircularProgressRing
+                percentage={totals.percentage}
+                size={64}
+                strokeWidth={6}
+                fontSize={13}
+              />
+              <div className="text-xs space-y-1">
+                <div className="font-bold text-slate-900 tabular-nums">
+                  Total: {totals.totalObtained}/{totals.totalMax}
+                </div>
+                <div className="font-bold text-slate-800 tabular-nums">
+                  Percentage: {totals.percentage.toFixed(2)}%
+                </div>
+                <div className="font-bold text-slate-800">
+                  Grade: <span className="text-[#0e2a82]">{totals.grade}</span> ·{' '}
+                  <span className={totals.status === 'Pass' ? 'text-emerald-700' : 'text-red-600'}>
+                    {totals.status}
+                  </span>
+                  {totals.failedSubjectsCount > 0 && totals.totalObtained > 0 && (
+                    <span className="block text-[11px] font-semibold text-red-600 mt-0.5">
+                      {totals.failedSubjectsCount} subject(s) below {settings.passPercentage} marks
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 3: Physical Details, Cleanliness & Discipline */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Height (feet)
+                </label>
+                <input
+                  type="text"
+                  value={draft.heightFeet}
+                  onChange={(e) => updateField('heightFeet', e.target.value)}
+                  placeholder="e.g. 4.3"
+                  maxLength={20}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Weight (kg)
+                </label>
+                <input
+                  type="text"
+                  value={draft.weightKg}
+                  onChange={(e) => updateField('weightKg', e.target.value)}
+                  placeholder="e.g. 28"
+                  maxLength={20}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Uniform
+                </label>
+                <input
+                  type="text"
+                  value={draft.uniform}
+                  onChange={(e) => updateField('uniform', e.target.value)}
+                  placeholder="e.g. Neat"
+                  maxLength={40}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Hair
+                </label>
+                <input
+                  type="text"
+                  value={draft.hair}
+                  onChange={(e) => updateField('hair', e.target.value)}
+                  placeholder="e.g. Tidy"
+                  maxLength={40}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Nail
+                </label>
+                <input
+                  type="text"
+                  value={draft.nail}
+                  onChange={(e) => updateField('nail', e.target.value)}
+                  placeholder="e.g. Clean"
+                  maxLength={40}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Shoes
+                </label>
+                <input
+                  type="text"
+                  value={draft.shoes}
+                  onChange={(e) => updateField('shoes', e.target.value)}
+                  placeholder="e.g. Polished"
+                  maxLength={40}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Attendance
+                </label>
+                <input
+                  type="text"
+                  value={draft.attendance}
+                  onChange={(e) => updateField('attendance', e.target.value)}
+                  placeholder="e.g. 92%"
+                  maxLength={40}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Home Work
+                </label>
+                <input
+                  type="text"
+                  value={draft.homeWork}
+                  onChange={(e) => updateField('homeWork', e.target.value)}
+                  placeholder="e.g. Regular"
+                  maxLength={40}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Hand Writing
+                </label>
+                <input
+                  type="text"
+                  value={draft.handWriting}
+                  onChange={(e) => updateField('handWriting', e.target.value)}
+                  placeholder="e.g. Very Good"
+                  maxLength={40}
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                />
+              </div>
+            </div>
+
+            {feedback && (
+              <div
+                className={`text-xs px-3 py-2 rounded-lg font-medium flex items-center gap-1.5 ${
+                  feedback.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-red-50 text-red-800 border border-red-200'
+                }`}
+              >
+                {feedback.type === 'success' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                <span>{feedback.text}</span>
+              </div>
+            )}
+
+            {/* 4 Action Buttons matching Screenshot 2 */}
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSave}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0e2a82] text-white text-xs font-bold hover:bg-[#0b2166] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print
+              </button>
+
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={handleSavePdf}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {exportingPdf ? 'Generating...' : 'Save PDF'}
+              </button>
+
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-red-400/90 text-white text-xs font-bold hover:bg-red-600 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleConfirmDelete}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition-colors cursor-pointer"
+                >
+                  Confirm Delete
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: Live Official Report Card Preview */}
+        <div className="print-only-container flex-1 w-full flex justify-center xl:sticky xl:top-6">
+          <ReportCardPreview draft={draft} settings={settings} cardRef={cardRef} />
+        </div>
+      </div>
+    </div>
+  );
+};
