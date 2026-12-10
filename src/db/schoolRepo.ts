@@ -17,6 +17,7 @@ import type {
   SubjectMark,
   TeacherAttendanceRecord,
   TeacherRecord,
+  UploadedResultPdfRecord,
 } from '../types/school.ts';
 import { DEFAULT_SCHOOL_SETTINGS, sanitizeStr } from '../types/school.ts';
 
@@ -2040,3 +2041,167 @@ export async function resetSchoolRecords(): Promise<void> {
     wrapDbError('resetSchoolRecords', err);
   }
 }
+
+// ---------- UPLOADED RESULT PDF ARCHIVE (SUPABASE STORAGE) ----------
+
+const RESULT_PDF_BUCKET = 'result-pdfs';
+let pdfBucketReadyPromise: Promise<void> | null = null;
+
+async function ensureResultPdfBucket(): Promise<void> {
+  if (!pdfBucketReadyPromise) {
+    pdfBucketReadyPromise = (async () => {
+      const supabase = getSupabaseClient();
+      const { data: bucket, error: getErr } = await supabase.storage.getBucket(RESULT_PDF_BUCKET);
+      if (bucket && !getErr) return;
+
+      const { error: createErr } = await supabase.storage.createBucket(RESULT_PDF_BUCKET, {
+        public: false,
+        fileSizeLimit: 10 * 1024 * 1024,
+      });
+      if (createErr && !/already exists|duplicate/i.test(String(createErr.message || ''))) {
+        throw createErr;
+      }
+    })().catch((err) => {
+      pdfBucketReadyPromise = null;
+      throw err;
+    });
+  }
+  return pdfBucketReadyPromise;
+}
+
+export async function saveUploadedPdfRecord(
+  record: UploadedResultPdfRecord,
+  fileBuffer: Buffer
+): Promise<UploadedResultPdfRecord> {
+  try {
+    await ensureSchoolInitialized();
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+
+    const { error: fileErr } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .upload(`files/${record.id}`, fileBuffer, {
+        contentType: record.mimeType || 'application/pdf',
+        upsert: true,
+      });
+    if (fileErr) throw fileErr;
+
+    const metaBuf = Buffer.from(JSON.stringify(record), 'utf8');
+    const { error: metaErr } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .upload(`meta/${record.id}.json`, metaBuf, {
+        contentType: 'application/json',
+        upsert: true,
+      });
+    if (metaErr) throw metaErr;
+
+    return record;
+  } catch (err) {
+    wrapDbError('saveUploadedPdfRecord', err);
+  }
+}
+
+export async function listUploadedPdfRecords(): Promise<UploadedResultPdfRecord[]> {
+  try {
+    await ensureSchoolInitialized();
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+
+    const { data: items, error: listErr } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .list('meta', {
+        limit: 1000,
+        sortBy: { column: 'created_at', order: 'desc' },
+      });
+    if (listErr) throw listErr;
+
+    const jsonFiles = (items ?? []).filter((f) => f.name && f.name.endsWith('.json'));
+    if (jsonFiles.length === 0) return [];
+
+    const records: UploadedResultPdfRecord[] = [];
+    const batchSize = 15;
+    for (let i = 0; i < jsonFiles.length; i += batchSize) {
+      const batch = jsonFiles.slice(i, i + batchSize);
+      const settled = await Promise.all(
+        batch.map(async (entry) => {
+          const { data, error } = await supabase.storage
+            .from(RESULT_PDF_BUCKET)
+            .download(`meta/${entry.name}`);
+          if (error || !data) return null;
+          try {
+            const text = await data.text();
+            return JSON.parse(text) as UploadedResultPdfRecord;
+          } catch {
+            return null;
+          }
+        })
+      );
+      for (const rec of settled) {
+        if (rec && rec.id) records.push(rec);
+      }
+    }
+
+    records.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+    return records;
+  } catch (err) {
+    wrapDbError('listUploadedPdfRecords', err);
+  }
+}
+
+export async function getUploadedPdfFile(
+  id: string
+): Promise<{ record: UploadedResultPdfRecord; buffer: Buffer } | null> {
+  try {
+    await ensureSchoolInitialized();
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+
+    const [{ data: metaBlob, error: metaErr }, { data: fileBlob, error: fileErr }] =
+      await Promise.all([
+        supabase.storage.from(RESULT_PDF_BUCKET).download(`meta/${id}.json`),
+        supabase.storage.from(RESULT_PDF_BUCKET).download(`files/${id}`),
+      ]);
+
+    if (metaErr || fileErr || !metaBlob || !fileBlob) {
+      return null;
+    }
+
+    const record = JSON.parse(await metaBlob.text()) as UploadedResultPdfRecord;
+    const arrayBuffer = await fileBlob.arrayBuffer();
+    return { record, buffer: Buffer.from(arrayBuffer) };
+  } catch (err) {
+    wrapDbError('getUploadedPdfFile', err);
+  }
+}
+
+export async function deleteUploadedPdfRecord(
+  id: string
+): Promise<UploadedResultPdfRecord | null> {
+  try {
+    await ensureSchoolInitialized();
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+
+    let existing: UploadedResultPdfRecord | null = null;
+    const { data: metaBlob } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .download(`meta/${id}.json`);
+    if (metaBlob) {
+      try {
+        existing = JSON.parse(await metaBlob.text()) as UploadedResultPdfRecord;
+      } catch {
+        existing = null;
+      }
+    }
+
+    const { error } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .remove([`files/${id}`, `meta/${id}.json`]);
+    if (error) throw error;
+
+    return existing;
+  } catch (err) {
+    wrapDbError('deleteUploadedPdfRecord', err);
+  }
+}
+

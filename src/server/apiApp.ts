@@ -13,6 +13,7 @@ import type {
   SubjectMark,
   TeacherAttendanceRecord,
   TeacherRecord,
+  UploadedResultPdfRecord,
   UserRole,
 } from '../types/school.ts';
 import {
@@ -43,6 +44,7 @@ import {
   deleteStudentsByIds,
   deleteTeacherAttendanceById,
   deleteTeacherById,
+  deleteUploadedPdfRecord,
   getClassById,
   getExamById,
   getResultById,
@@ -53,6 +55,7 @@ import {
   getTeacherAttendanceByDateAndTeacher,
   getTeacherAttendanceById,
   getTeacherById,
+  getUploadedPdfFile,
   getUserById,
   getUserByUsername,
   hashPassword,
@@ -69,10 +72,12 @@ import {
   listStudents,
   listTeacherAttendance,
   listTeachers,
+  listUploadedPdfRecords,
   makeSafeId,
   nowLabel,
   resetSchoolRecords,
   saveSettings,
+  saveUploadedPdfRecord,
   updateClassAdminRecord,
   updateSuperAdmin,
   updateTeacherAttendanceStatus,
@@ -2035,6 +2040,379 @@ app.post('/api/extract-marks', requireAuth, async (req: AuthedRequest, res) => {
     res.status(502).json({ error: 'Could not extract marks from the uploaded file.' });
   }
 });
+
+// ---------- SUPER ADMIN RESULT PDF UPLOAD & AUTO-SAVE ARCHIVE ----------
+
+const SAFE_PDF_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
+
+app.get('/api/uploaded-pdfs', requireAuth, requireSuperAdmin, async (_req, res) => {
+  try {
+    const records = await listUploadedPdfRecords();
+    res.json({ records });
+  } catch (err) {
+    sendRouteError(res, 'GET /api/uploaded-pdfs', err);
+  }
+});
+
+app.get('/api/uploaded-pdfs/:id/file', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    if (!SAFE_PDF_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid PDF record ID.' });
+      return;
+    }
+    const found = await getUploadedPdfFile(id);
+    if (!found) {
+      res.status(404).json({ error: 'Uploaded PDF file not found.' });
+      return;
+    }
+    const safeDownloadName = found.record.fileName.replace(/[^a-zA-Z0-9._ -]/g, '_');
+    const safeMime = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(
+      found.record.mimeType
+    )
+      ? found.record.mimeType
+      : 'application/pdf';
+
+    res.setHeader('Content-Type', safeMime);
+    res.setHeader('Content-Disposition', `inline; filename="${safeDownloadName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(found.buffer);
+  } catch (err) {
+    sendRouteError(res, 'GET /api/uploaded-pdfs/:id/file', err);
+  }
+});
+
+app.post(
+  '/api/uploaded-pdfs/process',
+  requireAuth,
+  requireSuperAdmin,
+  async (req: AuthedRequest, res) => {
+    const rawMime = String(req.body?.mimeType || '').toLowerCase();
+    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    const base64Data = String(req.body?.base64Data || '').trim();
+    const fileName = sanitizeStr(String(req.body?.fileName || 'report_card.pdf'), 140) || 'report_card.pdf';
+
+    const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
+      res.status(400).json({
+        error: 'Please upload a valid Report Card PDF or image (PNG/JPG/WebP) under 10MB.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Secrets to auto-extract Report Card PDFs.',
+      });
+      return;
+    }
+
+    try {
+      const promptText =
+        `You are extracting a complete official school Report Card / Progress Report (file: "${fileName}") for Swami Vivekanand Gurukulam Residential School. ` +
+        'Extract EVERY available field accurately as structured JSON:\n' +
+        '1. Student Details: studentName, className (e.g. "CLASS 1", "NURSERY", "CLASS L.K.G", "CLASS U.K.G", "CLASS 2"...), section (default "A"), rollNo, admissionNo, fatherName, motherName, session (e.g. "2026-27"), gender ("Male", "Female", or "Other" if inferable else "Male").\n' +
+        '2. Exam Name: examName from the report card heading (e.g. "SECOND TERMINAL EXAMINATION", "HALF YEARLY EXAMINATION", "FINAL YEAR EXAMINATION", without the trailing session year).\n' +
+        '3. Subject Marks Table: For each non-empty subject row in the marks table, extract name (exact subject name such as English, Hindi, Maths, Sanskrit, Science, Social Science, Computer, G.K, E.V.S, Art, P.T), maxMarks (number, e.g. 100 or 50), obtainedMarks (number), and remarks (string, empty if blank). Do NOT include blank rows or the Total row in subjects.\n' +
+        '4. Student Physical Details, Cleanliness & Discipline: heightFeet (e.g. 4\'2"), weightKg (e.g. 23), uniform, hair, nail, shoes, attendance, homeWork, handWriting.\n' +
+        'Return ONLY clean JSON matching the schema.';
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: promptText }, { inlineData: { mimeType, data: base64Data } }],
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              studentName: { type: Type.STRING },
+              className: { type: Type.STRING },
+              section: { type: Type.STRING },
+              rollNo: { type: Type.STRING },
+              admissionNo: { type: Type.STRING },
+              fatherName: { type: Type.STRING },
+              motherName: { type: Type.STRING },
+              session: { type: Type.STRING },
+              examName: { type: Type.STRING },
+              gender: { type: Type.STRING },
+              subjects: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    maxMarks: { type: Type.NUMBER },
+                    obtainedMarks: { type: Type.NUMBER },
+                    remarks: { type: Type.STRING },
+                  },
+                  required: ['name', 'maxMarks', 'obtainedMarks'],
+                },
+              },
+              heightFeet: { type: Type.STRING },
+              weightKg: { type: Type.STRING },
+              uniform: { type: Type.STRING },
+              hair: { type: Type.STRING },
+              nail: { type: Type.STRING },
+              shoes: { type: Type.STRING },
+              attendance: { type: Type.STRING },
+              homeWork: { type: Type.STRING },
+              handWriting: { type: Type.STRING },
+            },
+            required: ['studentName', 'subjects'],
+          },
+        },
+      });
+
+      const rawText = String(response.text || '{}')
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const parsed = JSON.parse(rawText || '{}') as Record<string, unknown>;
+
+      const settings = await getSettings();
+      const studentName = sanitizeStr(String(parsed.studentName || ''), 120);
+      if (!studentName) {
+        res.status(422).json({
+          error: `Could not detect Student Name in "${fileName}". Please upload a clear Report Card PDF.`,
+        });
+        return;
+      }
+
+      const className = normalizeClassName(String(parsed.className || 'CLASS 1'));
+      const section =
+        sanitizeStr(String(parsed.section || 'A'), 10)
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 4) || 'A';
+      const rollNo = sanitizeStr(String(parsed.rollNo || '01'), 20) || '01';
+      const admissionNo = sanitizeStr(String(parsed.admissionNo || ''), 40);
+      const fatherName = sanitizeStr(String(parsed.fatherName || ''), 120);
+      const motherName = sanitizeStr(String(parsed.motherName || ''), 120);
+      const session =
+        sanitizeStr(String(parsed.session || ''), 30) || settings.defaultSession || '2026-27';
+      const rawExam = sanitizeStr(String(parsed.examName || ''), 140)
+        .replace(/^FOR\s+/i, '')
+        .replace(/\s+20\d{2}\s*[-–]\s*\d{2,4}$/i, '')
+        .trim();
+      const examName =
+        (rawExam ? rawExam.toUpperCase() : '') ||
+        settings.defaultExam ||
+        'HALF YEARLY EXAMINATION';
+
+      const genderRaw = String(parsed.gender || '').toLowerCase();
+      const gender: 'Male' | 'Female' | 'Other' = genderRaw.startsWith('f')
+        ? 'Female'
+        : genderRaw.startsWith('o')
+          ? 'Other'
+          : 'Male';
+
+      const rawSubjects = Array.isArray(parsed.subjects) ? parsed.subjects : [];
+      const cleanSubjects: SubjectMark[] = rawSubjects
+        .slice(0, 25)
+        .map((item) => {
+          const s = (item ?? {}) as Record<string, unknown>;
+          const subName = sanitizeStr(String(s.name || ''), 80);
+          const maxNum = clampNum(Number(s.maxMarks), 0, 1000);
+          const obtNum = clampNum(Number(s.obtainedMarks), 0, 1000);
+          return {
+            name: subName,
+            maxMarks: Math.round(maxNum * 100) / 100,
+            obtainedMarks: Math.round(obtNum * 100) / 100,
+            remarks: sanitizeStr(String(s.remarks || ''), 120),
+          };
+        })
+        .filter(
+          (s) =>
+            s.name.length > 0 &&
+            !/^(total|grand total|percentage|result)$/i.test(s.name) &&
+            s.maxMarks > 0
+        );
+
+      if (cleanSubjects.length === 0) {
+        res.status(422).json({
+          error: `No subject marks were detected in "${fileName}". Please verify the PDF.`,
+        });
+        return;
+      }
+
+      const computed = computeResultTotals(cleanSubjects, settings.passPercentage);
+      const ts = nowLabel();
+      const user = req.authUser!;
+
+      // 1. Auto-save or update Student in `students` table
+      const existingStudents = await listStudents();
+      const normAdm = admissionNo.trim().toLowerCase();
+      const normName = studentName.trim().toLowerCase();
+      const normRoll = rollNo.trim().toLowerCase().replace(/^0+/, '');
+
+      const matchedStudent = existingStudents.find((s) => {
+        if (normAdm && s.admissionNo.trim().toLowerCase() === normAdm) return true;
+        if (normalizeClassName(s.className) !== className) return false;
+        const sRoll = s.rollNo.trim().toLowerCase().replace(/^0+/, '');
+        if (s.name.trim().toLowerCase() === normName) return true;
+        if (normRoll && sRoll && sRoll === normRoll && s.section.trim().toUpperCase() === section) {
+          return true;
+        }
+        return false;
+      });
+
+      const studentAction: 'created' | 'updated' = matchedStudent ? 'updated' : 'created';
+      const studentRecord: StudentRecord = {
+        id: matchedStudent?.id || makeSafeId('stu'),
+        ownerId: matchedStudent?.ownerId || user.id,
+        name: studentName,
+        className,
+        section,
+        rollNo,
+        admissionNo: admissionNo || matchedStudent?.admissionNo || '',
+        fatherName: fatherName || matchedStudent?.fatherName || '',
+        motherName: motherName || matchedStudent?.motherName || '',
+        phone: matchedStudent?.phone || '',
+        gender: matchedStudent?.gender || gender,
+        session,
+        status: 'Active',
+        createdAt: matchedStudent?.createdAt ?? ts,
+        updatedAt: ts,
+      };
+      const savedStudent = await upsertStudent(studentRecord);
+
+      // 2. Auto-save or update Result Card in `results` table
+      const existingResults = await listResults();
+      const matchedResult = existingResults.find((r) => {
+        const sameExam = r.examName.trim().toUpperCase() === examName.trim().toUpperCase();
+        const sameSession = r.session.trim().toLowerCase() === session.trim().toLowerCase();
+        if (!sameExam || !sameSession) return false;
+        if (r.studentId && r.studentId === savedStudent.id) return true;
+        if (normalizeClassName(r.className) !== className) return false;
+        return (
+          r.studentName.trim().toLowerCase() === normName ||
+          (Boolean(normAdm) && r.admissionNo.trim().toLowerCase() === normAdm)
+        );
+      });
+
+      const resultAction: 'created' | 'updated' = matchedResult ? 'updated' : 'created';
+      const resultRecord: ResultCardRecord = {
+        id: matchedResult?.id || makeSafeId('res'),
+        ownerId: user.id,
+        studentId: savedStudent.id,
+        studentName: savedStudent.name,
+        className: savedStudent.className,
+        section: savedStudent.section,
+        admissionNo: savedStudent.admissionNo,
+        rollNo: savedStudent.rollNo,
+        fatherName: savedStudent.fatherName,
+        motherName: savedStudent.motherName,
+        session,
+        examName,
+        subjects: cleanSubjects,
+        totalMax: computed.totalMax,
+        totalObtained: computed.totalObtained,
+        percentage: computed.percentage,
+        grade: computed.grade,
+        status: computed.status,
+        heightFeet: sanitizeStr(String(parsed.heightFeet || ''), 20),
+        weightKg: sanitizeStr(String(parsed.weightKg || ''), 20),
+        uniform: sanitizeStr(String(parsed.uniform || ''), 40),
+        hair: sanitizeStr(String(parsed.hair || ''), 40),
+        nail: sanitizeStr(String(parsed.nail || ''), 40),
+        shoes: sanitizeStr(String(parsed.shoes || ''), 40),
+        attendance: sanitizeStr(String(parsed.attendance || ''), 40),
+        homeWork: sanitizeStr(String(parsed.homeWork || ''), 40),
+        handWriting: sanitizeStr(String(parsed.handWriting || ''), 40),
+        createdAt: matchedResult?.createdAt ?? ts,
+        updatedAt: ts,
+      };
+      const savedResult = await upsertResult(resultRecord);
+
+      // 3. Persist the original uploaded PDF & metadata in Supabase Storage
+      const fileBuffer = Buffer.from(base64Data, 'base64');
+      const pdfRecord: UploadedResultPdfRecord = {
+        id: makeSafeId('pdf'),
+        fileName,
+        mimeType,
+        fileSize: fileBuffer.length,
+        uploadedAt: ts,
+        uploadedBy: user.name,
+        studentId: savedStudent.id,
+        studentName: savedStudent.name,
+        className: savedStudent.className,
+        section: savedStudent.section,
+        rollNo: savedStudent.rollNo,
+        admissionNo: savedStudent.admissionNo,
+        fatherName: savedStudent.fatherName,
+        motherName: savedStudent.motherName,
+        examName: savedResult.examName,
+        session: savedResult.session,
+        resultId: savedResult.id,
+        totalObtained: savedResult.totalObtained,
+        totalMax: savedResult.totalMax,
+        percentage: savedResult.percentage,
+        grade: savedResult.grade,
+        status: savedResult.status,
+        subjectsCount: cleanSubjects.length,
+      };
+      await saveUploadedPdfRecord(pdfRecord, fileBuffer);
+
+      await appendActivityLog(
+        user.name,
+        'Uploaded Result PDF',
+        'Upload',
+        `Auto-imported ${savedStudent.name} (${savedStudent.className}, Roll ${savedStudent.rollNo}) — ${savedResult.totalObtained}/${savedResult.totalMax} (${savedResult.percentage}% · ${savedResult.grade}) from ${fileName}.`
+      );
+
+      res.json({
+        record: pdfRecord,
+        student: savedStudent,
+        result: savedResult,
+        studentAction,
+        resultAction,
+      });
+    } catch (err) {
+      if (err instanceof SupabaseConfigError) {
+        res.status(503).json({ error: err.message });
+        return;
+      }
+      console.error('Result PDF process error:', err);
+      res.status(502).json({
+        error: `Could not process "${fileName}". Please verify it is a readable Report Card PDF and try again.`,
+      });
+    }
+  }
+);
+
+app.delete(
+  '/api/uploaded-pdfs/:id',
+  requireAuth,
+  requireSuperAdmin,
+  async (req: AuthedRequest, res) => {
+    try {
+      const id = String(req.params.id || '');
+      if (!SAFE_PDF_ID_RE.test(id)) {
+        res.status(400).json({ error: 'Invalid PDF record ID.' });
+        return;
+      }
+      const deleted = await deleteUploadedPdfRecord(id);
+      if (deleted) {
+        await appendActivityLog(
+          req.authUser!.name,
+          'Deleted Uploaded PDF',
+          'Upload',
+          `Removed stored PDF ${deleted.fileName} (${deleted.studentName}).`
+        );
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      sendRouteError(res, 'DELETE /api/uploaded-pdfs/:id', err);
+    }
+  }
+);
 
 // ---------- SAMPLE SEED / RESET ----------
 

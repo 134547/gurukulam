@@ -8,6 +8,7 @@ export type NavTab =
   | 'examinations'
   | 'results'
   | 'grade'
+  | 'upload'
   | 'result-maker'
   | 'reports'
   | 'activity-logs'
@@ -208,6 +209,32 @@ export interface ActivityLogRecord {
   module: string;
   details: string;
   createdAt?: unknown;
+}
+
+export interface UploadedResultPdfRecord {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  section: string;
+  rollNo: string;
+  admissionNo: string;
+  fatherName: string;
+  motherName: string;
+  examName: string;
+  session: string;
+  resultId: string;
+  totalObtained: number;
+  totalMax: number;
+  percentage: number;
+  grade: GradeValue;
+  status: PassStatus;
+  subjectsCount: number;
 }
 
 export interface SchoolBootstrapData {

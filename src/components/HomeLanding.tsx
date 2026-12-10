@@ -8,6 +8,7 @@ import {
   fetchPublicOverview,
   PublicOverviewResponse,
 } from '../services/apiClient';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 
 const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250469.jpg';
 
@@ -176,16 +177,18 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                 <span>{address}</span>
               </div>
 
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#d89c16] text-slate-950 text-sm font-bold hover:bg-[#e5aa22] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#d89c16] text-slate-950 text-sm font-bold hover:bg-[#e5aa22] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-4 h-4" />
                   Admin &amp; Teacher Portal Login
                 </button>
+                <PWAInstallButton variant="hero" />
               </div>
+              <OfflineIndicator />
             </div>
 
             {/* Right Column: School Campus Photo */}

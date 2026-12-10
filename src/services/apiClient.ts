@@ -13,6 +13,7 @@ import {
   StudentRecord,
   TeacherAttendanceRecord,
   TeacherRecord,
+  UploadedResultPdfRecord,
 } from '../types/school';
 
 let memoryAuthToken: string | null = null;
@@ -1381,5 +1382,59 @@ export function extractMarksFromFileApi(payload: {
     }
   );
 }
+
+export interface ProcessUploadedPdfResponse {
+  record: UploadedResultPdfRecord;
+  student: StudentRecord;
+  result: ResultCardRecord;
+  studentAction: 'created' | 'updated';
+  resultAction: 'created' | 'updated';
+}
+
+export function listUploadedPdfsApi(): Promise<{ records: UploadedResultPdfRecord[] }> {
+  return apiRequest<{ records: UploadedResultPdfRecord[] }>('/api/uploaded-pdfs');
+}
+
+export function processUploadedResultPdfApi(payload: {
+  mimeType: string;
+  base64Data: string;
+  fileName: string;
+}): Promise<ProcessUploadedPdfResponse> {
+  return apiRequest<ProcessUploadedPdfResponse>('/api/uploaded-pdfs/process', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchUploadedPdfBlobUrlApi(id: string): Promise<{
+  blobUrl: string;
+  mimeType: string;
+}> {
+  const headers: Record<string, string> = {};
+  if (memoryAuthToken) {
+    headers.Authorization = `Bearer ${memoryAuthToken}`;
+  }
+  const res = await fetch(`/api/uploaded-pdfs/${encodeURIComponent(id)}/file`, { headers });
+  if (!res.ok) {
+    let errMsg = `Failed to load file (${res.status})`;
+    try {
+      const json = (await res.json()) as { error?: string };
+      if (json.error) errMsg = json.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(errMsg);
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  return { blobUrl, mimeType: blob.type || 'application/pdf' };
+}
+
+export function deleteUploadedPdfApi(id: string): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/uploaded-pdfs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 
 

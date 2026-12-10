@@ -9,10 +9,12 @@ import {
   ClipboardList,
   GraduationCap,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
-  Menu,
+  Plus,
   Settings,
   Trophy,
+  Upload,
   UserCircle2,
   Users,
   X,
@@ -61,6 +63,8 @@ import {
   TeachersView,
 } from './components/AcademicModules';
 import { ActivityLogsView, ReportsView, SuperAdminView } from './components/AdminModules';
+import { ResultPdfUploadView } from './components/ResultPdfUploadView';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 interface NavItem {
   id: NavTab;
@@ -79,6 +83,7 @@ const SIDEBAR_ITEMS: NavItem[] = [
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'results', label: 'Results', icon: Trophy },
   { id: 'grade', label: 'Grade', icon: Award },
+  { id: 'upload', label: 'Upload', icon: Upload, superAdminOnly: true },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
   { id: 'profile', label: 'My Profile', icon: UserCircle2 },
@@ -172,6 +177,26 @@ function SchoolPortalApp() {
     (item) => !item.superAdminOnly || isSuperAdmin
   );
 
+  const mobilePrimaryTabs: Array<{
+    id: NavTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+    { id: 'students', label: 'Students', icon: GraduationCap },
+    { id: 'results', label: 'Results', icon: Trophy },
+    isSuperAdmin
+      ? { id: 'upload', label: 'Upload', icon: Upload }
+      : { id: 'grade', label: 'Grade', icon: Award },
+  ];
+
+  const activeScreenTitle =
+    activeTab === 'result-maker'
+      ? editingResult
+        ? 'Edit Result Card'
+        : 'Create Result Card'
+      : SIDEBAR_ITEMS.find((i) => i.id === activeTab)?.label || 'Dashboard';
+
   const handleSeedSampleData = async () => {
     if (!isSuperAdmin) return;
     setSeeding(true);
@@ -220,20 +245,8 @@ function SchoolPortalApp() {
 
   return (
     <div className="min-h-screen bg-[#f4f6fa] flex">
-      {/* Mobile Sidebar Backdrop */}
-      {mobileMenuOpen && (
-        <div
-          className="no-print fixed inset-0 bg-slate-900/50 z-40 lg:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
-
-      {/* Dark Navy/Charcoal Left Sidebar */}
-      <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-50 h-screen w-[236px] shrink-0 bg-[#111319] text-slate-300 flex flex-col justify-between transition-transform duration-200 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
-      >
+      {/* Desktop Dark Navy/Charcoal Left Sidebar */}
+      <aside className="no-print hidden lg:flex lg:sticky top-0 left-0 z-40 h-screen w-[236px] shrink-0 bg-[#111319] text-slate-300 flex-col justify-between">
         <div className="flex flex-col min-h-0 flex-1">
           {/* Brand Lockup */}
           <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between gap-2">
@@ -260,13 +273,6 @@ function SchoolPortalApp() {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden p-1 text-slate-400 hover:text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
           {/* Navigation Links */}
@@ -298,8 +304,8 @@ function SchoolPortalApp() {
           </nav>
         </div>
 
-        {/* Logged-in User & Sign Out Footer */}
-        <div className="p-3 border-t border-white/10 space-y-2.5">
+        {/* Logged-in User, Install App & Sign Out Footer */}
+        <div className="p-3 border-t border-white/10 space-y-2">
           <div className="px-1">
             <div className="text-xs font-bold text-white truncate">
               {authUser.classTeacherName || authUser.name}
@@ -308,6 +314,7 @@ function SchoolPortalApp() {
               @{authUser.username} · {settings.defaultSession || '2026-27'}
             </div>
           </div>
+          <PWAInstallButton variant="sidebar" />
           <button
             type="button"
             onClick={handleSignOut}
@@ -321,39 +328,52 @@ function SchoolPortalApp() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile Header Bar */}
-        <header className="no-print lg:hidden bg-white border-b border-slate-200 px-4 h-14 flex items-center justify-between sticky top-0 z-30">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="p-2 -ml-2 text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-            aria-label="Open Menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <div className="flex items-center gap-2 min-w-0">
-            {!sidebarLogoErr && (
-              <img
-                src={SCHOOL_EMBLEM_URL}
-                alt="SV Gurukulam Logo"
-                referrerPolicy="no-referrer"
-                className="w-7 h-7 rounded-full object-contain bg-white border border-slate-200 shrink-0"
-              />
-            )}
-            <span className="font-bold text-slate-900 text-sm truncate">
-              {settings.shortName || 'SV Gurukulam'}
-            </span>
+        {/* Native-Style Mobile App Top Bar */}
+        <header className="no-print lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 pt-safe">
+          <div className="h-[52px] px-3.5 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className="flex items-center gap-2.5 min-w-0 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-full bg-white border border-slate-200 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+                {!sidebarLogoErr ? (
+                  <img
+                    src={SCHOOL_EMBLEM_URL}
+                    alt="SV Gurukulam Logo"
+                    referrerPolicy="no-referrer"
+                    onError={() => setSidebarLogoErr(true)}
+                    className="w-full h-full object-contain rounded-full"
+                  />
+                ) : (
+                  <BookOpen className="w-4 h-4 text-[#0e2a82]" />
+                )}
+              </div>
+              <div className="text-left min-w-0">
+                <div className="text-sm font-extrabold text-slate-900 leading-tight truncate">
+                  {activeScreenTitle}
+                </div>
+                <div className="text-[10px] font-medium text-slate-500 leading-tight truncate">
+                  {settings.shortName || 'SV Gurukulam'} · {isSuperAdmin ? 'Super Admin' : authUser.assignedClass}
+                </div>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <PWAInstallButton variant="mobile-bar" />
+              <button
+                type="button"
+                onClick={handleCreateResult}
+                className="inline-flex items-center justify-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#0e2a82] hover:bg-[#091f63] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Result
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handleCreateResult}
-            className="text-xs font-bold text-[#0e2a82] px-2.5 py-1.5 rounded-lg bg-blue-50"
-          >
-            + Result
-          </button>
         </header>
 
-        <main className="flex-1 p-5 sm:p-7 max-w-[1360px] w-full mx-auto">
+        <main className="flex-1 px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:p-7 lg:pb-7 max-w-[1360px] w-full mx-auto min-w-0">
           {activeTab === 'dashboard' && (
             <DashboardView
               authUser={authUser}
@@ -532,6 +552,15 @@ function SchoolPortalApp() {
 
           {activeTab === 'profile' && <ProfileView user={authUser} />}
 
+          {activeTab === 'upload' && isSuperAdmin && (
+            <ResultPdfUploadView
+              classes={classes}
+              results={results}
+              onOpenResult={handleEditResult}
+              onRefreshData={refreshData}
+            />
+          )}
+
           {activeTab === 'super-admin' && isSuperAdmin && (
             <SuperAdminView
               authUser={authUser}
@@ -554,6 +583,152 @@ function SchoolPortalApp() {
           )}
         </main>
       </div>
+
+      {/* Native-Style Mobile App Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
+      >
+        <div className="grid grid-cols-5 h-[58px] items-center">
+          {mobilePrimaryTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive =
+              activeTab === tab.id ||
+              (tab.id === 'results' && activeTab === 'result-maker');
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex flex-col items-center justify-center min-h-[48px] transition-colors cursor-pointer ${
+                  isActive ? 'text-[#0e2a82]' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <span
+                  className={`flex items-center justify-center w-9 h-7 rounded-xl transition-colors ${
+                    isActive ? 'bg-[#0e2a82]/10' : ''
+                  }`}
+                >
+                  <Icon className="w-[20px] h-[20px]" />
+                </span>
+                <span
+                  className={`text-[10px] leading-none mt-1 tracking-tight ${
+                    isActive ? 'font-bold text-[#0e2a82]' : 'font-medium'
+                  }`}
+                >
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className={`flex flex-col items-center justify-center min-h-[48px] transition-colors cursor-pointer ${
+              mobileMenuOpen ? 'text-[#0e2a82]' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <span
+              className={`flex items-center justify-center w-9 h-7 rounded-xl transition-colors ${
+                mobileMenuOpen ? 'bg-[#0e2a82]/10' : ''
+              }`}
+            >
+              <LayoutGrid className="w-[20px] h-[20px]" />
+            </span>
+            <span
+              className={`text-[10px] leading-none mt-1 tracking-tight ${
+                mobileMenuOpen ? 'font-bold text-[#0e2a82]' : 'font-medium'
+              }`}
+            >
+              Menu
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Mobile App Launcher Bottom Sheet */}
+      {mobileMenuOpen && (
+        <div
+          className="no-print lg:hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-full max-h-[82vh] rounded-t-3xl bg-white shadow-2xl flex flex-col overflow-hidden pb-safe"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="pt-3 pb-2 px-5 flex flex-col items-center border-b border-slate-100">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 mb-3" />
+              <div className="w-full flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-slate-900 truncate">
+                    {authUser.classTeacherName || authUser.name}
+                  </div>
+                  <div className="text-xs text-slate-500 truncate">
+                    @{authUser.username} · {isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-600 cursor-pointer"
+                  aria-label="Close app menu"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1">
+              <div className="grid grid-cols-3 gap-2.5">
+                {visibleSidebarItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    activeTab === item.id ||
+                    (item.id === 'results' && activeTab === 'result-maker');
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`flex flex-col items-center justify-center gap-2 min-h-[78px] p-2.5 rounded-2xl border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#0e2a82] border-[#0e2a82] text-white'
+                          : 'bg-slate-50 border-slate-200/80 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5 shrink-0" />
+                      <span className="text-[11px] font-semibold text-center leading-tight line-clamp-1">
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="p-4 pt-2 border-t border-slate-100 space-y-2.5 bg-white">
+              <PWAInstallButton variant="sheet" />
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <OfflineIndicator />
     </div>
   );
 }
