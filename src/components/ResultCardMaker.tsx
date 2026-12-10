@@ -694,21 +694,23 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Breadcrumb / Back Action */}
-      <div className="no-print flex items-center justify-between gap-3">
+      {/* Sticky Top Back Bar (always visible while scrolling) */}
+      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-2.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBackToList}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-[#0e2a82] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-xs sm:text-sm font-bold text-[#0e2a82] hover:bg-blue-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to All Results
+          Back
         </button>
-        {activeResultId && (
-          <span className="text-xs font-medium text-slate-500">
-            Editing Saved Result · Roll {draft.rollNo || '—'}
-          </span>
-        )}
+        <span className="text-xs font-semibold text-slate-600 truncate">
+          {activeResultId
+            ? `Editing Saved Result · ${draft.studentName || 'Student'} · Roll ${draft.rollNo || '—'}`
+            : draft.studentName
+              ? `Creating Result · ${draft.studentName}`
+              : 'Create Result Card'}
+        </span>
       </div>
 
       {/* Main Two-Column Workspace matching Screenshot 2 */}
