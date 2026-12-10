@@ -2,9 +2,11 @@ import React, { useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import {
+  ArrowUpDown,
   Download,
   Eye,
   FilePlus2,
+  Loader2,
   Pencil,
   Printer,
   Search,
@@ -30,6 +32,7 @@ interface ResultsListViewProps {
   onCreateResult: () => void;
   onEditResult: (result: ResultCardRecord) => void;
   onDeleteResult: (id: string, studentName: string) => Promise<void>;
+  onRecalculateRolls?: (className?: string) => Promise<{ updatedResults: number; updatedStudents: number }>;
 }
 
 export const ResultsListView: React.FC<ResultsListViewProps> = ({
@@ -40,6 +43,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   onCreateResult,
   onEditResult,
   onDeleteResult,
+  onRecalculateRolls,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
   const [selectedClass, setSelectedClass] = useState<string>(
@@ -51,6 +55,8 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   const [previewResult, setPreviewResult] = useState<ResultCardRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [recalculating, setRecalculating] = useState(false);
+  const [rankNotice, setRankNotice] = useState<string | null>(null);
   const modalCardRef = useRef<HTMLDivElement | null>(null);
 
   const effectiveClass = isSuperAdmin ? selectedClass : authUser.assignedClass;
@@ -139,16 +145,35 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
     }
   };
 
+  const handleAutoRankRolls = async () => {
+    if (!onRecalculateRolls) return;
+    setRecalculating(true);
+    setRankNotice(null);
+    try {
+      const scopeClass = effectiveClass !== 'ALL' ? effectiveClass : undefined;
+      const res = await onRecalculateRolls(scopeClass);
+      setRankNotice(
+        `Roll Nos updated by marks (${res.updatedResults} result(s), ${res.updatedStudents} student(s)${
+          scopeClass ? ` in ${scopeClass}` : ' across all classes'
+        }).`
+      );
+    } catch (err) {
+      setRankNotice(err instanceof Error ? err.message : 'Could not update Roll Nos.');
+    } finally {
+      setRecalculating(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-[#0e2a82] tracking-tight">Results</h1>
-          {!isSuperAdmin && (
-            <p className="text-xs font-semibold text-slate-500 mt-0.5">
-              Showing results for your assigned class: {authUser.assignedClass}
-            </p>
-          )}
+          <p className="text-xs font-medium text-slate-500 mt-0.5">
+            {!isSuperAdmin
+              ? `${authUser.assignedClass} · Roll Nos auto-ranked by total marks (highest = Roll 01)`
+              : 'Roll Nos auto-update per class by total marks (highest = Roll 01)'}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -217,6 +242,23 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
             Create Result
           </button>
 
+          {onRecalculateRolls && results.length > 0 && (
+            <button
+              type="button"
+              disabled={recalculating}
+              onClick={() => void handleAutoRankRolls()}
+              title="Re-assign Roll Nos per class based on total marks"
+              className="inline-flex items-center gap-2 h-10 px-3.5 rounded-lg border border-blue-200 bg-blue-50 text-[#0e2a82] text-sm font-semibold hover:bg-blue-100 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              {recalculating ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ArrowUpDown className="w-4 h-4" />
+              )}
+              {recalculating ? 'Ranking...' : 'Auto-Rank Roll Nos'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handlePrintList}
@@ -227,6 +269,19 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           </button>
         </div>
       </div>
+
+      {rankNotice && (
+        <div className="no-print flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm font-semibold text-emerald-800">
+          <span>{rankNotice}</span>
+          <button
+            type="button"
+            onClick={() => setRankNotice(null)}
+            className="p-0.5 text-emerald-700 hover:text-emerald-900 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Main Results Table Card */}
       <div

@@ -3,6 +3,7 @@ import {
   Activity,
   Award,
   BarChart3,
+  BookMarked,
   BookOpen,
   Building2,
   CalendarCheck,
@@ -28,6 +29,7 @@ import {
   deleteStudentApi,
   deleteTeacherApi,
   fetchSchoolBootstrap,
+  recalculateRollNumbersApi,
   resetAllDataApi,
   saveAttendanceApi,
   saveClassApi,
@@ -64,6 +66,7 @@ import {
 } from './components/AcademicModules';
 import { ActivityLogsView, ReportsView, SuperAdminView } from './components/AdminModules';
 import { ResultPdfUploadView } from './components/ResultPdfUploadView';
+import { SubjectsView } from './components/SubjectsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 interface NavItem {
@@ -80,6 +83,7 @@ const SIDEBAR_ITEMS: NavItem[] = [
   { id: 'students', label: 'Students', icon: GraduationCap },
   { id: 'teachers', label: 'Teachers', icon: Users },
   { id: 'classes', label: 'Classes', icon: Building2 },
+  { id: 'subjects', label: 'Subjects', icon: BookMarked, superAdminOnly: true },
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'results', label: 'Results', icon: Trophy },
@@ -405,6 +409,11 @@ function SchoolPortalApp() {
                 await deleteResultCardApi(id);
                 await refreshData();
               }}
+              onRecalculateRolls={async (className) => {
+                const res = await recalculateRollNumbersApi(className);
+                await refreshData();
+                return res;
+              }}
             />
           )}
 
@@ -506,6 +515,14 @@ function SchoolPortalApp() {
                 await refreshData();
               }}
               onMakeResultForStudent={handleMakeResultForStudent}
+            />
+          )}
+
+          {activeTab === 'subjects' && isSuperAdmin && (
+            <SubjectsView
+              classes={classes}
+              settings={settings}
+              onRefreshData={refreshData}
             />
           )}
 

@@ -14,12 +14,18 @@ import type {
   SchoolClass,
   SchoolSettings,
   StudentRecord,
+  SubjectConfig,
   SubjectMark,
   TeacherAttendanceRecord,
   TeacherRecord,
   UploadedResultPdfRecord,
 } from '../types/school.ts';
-import { DEFAULT_SCHOOL_SETTINGS, sanitizeStr } from '../types/school.ts';
+import {
+  DEFAULT_SCHOOL_SETTINGS,
+  getSubjectPassMarks,
+  normalizeClassName,
+  sanitizeStr,
+} from '../types/school.ts';
 
 export interface StoredSuperAdmin {
   id: string;
@@ -84,7 +90,7 @@ interface DbClassRow {
   name: string;
   order_index: number;
   sections: string[];
-  default_subjects: string[];
+  default_subjects: Array<string | SubjectConfig>;
   class_teacher: string;
   created_at: string;
   updated_at: string;
@@ -391,13 +397,46 @@ function mapSettingsRow(row: DbSettingsRow): SchoolSettings {
 }
 
 function mapClassRow(row: DbClassRow): SchoolClass {
+  const rawList = Array.isArray(row.default_subjects) ? row.default_subjects : [];
+  let hasFixedSubjects = false;
+  const subjectConfigs: SubjectConfig[] = [];
+
+  for (const item of rawList) {
+    if (typeof item === 'string') {
+      const name = sanitizeStr(item, 80);
+      if (name) {
+        subjectConfigs.push({
+          name,
+          maxMarks: 100,
+          passMarks: getSubjectPassMarks(100, 33),
+        });
+      }
+    } else if (item && typeof item === 'object') {
+      const obj = item as Partial<SubjectConfig>;
+      const name = sanitizeStr(String(obj.name || ''), 80);
+      if (name) {
+        hasFixedSubjects = true;
+        const maxMarks = Number.isFinite(Number(obj.maxMarks))
+          ? Math.max(1, Math.min(1000, Number(obj.maxMarks)))
+          : 100;
+        const rawPass = Number(obj.passMarks);
+        const passMarks = Number.isFinite(rawPass)
+          ? Math.max(0, Math.min(maxMarks, rawPass))
+          : getSubjectPassMarks(maxMarks, 33);
+        subjectConfigs.push({ name, maxMarks, passMarks });
+      }
+    }
+  }
+
   return {
     id: row.id,
     ownerId: row.owner_id,
     name: row.name,
     order: row.order_index,
     sections: Array.isArray(row.sections) ? row.sections : ['A'],
-    defaultSubjects: Array.isArray(row.default_subjects) ? row.default_subjects : [],
+    defaultSubjects: subjectConfigs.map((s) => s.name),
+    subjectConfigs,
+    hasFixedSubjects,
     classTeacher: row.class_teacher,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1222,6 +1261,10 @@ export async function upsertClass(record: SchoolClass): Promise<SchoolClass> {
     const supabase = getSupabaseClient();
     const createdAt = String(record.createdAt || nowLabel());
     const updatedAt = String(record.updatedAt || nowLabel());
+    const serializedSubjects =
+      record.hasFixedSubjects && Array.isArray(record.subjectConfigs) && record.subjectConfigs.length > 0
+        ? record.subjectConfigs
+        : record.defaultSubjects;
     const { error } = await supabase.from('school_classes').upsert(
       {
         id: record.id,
@@ -1229,7 +1272,7 @@ export async function upsertClass(record: SchoolClass): Promise<SchoolClass> {
         name: record.name,
         order_index: record.order,
         sections: record.sections,
-        default_subjects: record.defaultSubjects,
+        default_subjects: serializedSubjects,
         class_teacher: record.classTeacher,
         created_at: createdAt,
         updated_at: updatedAt,
@@ -1834,6 +1877,112 @@ export async function insertResultsBulk(records: ResultCardRecord[]): Promise<vo
     if (error) throw error;
   } catch (err) {
     wrapDbError('insertResultsBulk', err);
+  }
+}
+
+export async function recalculateRollNumbersByMarks(options?: {
+  className?: string;
+  examName?: string;
+  session?: string;
+}): Promise<{
+  updatedResults: number;
+  updatedStudents: number;
+  rollMap: Record<string, string>;
+}> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const [allResults, allStudents] = await Promise.all([listResults(), listStudents()]);
+
+    const filterClass = options?.className ? normalizeClassName(options.className) : null;
+    const filterExam = options?.examName ? options.examName.trim().toUpperCase() : null;
+    const filterSession = options?.session ? options.session.trim().toLowerCase() : null;
+
+    const groups = new Map<string, ResultCardRecord[]>();
+    for (const r of allResults) {
+      const clsKey = normalizeClassName(r.className);
+      const examKey = r.examName.trim().toUpperCase();
+      const sessKey = r.session.trim().toLowerCase();
+
+      if (filterClass && clsKey !== filterClass) continue;
+      if (filterExam && examKey !== filterExam) continue;
+      if (filterSession && sessKey !== filterSession) continue;
+
+      const key = `${clsKey}|||${examKey}|||${sessKey}`;
+      const list = groups.get(key) ?? [];
+      list.push(r);
+      groups.set(key, list);
+    }
+
+    const rollMap: Record<string, string> = {};
+    const resultUpdates: Array<{ id: string; rollNo: string }> = [];
+    const studentRollUpdates = new Map<string, string>();
+    const ts = nowLabel();
+
+    for (const [, list] of groups.entries()) {
+      const sorted = [...list].sort((a, b) => {
+        if (b.totalObtained !== a.totalObtained) return b.totalObtained - a.totalObtained;
+        if (b.percentage !== a.percentage) return b.percentage - a.percentage;
+        return a.studentName.localeCompare(b.studentName, undefined, { sensitivity: 'base' });
+      });
+
+      sorted.forEach((res, idx) => {
+        const newRoll = String(idx + 1).padStart(2, '0');
+        rollMap[res.id] = newRoll;
+        if (res.rollNo !== newRoll) {
+          resultUpdates.push({ id: res.id, rollNo: newRoll });
+        }
+
+        const matchedStu =
+          (res.studentId ? allStudents.find((s) => s.id === res.studentId) : undefined) ||
+          allStudents.find(
+            (s) =>
+              normalizeClassName(s.className) === normalizeClassName(res.className) &&
+              s.name.trim().toLowerCase() === res.studentName.trim().toLowerCase()
+          );
+        if (matchedStu && matchedStu.rollNo !== newRoll) {
+          studentRollUpdates.set(matchedStu.id, newRoll);
+        }
+      });
+    }
+
+    // Apply result roll updates in parallel batches
+    const batchSize = 20;
+    for (let i = 0; i < resultUpdates.length; i += batchSize) {
+      const chunk = resultUpdates.slice(i, i + batchSize);
+      await Promise.all(
+        chunk.map(async (u) => {
+          const { error } = await supabase
+            .from('results')
+            .update({ roll_no: u.rollNo, updated_at: ts })
+            .eq('id', u.id);
+          if (error) throw error;
+        })
+      );
+    }
+
+    // Apply student roll updates in parallel batches
+    const stuEntries = Array.from(studentRollUpdates.entries());
+    for (let i = 0; i < stuEntries.length; i += batchSize) {
+      const chunk = stuEntries.slice(i, i + batchSize);
+      await Promise.all(
+        chunk.map(async ([stuId, newRoll]) => {
+          const { error } = await supabase
+            .from('students')
+            .update({ roll_no: newRoll, updated_at: ts })
+            .eq('id', stuId);
+          if (error) throw error;
+        })
+      );
+    }
+
+    return {
+      updatedResults: resultUpdates.length,
+      updatedStudents: stuEntries.length,
+      rollMap,
+    };
+  } catch (err) {
+    wrapDbError('recalculateRollNumbersByMarks', err);
   }
 }
 

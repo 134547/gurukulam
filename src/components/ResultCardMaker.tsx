@@ -6,6 +6,7 @@ import {
   Check,
   Download,
   Loader2,
+  Lock,
   Plus,
   Printer,
   Save,
@@ -22,6 +23,7 @@ import {
   ExaminationRecord,
   findMatchingStudentResult,
   getAllAvailableClasses,
+  getClassSubjectConfigs,
   getSubjectPassFailLabel,
   getSubjectPassMarks,
   ResultCardRecord,
@@ -82,9 +84,36 @@ interface ResultCardMakerProps {
   onBackToList: () => void;
 }
 
+function buildSubjectsForClass(
+  className: string,
+  classes: SchoolClass[],
+  settings: SchoolSettings,
+  existingSubjects?: SubjectMark[]
+): SubjectMark[] {
+  const { configs, isFixed } = getClassSubjectConfigs(className, classes, settings.passPercentage);
+  if (existingSubjects && existingSubjects.length > 0 && !isFixed) {
+    return existingSubjects.map((s) => ({ ...s }));
+  }
+  return configs.map((cfg) => {
+    const prev = existingSubjects?.find(
+      (s) => s.name.trim().toLowerCase() === cfg.name.trim().toLowerCase()
+    );
+    const prevObt = prev ? prev.obtainedMarks : 0;
+    const clampedObt = cfg.maxMarks > 0 ? Math.min(cfg.maxMarks, Math.max(0, prevObt)) : prevObt;
+    return {
+      name: cfg.name,
+      maxMarks: cfg.maxMarks,
+      passMarks: cfg.passMarks,
+      obtainedMarks: clampedObt,
+      remarks: prev?.remarks ?? '',
+    };
+  });
+}
+
 function buildEmptyDraft(
   settings: SchoolSettings,
   authUser: AuthUser,
+  classes: SchoolClass[],
   prefillStudent?: StudentRecord | null
 ): ReportCardDraft {
   const defaultClass =
@@ -101,12 +130,7 @@ function buildEmptyDraft(
     motherName: prefillStudent?.motherName ?? '',
     session: prefillStudent?.session ?? settings.defaultSession ?? '2026-27',
     examName: settings.defaultExam || 'HALF YEARLY EXAMINATION',
-    subjects: DEFAULT_SUBJECT_NAMES.map((name) => ({
-      name,
-      maxMarks: 100,
-      obtainedMarks: 0,
-      remarks: '',
-    })),
+    subjects: buildSubjectsForClass(defaultClass, classes, settings),
     heightFeet: '',
     weightKg: '',
     uniform: '',
@@ -141,9 +165,10 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   );
   const [draft, setDraft] = useState<ReportCardDraft>(() => {
     if (editingResult) {
+      const targetCls = isClassAdmin ? authUser.assignedClass : editingResult.className;
       return {
         studentName: editingResult.studentName,
-        className: editingResult.className,
+        className: targetCls,
         section: editingResult.section,
         admissionNo: editingResult.admissionNo,
         rollNo: editingResult.rollNo,
@@ -151,15 +176,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
         motherName: editingResult.motherName,
         session: editingResult.session,
         examName: editingResult.examName,
-        subjects:
-          editingResult.subjects.length > 0
-            ? editingResult.subjects.map((s) => ({ ...s }))
-            : DEFAULT_SUBJECT_NAMES.map((name) => ({
-                name,
-                maxMarks: 100,
-                obtainedMarks: 0,
-                remarks: '',
-              })),
+        subjects: buildSubjectsForClass(targetCls, classes, settings, editingResult.subjects),
         heightFeet: editingResult.heightFeet,
         weightKg: editingResult.weightKg,
         uniform: editingResult.uniform,
@@ -171,7 +188,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
         handWriting: editingResult.handWriting,
       };
     }
-    return buildEmptyDraft(settings, authUser, prefillStudent);
+    return buildEmptyDraft(settings, authUser, classes, prefillStudent);
   });
 
   const [saving, setSaving] = useState(false);
@@ -191,11 +208,12 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
 
   useEffect(() => {
     if (editingResult) {
+      const targetCls = isClassAdmin ? authUser.assignedClass : editingResult.className;
       setActiveResultId(editingResult.id);
       setLinkedStudentId(editingResult.studentId || '');
       setDraft({
         studentName: editingResult.studentName,
-        className: isClassAdmin ? authUser.assignedClass : editingResult.className,
+        className: targetCls,
         section: editingResult.section,
         admissionNo: editingResult.admissionNo,
         rollNo: editingResult.rollNo,
@@ -203,7 +221,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
         motherName: editingResult.motherName,
         session: editingResult.session,
         examName: editingResult.examName,
-        subjects: editingResult.subjects.map((s) => ({ ...s })),
+        subjects: buildSubjectsForClass(targetCls, classes, settings, editingResult.subjects),
         heightFeet: editingResult.heightFeet,
         weightKg: editingResult.weightKg,
         uniform: editingResult.uniform,
@@ -217,9 +235,15 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     } else if (prefillStudent) {
       setActiveResultId(null);
       setLinkedStudentId(prefillStudent.id);
-      setDraft(buildEmptyDraft(settings, authUser, prefillStudent));
+      setDraft(buildEmptyDraft(settings, authUser, classes, prefillStudent));
     }
-  }, [editingResult, prefillStudent, settings, authUser, isClassAdmin]);
+  }, [editingResult, prefillStudent, settings, authUser, isClassAdmin, classes]);
+
+  const classSubjectMeta = useMemo(
+    () => getClassSubjectConfigs(draft.className, classes, settings.passPercentage),
+    [draft.className, classes, settings.passPercentage]
+  );
+  const isFixedClassSubjects = classSubjectMeta.isFixed;
 
   const classOptions = useMemo(
     () => (isClassAdmin ? [authUser.assignedClass] : getAllAvailableClasses(classes)),
@@ -232,6 +256,14 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
 
   const updateField = <K extends keyof ReportCardDraft>(key: K, value: ReportCardDraft[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleClassChange = (nextClassName: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      className: nextClassName,
+      subjects: buildSubjectsForClass(nextClassName, classes, settings, prev.subjects),
+    }));
   };
 
   const handleSubjectChange = (
@@ -280,11 +312,12 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   }, [linkedStudentId, completedStudentResultMap]);
 
   const handleLoadExistingResult = (res: ResultCardRecord) => {
+    const targetCls = isClassAdmin ? authUser.assignedClass : res.className;
     setActiveResultId(res.id);
     setLinkedStudentId(res.studentId || linkedStudentId);
     setDraft({
       studentName: res.studentName,
-      className: isClassAdmin ? authUser.assignedClass : res.className,
+      className: targetCls,
       section: res.section,
       admissionNo: res.admissionNo,
       rollNo: res.rollNo,
@@ -292,15 +325,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
       motherName: res.motherName,
       session: res.session,
       examName: res.examName,
-      subjects:
-        res.subjects.length > 0
-          ? res.subjects.map((s) => ({ ...s }))
-          : DEFAULT_SUBJECT_NAMES.map((name) => ({
-              name,
-              maxMarks: 100,
-              obtainedMarks: 0,
-              remarks: '',
-            })),
+      subjects: buildSubjectsForClass(targetCls, classes, settings, res.subjects),
       heightFeet: res.heightFeet,
       weightKg: res.weightKg,
       uniform: res.uniform,
@@ -341,8 +366,11 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
       subjects: prev.subjects.map((sub, idx) => {
         const hit = updatesByIdx.get(idx);
         if (!hit) return sub; // Jo subject file mein nahi hai usse untouched chod do
-        const nextMax =
-          hit.maxMarks && hit.maxMarks >= hit.obtainedMarks ? hit.maxMarks : sub.maxMarks;
+        const nextMax = isFixedClassSubjects
+          ? sub.maxMarks
+          : hit.maxMarks && hit.maxMarks >= hit.obtainedMarks
+            ? hit.maxMarks
+            : sub.maxMarks;
         const clampedObt = nextMax > 0 ? Math.min(nextMax, hit.obtainedMarks) : hit.obtainedMarks;
         return {
           ...sub,
@@ -476,9 +504,11 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     }
 
     setDraft((prev) => {
-      let nextSubjects = prev.subjects;
+      const baseSubjects = buildSubjectsForClass(found.className, classes, settings);
+      const targetMeta = getClassSubjectConfigs(found.className, classes, settings.passPercentage);
+      let nextSubjects = baseSubjects;
       if (matchedRow && matchedRow.marks.length > 0) {
-        const targetNames = prev.subjects.map((s) => s.name);
+        const targetNames = baseSubjects.map((s) => s.name);
         const updatesByIdx = new Map<number, ExtractedSubjectMark>();
         for (const item of matchedRow.marks) {
           const idx = matchSubjectIndex(item.subject, targetNames);
@@ -486,11 +516,14 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
             updatesByIdx.set(idx, item);
           }
         }
-        nextSubjects = prev.subjects.map((sub, idx) => {
+        nextSubjects = baseSubjects.map((sub, idx) => {
           const hit = updatesByIdx.get(idx);
           if (!hit) return { ...sub, obtainedMarks: 0 };
-          const nextMax =
-            hit.maxMarks && hit.maxMarks >= hit.obtainedMarks ? hit.maxMarks : sub.maxMarks;
+          const nextMax = targetMeta.isFixed
+            ? sub.maxMarks
+            : hit.maxMarks && hit.maxMarks >= hit.obtainedMarks
+              ? hit.maxMarks
+              : sub.maxMarks;
           const clampedObt = nextMax > 0 ? Math.min(nextMax, hit.obtainedMarks) : hit.obtainedMarks;
           return { ...sub, maxMarks: nextMax, obtainedMarks: clampedObt };
         });
@@ -510,11 +543,11 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     });
 
     if (matchedRow) {
-      const targetNames = draft.subjects.map((s) => s.name);
+      const targetNames = buildSubjectsForClass(found.className, classes, settings).map((s) => s.name);
       const matchedCount = matchedRow.marks.filter(
         (m) => matchSubjectIndex(m.subject, targetNames) >= 0
       ).length;
-      const remainingCount = Math.max(0, draft.subjects.length - matchedCount);
+      const remainingCount = Math.max(0, targetNames.length - matchedCount);
       setMarksUploadInfo({
         type: 'success',
         text: `${matchedCount} subject(s) auto-filled for ${found.name} (${uploadedSheetFileName})${
@@ -530,7 +563,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     setConfirmDelete(false);
     setFeedback(null);
     setMarksUploadInfo(null);
-    setDraft(buildEmptyDraft(settings, authUser, null));
+    setDraft(buildEmptyDraft(settings, authUser, classes, null));
     onNew();
   };
 
@@ -538,10 +571,6 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     setFeedback(null);
     if (!draft.studentName.trim()) {
       setFeedback({ type: 'error', text: "Please enter the Student's Name before saving." });
-      return;
-    }
-    if (!draft.rollNo.trim()) {
-      setFeedback({ type: 'error', text: 'Please enter the Roll No. before saving.' });
       return;
     }
 
@@ -553,7 +582,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
         className: draft.className,
         section: draft.section,
         admissionNo: draft.admissionNo.trim(),
-        rollNo: draft.rollNo.trim(),
+        rollNo: draft.rollNo.trim() || '01',
         fatherName: draft.fatherName.trim(),
         motherName: draft.motherName.trim(),
         session: draft.session.trim() || settings.defaultSession,
@@ -575,7 +604,11 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
         handWriting: draft.handWriting.trim(),
       });
       setActiveResultId(saved.id);
-      setFeedback({ type: 'success', text: 'Result card saved to database.' });
+      setDraft((prev) => ({ ...prev, rollNo: saved.rollNo }));
+      setFeedback({
+        type: 'success',
+        text: `Result card saved! Auto Roll No. for ${saved.className}: ${saved.rollNo} (ranked by marks).`,
+      });
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -754,7 +787,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                 <select
                   value={draft.className}
                   disabled={isClassAdmin}
-                  onChange={(e) => updateField('className', e.target.value)}
+                  onChange={(e) => handleClassChange(e.target.value)}
                   className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#0e2a82] disabled:bg-slate-100"
                 >
                   {classOptions.map((c) => (
@@ -798,13 +831,13 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Roll No.
+                  Roll No. <span className="font-normal text-slate-400">(Auto by marks)</span>
                 </label>
                 <input
                   type="text"
                   value={draft.rollNo}
                   onChange={(e) => updateField('rollNo', e.target.value)}
-                  placeholder="e.g. 01"
+                  placeholder="Auto after save"
                   maxLength={20}
                   className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0e2a82]"
                 />
@@ -919,7 +952,18 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
           {/* Card 2: Subject Marks Editor + Live Summary */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
             <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
-              <span className="text-xs font-extrabold text-slate-800">Subject Marks</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-extrabold text-slate-800">Subject Marks</span>
+                {isFixedClassSubjects && (
+                  <span
+                    title="Subjects, Max Marks, and Pass Marks are fixed by Super Admin for this class"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-bold text-[#0e2a82]"
+                  >
+                    <Lock className="w-2.5 h-2.5" />
+                    Fixed ({draft.subjects.length})
+                  </span>
+                )}
+              </div>
               <div>
                 <input
                   ref={marksFileInputRef}
@@ -995,89 +1039,137 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-[1fr_54px_62px_72px_24px] gap-1.5 text-[11px] font-bold text-slate-500 px-0.5">
+            <div
+              className={`grid gap-1.5 text-[11px] font-bold text-slate-500 px-0.5 ${
+                isFixedClassSubjects
+                  ? 'grid-cols-[1fr_64px_62px_72px]'
+                  : 'grid-cols-[1fr_54px_62px_72px_24px]'
+              }`}
+            >
               <span>Subject</span>
-              <span className="text-center">Max</span>
+              <span className="text-center">{isFixedClassSubjects ? 'Max / Pass' : 'Max'}</span>
               <span className="text-center">Obtained</span>
               <span>Remarks</span>
-              <span />
+              {!isFixedClassSubjects && <span />}
             </div>
 
             <div className="space-y-1.5">
-              {draft.subjects.map((sub, idx) => (
-                <div
-                  key={idx}
-                  className="grid grid-cols-[1fr_54px_62px_72px_24px] gap-1.5 items-center"
-                >
-                  <input
-                    type="text"
-                    value={sub.name}
-                    onChange={(e) => handleSubjectChange(idx, 'name', e.target.value)}
-                    placeholder="Subject"
-                    maxLength={80}
-                    className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-[#0e2a82]"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000}
-                    value={sub.maxMarks}
-                    onChange={(e) =>
-                      handleSubjectChange(idx, 'maxMarks', Math.max(0, Number(e.target.value) || 0))
-                    }
-                    className="h-8 px-1.5 text-xs text-center border border-slate-200 rounded-md text-slate-900 tabular-nums focus:outline-none focus:border-[#0e2a82]"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={sub.maxMarks || 1000}
-                    value={sub.obtainedMarks === 0 ? '' : sub.obtainedMarks}
-                    placeholder="0"
-                    onChange={(e) =>
-                      handleSubjectChange(
-                        idx,
-                        'obtainedMarks',
-                        Math.max(0, Number(e.target.value) || 0)
-                      )
-                    }
-                    className="h-8 px-1.5 text-xs text-center border border-slate-200 rounded-md text-slate-900 font-semibold tabular-nums focus:outline-none focus:border-[#0e2a82]"
-                  />
-                  <input
-                    type="text"
-                    value={sub.remarks}
-                    onChange={(e) => handleSubjectChange(idx, 'remarks', e.target.value)}
-                    placeholder={
-                      getSubjectPassFailLabel(
-                        sub,
-                        settings.passPercentage,
-                        totals.totalObtained > 0
-                      ) || 'Pass/Fail'
-                    }
-                    maxLength={120}
-                    className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-[#0e2a82]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveSubject(idx)}
-                    disabled={draft.subjects.length <= 1}
-                    title="Remove subject"
-                    className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
+              {draft.subjects.map((sub, idx) => {
+                const reqPass = getSubjectPassMarks(
+                  sub.maxMarks,
+                  settings.passPercentage,
+                  sub.passMarks
+                );
+                const subPassFail = getSubjectPassFailLabel(
+                  sub,
+                  settings.passPercentage,
+                  totals.totalObtained > 0
+                );
+                return (
+                  <div
+                    key={`${sub.name}-${idx}`}
+                    className={`grid gap-1.5 items-center ${
+                      isFixedClassSubjects
+                        ? 'grid-cols-[1fr_64px_62px_72px]'
+                        : 'grid-cols-[1fr_54px_62px_72px_24px]'
+                    }`}
                   >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+                    {isFixedClassSubjects ? (
+                      <div className="h-8 px-2 flex items-center text-xs font-bold bg-slate-50 border border-slate-200 rounded-md text-slate-800 truncate">
+                        {sub.name}
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        value={sub.name}
+                        onChange={(e) => handleSubjectChange(idx, 'name', e.target.value)}
+                        placeholder="Subject"
+                        maxLength={80}
+                        className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                      />
+                    )}
+
+                    {isFixedClassSubjects ? (
+                      <div
+                        title={`Fixed Max: ${sub.maxMarks}, Pass Marks: ${reqPass}`}
+                        className="h-8 px-1 flex items-center justify-center text-[11px] font-bold bg-slate-50 border border-slate-200 rounded-md text-slate-700 tabular-nums"
+                      >
+                        {sub.maxMarks}
+                        <span className="text-slate-400 font-normal mx-0.5">/</span>
+                        <span className="text-emerald-700">{reqPass}</span>
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        value={sub.maxMarks}
+                        onChange={(e) =>
+                          handleSubjectChange(
+                            idx,
+                            'maxMarks',
+                            Math.max(0, Number(e.target.value) || 0)
+                          )
+                        }
+                        className="h-8 px-1.5 text-xs text-center border border-slate-200 rounded-md text-slate-900 tabular-nums focus:outline-none focus:border-[#0e2a82]"
+                      />
+                    )}
+
+                    <input
+                      type="number"
+                      min={0}
+                      max={sub.maxMarks || 1000}
+                      value={sub.obtainedMarks === 0 ? '' : sub.obtainedMarks}
+                      placeholder="0"
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        const clamped =
+                          isFixedClassSubjects && sub.maxMarks > 0
+                            ? Math.min(sub.maxMarks, val)
+                            : val;
+                        handleSubjectChange(idx, 'obtainedMarks', clamped);
+                      }}
+                      className={`h-8 px-1.5 text-xs text-center border rounded-md font-semibold tabular-nums focus:outline-none ${
+                        subPassFail === 'Fail'
+                          ? 'border-red-300 bg-red-50/40 text-red-700 focus:border-red-500'
+                          : 'border-slate-200 text-slate-900 focus:border-[#0e2a82]'
+                      }`}
+                    />
+                    <input
+                      type="text"
+                      value={sub.remarks}
+                      onChange={(e) => handleSubjectChange(idx, 'remarks', e.target.value)}
+                      placeholder={subPassFail || 'Pass/Fail'}
+                      maxLength={120}
+                      className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-[#0e2a82]"
+                    />
+                    {!isFixedClassSubjects && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSubject(idx)}
+                        disabled={draft.subjects.length <= 1}
+                        title="Remove subject"
+                        className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
-            <button
-              type="button"
-              onClick={handleAddSubject}
-              disabled={draft.subjects.length >= 25}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Subject
-            </button>
+            {!isFixedClassSubjects && (
+              <button
+                type="button"
+                onClick={handleAddSubject}
+                disabled={draft.subjects.length >= 25}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-40"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Subject
+              </button>
+            )}
 
             {/* Live Donut Summary */}
             <div className="pt-2 border-t border-slate-100 flex items-center gap-4">
@@ -1101,9 +1193,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   </span>
                   {totals.failedSubjectsCount > 0 && totals.totalObtained > 0 && (
                     <span className="block text-[11px] font-semibold text-red-600 mt-0.5">
-                      {totals.failedSubjectsCount} subject(s) below pass marks (
-                      {getSubjectPassMarks(100, settings.passPercentage)}/100,{' '}
-                      {getSubjectPassMarks(50, settings.passPercentage)}/50)
+                      {totals.failedSubjectsCount} subject(s) below fixed pass marks
                     </span>
                   )}
                 </div>

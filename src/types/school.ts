@@ -4,6 +4,7 @@ export type NavTab =
   | 'students'
   | 'teachers'
   | 'classes'
+  | 'subjects'
   | 'attendance'
   | 'examinations'
   | 'results'
@@ -39,9 +40,16 @@ export interface ClassAdminAccount {
 export type GradeValue = 'A+' | 'A' | 'B+' | 'B' | 'C' | 'D';
 export type PassStatus = 'Pass' | 'Fail';
 
+export interface SubjectConfig {
+  name: string;
+  maxMarks: number;
+  passMarks: number;
+}
+
 export interface SubjectMark {
   name: string;
   maxMarks: number;
+  passMarks?: number;
   obtainedMarks: number;
   remarks: string;
 }
@@ -72,6 +80,8 @@ export interface SchoolClass {
   order: number;
   sections: string[];
   defaultSubjects: string[];
+  subjectConfigs?: SubjectConfig[];
+  hasFixedSubjects?: boolean;
   classTeacher: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -321,31 +331,45 @@ export function calculateSubjectGrade(obtained: number, max: number): GradeValue
   return calculateGrade(pct);
 }
 
-export function getSubjectPassMarks(max: number, passMarks = 33): number {
+export function getSubjectPassMarks(
+  max: number,
+  passPercentage = 33,
+  customPassMarks?: number
+): number {
+  if (
+    customPassMarks !== undefined &&
+    Number.isFinite(customPassMarks) &&
+    customPassMarks >= 0
+  ) {
+    return max > 0 ? Math.min(max, Math.round(customPassMarks * 100) / 100) : 0;
+  }
   if (max <= 0) return 0;
-  if (max === 100) return passMarks;
-  if (max === 50 && passMarks === 33) return 17;
-  return Math.ceil((passMarks / 100) * max);
+  if (max === 100) return passPercentage;
+  if (max === 50 && passPercentage === 33) return 17;
+  return Math.ceil((passPercentage / 100) * max);
 }
 
 export function isSubjectPassing(
   obtained: number,
   max: number,
-  passMarks = 33
+  passPercentage = 33,
+  customPassMarks?: number
 ): boolean {
   if (max <= 0) return true;
-  const required = getSubjectPassMarks(max, passMarks);
+  const required = getSubjectPassMarks(max, passPercentage, customPassMarks);
   return obtained >= required;
 }
 
 export function getSubjectPassFailLabel(
   sub: SubjectMark,
-  passMarks = 33,
+  passPercentage = 33,
   hasAnyScore = false
 ): PassStatus | '' {
   if (sub.maxMarks <= 0) return '';
   if (!hasAnyScore && sub.obtainedMarks === 0) return '';
-  return isSubjectPassing(sub.obtainedMarks, sub.maxMarks, passMarks) ? 'Pass' : 'Fail';
+  return isSubjectPassing(sub.obtainedMarks, sub.maxMarks, passPercentage, sub.passMarks)
+    ? 'Pass'
+    : 'Fail';
 }
 
 export function computeResultTotals(
@@ -362,13 +386,17 @@ export function computeResultTotals(
   let totalMax = 0;
   let totalObtained = 0;
   let failedSubjectsCount = 0;
+  let hasCustomSubjectPass = false;
 
   for (const sub of subjects) {
     const max = Number.isFinite(sub.maxMarks) ? Math.max(0, sub.maxMarks) : 0;
     const obt = Number.isFinite(sub.obtainedMarks) ? Math.max(0, sub.obtainedMarks) : 0;
+    if (sub.passMarks !== undefined && Number.isFinite(sub.passMarks)) {
+      hasCustomSubjectPass = true;
+    }
     totalMax += max;
     totalObtained += obt;
-    if (max > 0 && !isSubjectPassing(obt, max, passPercentage)) {
+    if (max > 0 && !isSubjectPassing(obt, max, passPercentage, sub.passMarks)) {
       failedSubjectsCount += 1;
     }
   }
@@ -376,8 +404,49 @@ export function computeResultTotals(
   const percentage = Math.min(100, Math.max(0, Math.round(rawPct * 100) / 100));
   const grade = calculateGrade(percentage);
   const status: PassStatus =
-    totalMax > 0 && percentage >= passPercentage && failedSubjectsCount === 0 ? 'Pass' : 'Fail';
+    totalMax > 0 &&
+    failedSubjectsCount === 0 &&
+    (hasCustomSubjectPass || percentage >= passPercentage)
+      ? 'Pass'
+      : 'Fail';
   return { totalMax, totalObtained, percentage, grade, status, failedSubjectsCount };
+}
+
+export function getClassSubjectConfigs(
+  className: string,
+  classes: SchoolClass[],
+  defaultPassPct = 33
+): { configs: SubjectConfig[]; isFixed: boolean } {
+  const norm = normalizeClassName(className);
+  const found = classes.find((c) => normalizeClassName(c.name) === norm);
+  if (found?.hasFixedSubjects && Array.isArray(found.subjectConfigs) && found.subjectConfigs.length > 0) {
+    return {
+      configs: found.subjectConfigs.map((s) => ({
+        name: s.name,
+        maxMarks: s.maxMarks,
+        passMarks: s.passMarks,
+      })),
+      isFixed: true,
+    };
+  }
+  if (found && Array.isArray(found.defaultSubjects) && found.defaultSubjects.length > 0) {
+    return {
+      configs: found.defaultSubjects.map((name) => ({
+        name,
+        maxMarks: 100,
+        passMarks: getSubjectPassMarks(100, defaultPassPct),
+      })),
+      isFixed: false,
+    };
+  }
+  return {
+    configs: DEFAULT_SUBJECT_NAMES.map((name) => ({
+      name,
+      maxMarks: 100,
+      passMarks: getSubjectPassMarks(100, defaultPassPct),
+    })),
+    isFixed: false,
+  };
 }
 
 export function normalizeClassName(raw: string | undefined | null): string {

@@ -34,6 +34,7 @@ import {
   findMatchingStudentResult,
   getAllAvailableClasses,
   isWithinAttendanceWindow,
+  normalizeClassName,
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
@@ -163,6 +164,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const isSuperAdmin = authUser.role === 'super_admin';
   const [classFilter, setClassFilter] = useState(isSuperAdmin ? 'ALL' : authUser.assignedClass);
   const [search, setSearch] = useState('');
+  const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -212,9 +214,74 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     });
   }, [students]);
 
+  // Detect duplicate student entries (2 or more times) so their rows highlight in RED
+  const duplicateMap = useMemo(() => {
+    const norm = (val: string) => val.trim().toLowerCase().replace(/\s+/g, ' ');
+    const map = new Map<string, { count: number; reason: string }>();
+
+    // 1. Check duplicates by Class + Student Name (+ compatible Father Name)
+    const byClassAndName = new Map<string, StudentRecord[]>();
+    for (const s of students) {
+      const nameKey = norm(s.name);
+      if (!nameKey) continue;
+      const clsKey = normalizeClassName(s.className);
+      const key = `${clsKey}|||${nameKey}`;
+      const list = byClassAndName.get(key) ?? [];
+      list.push(s);
+      byClassAndName.set(key, list);
+    }
+
+    for (const [, group] of byClassAndName.entries()) {
+      if (group.length < 2) continue;
+      for (const s of group) {
+        const sFather = norm(s.fatherName);
+        const matches = group.filter((other) => {
+          const oFather = norm(other.fatherName);
+          return !sFather || !oFather || sFather === oFather;
+        });
+        if (matches.length >= 2) {
+          map.set(s.id, { count: matches.length, reason: 'Duplicate Student Entry' });
+        }
+      }
+    }
+
+    // 2. Check duplicates by non-empty Admission No.
+    const byAdm = new Map<string, StudentRecord[]>();
+    for (const s of students) {
+      const adm = norm(s.admissionNo);
+      if (!adm) continue;
+      const list = byAdm.get(adm) ?? [];
+      list.push(s);
+      byAdm.set(adm, list);
+    }
+    for (const [, group] of byAdm.entries()) {
+      if (group.length < 2) continue;
+      for (const s of group) {
+        const prev = map.get(s.id);
+        if (!prev || group.length > prev.count) {
+          map.set(s.id, { count: group.length, reason: 'Duplicate Admission No.' });
+        }
+      }
+    }
+
+    return map;
+  }, [students]);
+
+  const totalDuplicateRows = duplicateMap.size;
+
+  // Automatically turn off "Show Duplicates Only" once all duplicates are removed
+  useEffect(() => {
+    if (totalDuplicateRows === 0 && showDuplicatesOnly) {
+      setShowDuplicatesOnly(false);
+    }
+  }, [totalDuplicateRows, showDuplicatesOnly]);
+
   const filtered = useMemo(() => {
     return students
       .filter((s) => {
+        if (showDuplicatesOnly && !duplicateMap.has(s.id)) {
+          return false;
+        }
         if (
           effectiveClassFilter !== 'ALL' &&
           s.className.toLowerCase() !== effectiveClassFilter.toLowerCase()
@@ -238,7 +305,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         if (c !== 0) return c;
         return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
       });
-  }, [students, effectiveClassFilter, search]);
+  }, [students, effectiveClassFilter, search, showDuplicatesOnly, duplicateMap]);
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((s) => selectedIds.has(s.id));
@@ -447,6 +514,29 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* Duplicate Student Alert Bar (disappears automatically once duplicates are removed) */}
+        {totalDuplicateRows > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-red-50 border border-red-300 text-red-900">
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>
+                {totalDuplicateRows} duplicate student row(s) detected — highlighted in red below. Delete extra copy to clear red highlight.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDuplicatesOnly((prev) => !prev)}
+              className={`px-3 py-1 rounded-md text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                showDuplicatesOnly
+                  ? 'bg-red-600 border-red-600 text-white'
+                  : 'bg-white border-red-300 text-red-700 hover:bg-red-100'
+              }`}
+            >
+              {showDuplicatesOnly ? 'Show All Students' : `Show Duplicates Only (${totalDuplicateRows})`}
+            </button>
+          </div>
+        )}
 
         {/* Sticky Bulk Selection Bar */}
         {selectedIds.size > 0 && (
@@ -704,10 +794,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((s) => {
                   const isChecked = selectedIds.has(s.id);
+                  const dupInfo = duplicateMap.get(s.id);
+                  const isDup = Boolean(dupInfo);
                   return (
                     <tr
                       key={s.id}
-                      className={`hover:bg-slate-50/70 ${isChecked ? 'bg-blue-50/40' : ''}`}
+                      className={
+                        isDup
+                          ? 'bg-red-50 hover:bg-red-100/80 border-l-4 border-l-red-600 transition-colors'
+                          : `hover:bg-slate-50/70 ${isChecked ? 'bg-blue-50/40' : ''}`
+                      }
                     >
                       <td className="py-3 pl-4 pr-2">
                         <input
@@ -718,15 +814,31 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           className="w-4 h-4 accent-[#0e2a82] rounded cursor-pointer"
                         />
                       </td>
-                      <td className="py-3 px-3 font-bold text-[#0e2a82] tabular-nums">
+                      <td
+                        className={`py-3 px-3 font-bold tabular-nums ${
+                          isDup ? 'text-red-700' : 'text-[#0e2a82]'
+                        }`}
+                      >
                         {s.rollNo}
                       </td>
-                      <td className="py-3 px-3 font-semibold text-slate-900">
+                      <td
+                        className={`py-3 px-3 font-semibold ${
+                          isDup ? 'text-red-900' : 'text-slate-900'
+                        }`}
+                      >
                         {(() => {
                           const existingRes = findMatchingStudentResult(s, results);
                           return (
-                            <span className="inline-flex items-center gap-1.5">
+                            <span className="inline-flex flex-wrap items-center gap-1.5">
                               <span>{s.name}</span>
+                              {dupInfo && (
+                                <span
+                                  title={`${dupInfo.reason} (${dupInfo.count} times)`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold leading-none"
+                                >
+                                  Duplicate ×{dupInfo.count}
+                                </span>
+                              )}
                               {existingRes && (
                                 <span
                                   title={`Result Created (${existingRes.examName} · ${existingRes.grade})`}
@@ -739,13 +851,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           );
                         })()}
                       </td>
-                      <td className="py-3 px-3 text-slate-700">
+                      <td className={`py-3 px-3 ${isDup ? 'text-red-800 font-medium' : 'text-slate-700'}`}>
                         {s.className} · {s.section}
                       </td>
-                      <td className="py-3 px-3 font-mono-num text-xs text-slate-600">
+                      <td
+                        className={`py-3 px-3 font-mono-num text-xs ${
+                          isDup ? 'text-red-800 font-semibold' : 'text-slate-600'
+                        }`}
+                      >
                         {s.admissionNo || '—'}
                       </td>
-                      <td className="py-3 px-3 text-slate-700">{s.fatherName || '—'}</td>
+                      <td className={`py-3 px-3 ${isDup ? 'text-red-800' : 'text-slate-700'}`}>
+                        {s.fatherName || '—'}
+                      </td>
                       <td className="py-3 px-3">
                         <span
                           className={`text-xs font-semibold ${

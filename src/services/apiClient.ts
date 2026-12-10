@@ -11,6 +11,7 @@ import {
   SchoolClass,
   SchoolSettings,
   StudentRecord,
+  SubjectConfig,
   TeacherAttendanceRecord,
   TeacherRecord,
   UploadedResultPdfRecord,
@@ -191,6 +192,17 @@ export function deleteClassApi(id: string): Promise<{ ok: boolean }> {
   });
 }
 
+export function saveClassSubjectsApi(payload: {
+  className: string;
+  subjects: SubjectConfig[];
+  copyToClasses?: string[];
+}): Promise<{ updatedClasses: SchoolClass[] }> {
+  return apiRequest<{ updatedClasses: SchoolClass[] }>('/api/subjects/class', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
 export interface ExtractedStudentDraft {
   name: string;
   className: string;
@@ -344,6 +356,18 @@ export function deleteResultCardApi(id: string): Promise<{ ok: boolean }> {
   return apiRequest<{ ok: boolean }>(`/api/results/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+export function recalculateRollNumbersApi(
+  className?: string
+): Promise<{ ok: boolean; updatedResults: number; updatedStudents: number }> {
+  return apiRequest<{ ok: boolean; updatedResults: number; updatedStudents: number }>(
+    '/api/results/recalculate-rolls',
+    {
+      method: 'POST',
+      body: JSON.stringify(className ? { className } : {}),
+    }
+  );
 }
 
 export function saveAttendanceApi(

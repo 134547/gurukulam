@@ -10,6 +10,7 @@ import type {
   ResultCardRecord,
   SchoolClass,
   StudentRecord,
+  SubjectConfig,
   SubjectMark,
   TeacherAttendanceRecord,
   TeacherRecord,
@@ -21,6 +22,7 @@ import {
   computeResultTotals,
   DEFAULT_SCHOOL_SETTINGS,
   DEFAULT_SUBJECT_NAMES,
+  getSubjectPassMarks,
   isWithinAttendanceWindow,
   normalizeClassName,
   sanitizeStr,
@@ -75,6 +77,7 @@ import {
   listUploadedPdfRecords,
   makeSafeId,
   nowLabel,
+  recalculateRollNumbersByMarks,
   resetSchoolRecords,
   saveSettings,
   saveUploadedPdfRecord,
@@ -910,7 +913,9 @@ app.post('/api/classes', requireAuth, requireSuperAdmin, async (req: AuthedReque
       name: normalizeClassName(String(data.name || 'CLASS 1')),
       order: clampNum(Number(data.order), 0, 100),
       sections: sections.length > 0 ? sections : ['A'],
-      defaultSubjects,
+      defaultSubjects: prev?.hasFixedSubjects ? prev.defaultSubjects : defaultSubjects,
+      subjectConfigs: prev?.hasFixedSubjects ? prev.subjectConfigs : undefined,
+      hasFixedSubjects: prev?.hasFixedSubjects ?? false,
       classTeacher: sanitizeStr(data.classTeacher, 100),
       createdAt: prev?.createdAt ?? nowLabel(),
       updatedAt: nowLabel(),
@@ -926,6 +931,100 @@ app.post('/api/classes', requireAuth, requireSuperAdmin, async (req: AuthedReque
     res.json({ schoolClass: saved });
   } catch (err) {
     sendRouteError(res, 'POST /api/classes', err);
+  }
+});
+
+// ---------- CLASS-WISE FIXED SUBJECTS & MARKS (SUPER ADMIN ONLY) ----------
+
+app.put('/api/subjects/class', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const data = req.body ?? {};
+    const targetClass = normalizeClassName(String(data.className || ''));
+    if (!targetClass) {
+      res.status(400).json({ error: 'Class name is required.' });
+      return;
+    }
+
+    const rawSubjects: unknown[] = Array.isArray(data.subjects) ? data.subjects : [];
+    const seen = new Set<string>();
+    const cleanConfigs: SubjectConfig[] = [];
+
+    for (const raw of rawSubjects.slice(0, 25)) {
+      const s = (raw ?? {}) as Record<string, unknown>;
+      const name = sanitizeStr(String(s.name || ''), 80);
+      if (!name) continue;
+      const dedupeKey = name.toLowerCase();
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      const maxMarks = Math.round(clampNum(Number(s.maxMarks), 1, 1000) * 100) / 100;
+      const rawPass = Number(s.passMarks);
+      const passMarks = Number.isFinite(rawPass)
+        ? Math.round(clampNum(rawPass, 0, maxMarks) * 100) / 100
+        : getSubjectPassMarks(maxMarks, 33);
+
+      cleanConfigs.push({ name, maxMarks, passMarks });
+    }
+
+    if (cleanConfigs.length === 0) {
+      res.status(400).json({ error: 'Please add at least 1 subject with valid marks.' });
+      return;
+    }
+
+    const copyTargetsRaw: unknown[] = Array.isArray(data.copyToClasses) ? data.copyToClasses : [];
+    const targetSet = new Set<string>([targetClass]);
+    for (const c of copyTargetsRaw) {
+      const norm = normalizeClassName(String(c || ''));
+      if (norm) targetSet.add(norm);
+    }
+
+    const existingClasses = await listClasses();
+    const ts = nowLabel();
+    const updatedClasses: SchoolClass[] = [];
+
+    for (const clsName of targetSet) {
+      const existing = existingClasses.find(
+        (c) => normalizeClassName(c.name) === clsName
+      );
+      const numMatch = clsName.match(/\d+/);
+      const defaultOrder =
+        clsName === 'NURSERY'
+          ? 0
+          : clsName === 'CLASS L.K.G'
+            ? 1
+            : clsName === 'CLASS U.K.G'
+              ? 2
+              : numMatch
+                ? Number(numMatch[0]) + 2
+                : existingClasses.length;
+
+      const record: SchoolClass = {
+        id: existing?.id || makeSafeId('cls'),
+        ownerId: existing?.ownerId || req.authUser!.id,
+        name: clsName,
+        order: existing?.order ?? defaultOrder,
+        sections: existing?.sections && existing.sections.length > 0 ? existing.sections : ['A'],
+        defaultSubjects: cleanConfigs.map((s) => s.name),
+        subjectConfigs: cleanConfigs,
+        hasFixedSubjects: true,
+        classTeacher: existing?.classTeacher ?? '',
+        createdAt: existing?.createdAt ?? ts,
+        updatedAt: ts,
+      };
+      const saved = await upsertClass(record);
+      updatedClasses.push(saved);
+    }
+
+    await appendActivityLog(
+      req.authUser!.name,
+      'Updated Class Subjects',
+      'Subjects',
+      `Set ${cleanConfigs.length} fixed subject(s) for ${Array.from(targetSet).join(', ')}.`
+    );
+
+    res.json({ updatedClasses });
+  } catch (err) {
+    sendRouteError(res, 'PUT /api/subjects/class', err);
   }
 });
 
@@ -1335,21 +1434,65 @@ app.post('/api/results', requireAuth, async (req: AuthedRequest, res) => {
       return;
     }
 
-    const settings = await getSettings();
+    const [settings, allClasses] = await Promise.all([getSettings(), listClasses()]);
     const id = existingId || makeSafeId('res');
     const rawSubjects: unknown[] = Array.isArray(data.subjects) ? data.subjects : [];
-    const cleanSubjects: SubjectMark[] = rawSubjects
-      .slice(0, 25)
-      .map((raw) => {
+    const matchedClass = allClasses.find((c) => normalizeClassName(c.name) === targetClass);
+
+    let cleanSubjects: SubjectMark[] = [];
+
+    if (
+      matchedClass?.hasFixedSubjects &&
+      Array.isArray(matchedClass.subjectConfigs) &&
+      matchedClass.subjectConfigs.length > 0
+    ) {
+      // Strictly enforce Super Admin fixed subjects, Max Marks, and Pass Marks for this class
+      const incomingParsed = rawSubjects.slice(0, 25).map((raw) => {
         const s = (raw ?? {}) as Record<string, unknown>;
         return {
-          name: sanitizeStr(String(s.name || ''), 80) || 'Subject',
-          maxMarks: clampNum(Number(s.maxMarks), 0, 1000),
+          name: sanitizeStr(String(s.name || ''), 80),
           obtainedMarks: clampNum(Number(s.obtainedMarks), 0, 1000),
           remarks: sanitizeStr(String(s.remarks || ''), 120),
         };
-      })
-      .filter((s) => s.name.length > 0);
+      });
+
+      cleanSubjects = matchedClass.subjectConfigs.map((cfg, idx) => {
+        const byName = incomingParsed.find(
+          (inc) => inc.name.trim().toLowerCase() === cfg.name.trim().toLowerCase()
+        );
+        const fallback = incomingParsed[idx];
+        const source = byName ?? (fallback && !fallback.name ? fallback : undefined);
+        const rawObt = source ? source.obtainedMarks : 0;
+        const clampedObt = Math.round(clampNum(rawObt, 0, cfg.maxMarks) * 100) / 100;
+        return {
+          name: cfg.name,
+          maxMarks: cfg.maxMarks,
+          passMarks: cfg.passMarks,
+          obtainedMarks: clampedObt,
+          remarks: source ? source.remarks : '',
+        };
+      });
+    } else {
+      cleanSubjects = rawSubjects
+        .slice(0, 25)
+        .map((raw) => {
+          const s = (raw ?? {}) as Record<string, unknown>;
+          const maxMarks = clampNum(Number(s.maxMarks), 0, 1000);
+          const rawPass = s.passMarks !== undefined && s.passMarks !== null ? Number(s.passMarks) : undefined;
+          const passMarks =
+            rawPass !== undefined && Number.isFinite(rawPass)
+              ? clampNum(rawPass, 0, maxMarks)
+              : undefined;
+          return {
+            name: sanitizeStr(String(s.name || ''), 80) || 'Subject',
+            maxMarks,
+            passMarks,
+            obtainedMarks: clampNum(Number(s.obtainedMarks), 0, maxMarks > 0 ? maxMarks : 1000),
+            remarks: sanitizeStr(String(s.remarks || ''), 120),
+          };
+        })
+        .filter((s) => s.name.length > 0);
+    }
 
     if (cleanSubjects.length === 0) {
       cleanSubjects.push({ name: 'English', maxMarks: 100, obtainedMarks: 0, remarks: '' });
@@ -1395,15 +1538,54 @@ app.post('/api/results', requireAuth, async (req: AuthedRequest, res) => {
     }
 
     const saved = await upsertResult(record);
+
+    // Automatically re-rank Roll Nos by total marks for this class + exam + session
+    const recalc = await recalculateRollNumbersByMarks({
+      className: saved.className,
+      examName: saved.examName,
+      session: saved.session,
+    });
+    const finalResult: ResultCardRecord = {
+      ...saved,
+      rollNo: recalc.rollMap[saved.id] || saved.rollNo,
+    };
+
     await appendActivityLog(
       user.name,
       existingId ? 'Updated Result Card' : 'Created Result Card',
       'Results',
-      `${existingId ? 'Updated' : 'Created'} result for ${saved.studentName} (${saved.className} - ${saved.grade} ${saved.status})`
+      `${existingId ? 'Updated' : 'Created'} result for ${finalResult.studentName} (${finalResult.className} · Auto Roll ${finalResult.rollNo} · ${finalResult.grade} ${finalResult.status})`
     );
-    res.json({ result: saved });
+    res.json({ result: finalResult });
   } catch (err) {
     sendRouteError(res, 'POST /api/results', err);
+  }
+});
+
+app.post('/api/results/recalculate-rolls', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const reqClass = req.body?.className ? normalizeClassName(String(req.body.className)) : undefined;
+    const targetClass = user.role === 'super_admin' ? reqClass : user.assignedClass;
+
+    const summary = await recalculateRollNumbersByMarks(
+      targetClass ? { className: targetClass } : undefined
+    );
+
+    await appendActivityLog(
+      user.name,
+      'Recalculated Roll Numbers',
+      'Results',
+      `Updated Roll Nos by marks (${summary.updatedResults} results, ${summary.updatedStudents} students${targetClass ? ` in ${targetClass}` : ' across all classes'}).`
+    );
+
+    res.json({
+      ok: true,
+      updatedResults: summary.updatedResults,
+      updatedStudents: summary.updatedStudents,
+    });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/results/recalculate-rolls', err);
   }
 });
 
@@ -1421,6 +1603,11 @@ app.delete('/api/results/:id', requireAuth, async (req: AuthedRequest, res) => {
       return;
     }
     await deleteResultById(id);
+    await recalculateRollNumbersByMarks({
+      className: target.className,
+      examName: target.examName,
+      session: target.session,
+    });
     await appendActivityLog(
       user.name,
       'Deleted Result Card',
@@ -2391,6 +2578,16 @@ app.post(
       };
       const savedResult = await upsertResult(resultRecord);
 
+      // Auto-recalculate class Roll Nos by total marks
+      const rollRecalc = await recalculateRollNumbersByMarks({
+        className: savedResult.className,
+        examName: savedResult.examName,
+        session: savedResult.session,
+      });
+      const rankedRollNo = rollRecalc.rollMap[savedResult.id] || savedResult.rollNo;
+      const finalSavedResult: ResultCardRecord = { ...savedResult, rollNo: rankedRollNo };
+      const finalSavedStudent: StudentRecord = { ...savedStudent, rollNo: rankedRollNo };
+
       // 3. Persist the original uploaded PDF & metadata in Supabase Storage
       const fileBuffer = Buffer.from(base64Data, 'base64');
       const pdfRecord: UploadedResultPdfRecord = {
@@ -2400,22 +2597,22 @@ app.post(
         fileSize: fileBuffer.length,
         uploadedAt: ts,
         uploadedBy: user.name,
-        studentId: savedStudent.id,
-        studentName: savedStudent.name,
-        className: savedStudent.className,
-        section: savedStudent.section,
-        rollNo: savedStudent.rollNo,
-        admissionNo: savedStudent.admissionNo,
-        fatherName: savedStudent.fatherName,
-        motherName: savedStudent.motherName,
-        examName: savedResult.examName,
-        session: savedResult.session,
-        resultId: savedResult.id,
-        totalObtained: savedResult.totalObtained,
-        totalMax: savedResult.totalMax,
-        percentage: savedResult.percentage,
-        grade: savedResult.grade,
-        status: savedResult.status,
+        studentId: finalSavedStudent.id,
+        studentName: finalSavedStudent.name,
+        className: finalSavedStudent.className,
+        section: finalSavedStudent.section,
+        rollNo: rankedRollNo,
+        admissionNo: finalSavedStudent.admissionNo,
+        fatherName: finalSavedStudent.fatherName,
+        motherName: finalSavedStudent.motherName,
+        examName: finalSavedResult.examName,
+        session: finalSavedResult.session,
+        resultId: finalSavedResult.id,
+        totalObtained: finalSavedResult.totalObtained,
+        totalMax: finalSavedResult.totalMax,
+        percentage: finalSavedResult.percentage,
+        grade: finalSavedResult.grade,
+        status: finalSavedResult.status,
         subjectsCount: cleanSubjects.length,
       };
       await saveUploadedPdfRecord(pdfRecord, fileBuffer);
@@ -2424,13 +2621,13 @@ app.post(
         user.name,
         'Uploaded Result PDF',
         'Upload',
-        `Auto-imported ${savedStudent.name} (${savedStudent.className}, Roll ${savedStudent.rollNo}) — ${savedResult.totalObtained}/${savedResult.totalMax} (${savedResult.percentage}% · ${savedResult.grade}) from ${fileName}.`
+        `Auto-imported ${finalSavedStudent.name} (${finalSavedStudent.className}, Auto Roll ${rankedRollNo}) — ${finalSavedResult.totalObtained}/${finalSavedResult.totalMax} (${finalSavedResult.percentage}% · ${finalSavedResult.grade}) from ${fileName}.`
       );
 
       res.json({
         record: pdfRecord,
-        student: savedStudent,
-        result: savedResult,
+        student: finalSavedStudent,
+        result: finalSavedResult,
         studentAction,
         resultAction,
       });
@@ -2660,6 +2857,7 @@ app.post('/api/admin/seed-sample', requireAuth, requireSuperAdmin, async (req: A
     await insertClassesIfEmpty(sampleClasses);
     await insertStudentsBulk(newStudents);
     await insertResultsBulk(newResults);
+    await recalculateRollNumbersByMarks();
     await saveSettings({ ...settings, seeded: true, updatedAt: nowLabel() });
     await appendActivityLog(
       req.authUser!.name,
