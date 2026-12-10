@@ -13,9 +13,11 @@ import {
   Pencil,
   Phone,
   Plus,
+  Printer,
   ScanFace,
   Search,
   Trash2,
+  Trophy,
   Upload,
   User,
   UserCheck,
@@ -31,6 +33,7 @@ import {
   DEFAULT_SECTIONS,
   DEFAULT_SUBJECT_NAMES,
   ExaminationRecord,
+  findAllMatchingStudentResults,
   findMatchingStudentResult,
   getAllAvailableClasses,
   isWithinAttendanceWindow,
@@ -45,6 +48,7 @@ import {
 } from '../types/school';
 import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
+import { ReportCardPreview } from './ReportCardPreview';
 
 function resizePhotoToDataUrl(file: File, maxDim = 480): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -147,6 +151,7 @@ interface StudentsViewProps {
   }) => Promise<{ deletedCount: number }>;
   onRefreshData: () => Promise<void>;
   onMakeResultForStudent: (student: StudentRecord) => void;
+  onEditResult: (res: ResultCardRecord) => void;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
@@ -160,6 +165,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onBulkDeleteStudents,
   onRefreshData,
   onMakeResultForStudent,
+  onEditResult,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
   const [classFilter, setClassFilter] = useState(isSuperAdmin ? 'ALL' : authUser.assignedClass);
@@ -169,6 +175,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [showImportModal, setShowImportModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewingStudent, setViewingStudent] = useState<StudentRecord | null>(null);
+  const [viewingResultState, setViewingResultState] = useState<{
+    student: StudentRecord;
+    studentResults: ResultCardRecord[];
+    activeIndex: number;
+  } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmAction, setConfirmAction] = useState<
     | { type: 'single'; student: StudentRecord }
@@ -214,104 +225,40 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     });
   }, [students]);
 
-  // Detect duplicate student entries and mark ONLY the extra duplicate copy/copies in RED
-  // (keeps 1 original record normal so double entries highlight only 1 row, not both)
+  // Strict duplicate detection: ONLY mark duplicate when ALL THREE match exactly:
+  // Full Student Name === Same AND Father's Name === Same AND Class === Same (non-empty).
+  // Keeps 1 original copy normal and highlights ONLY the extra duplicate copy/copies in RED.
   const duplicateMap = useMemo(() => {
     const norm = (val: string) => val.trim().toLowerCase().replace(/\s+/g, ' ');
     const map = new Map<string, { count: number; reason: string }>();
-    const n = students.length;
-    if (n < 2) return map;
+    if (students.length < 2) return map;
 
-    const parent = Array.from({ length: n }, (_, i) => i);
-    const findRoot = (i: number): number => {
-      let cur = i;
-      while (parent[cur] !== cur) {
-        parent[cur] = parent[parent[cur]];
-        cur = parent[cur];
-      }
-      return cur;
-    };
-    const union = (a: number, b: number) => {
-      const ra = findRoot(a);
-      const rb = findRoot(b);
-      if (ra !== rb) parent[rb] = ra;
-    };
-
-    const reasonsByPair = new Map<number, string>();
-
-    // 1. Match duplicates by Class + Student Name (+ compatible Father Name)
-    const byClassAndName = new Map<string, number[]>();
-    for (let i = 0; i < n; i += 1) {
-      const nameKey = norm(students[i].name);
-      if (!nameKey) continue;
-      const clsKey = normalizeClassName(students[i].className);
-      const key = `${clsKey}|||${nameKey}`;
-      const list = byClassAndName.get(key) ?? [];
-      list.push(i);
-      byClassAndName.set(key, list);
-    }
-
-    for (const [, indices] of byClassAndName.entries()) {
-      if (indices.length < 2) continue;
-      for (let a = 0; a < indices.length; a += 1) {
-        const idxA = indices[a];
-        const fA = norm(students[idxA].fatherName);
-        for (let b = a + 1; b < indices.length; b += 1) {
-          const idxB = indices[b];
-          const fB = norm(students[idxB].fatherName);
-          if (!fA || !fB || fA === fB) {
-            union(idxA, idxB);
-            reasonsByPair.set(idxA, 'Duplicate Student Entry');
-            reasonsByPair.set(idxB, 'Duplicate Student Entry');
-          }
-        }
-      }
-    }
-
-    // 2. Match duplicates by non-empty Admission No.
-    const byAdm = new Map<string, number[]>();
-    for (let i = 0; i < n; i += 1) {
-      const adm = norm(students[i].admissionNo);
-      if (!adm) continue;
-      const list = byAdm.get(adm) ?? [];
-      list.push(i);
-      byAdm.set(adm, list);
-    }
-    for (const [, indices] of byAdm.entries()) {
-      if (indices.length < 2) continue;
-      for (let k = 1; k < indices.length; k += 1) {
-        union(indices[0], indices[k]);
-        reasonsByPair.set(indices[0], 'Duplicate Admission No.');
-        reasonsByPair.set(indices[k], 'Duplicate Admission No.');
-      }
-    }
-
-    // Group connected components and keep 1 primary record normal; mark only extra copies red
-    const clusters = new Map<number, number[]>();
-    for (let i = 0; i < n; i += 1) {
-      const root = findRoot(i);
-      const list = clusters.get(root) ?? [];
-      list.push(i);
-      clusters.set(root, list);
+    const groups = new Map<string, StudentRecord[]>();
+    for (const s of students) {
+      const fullName = norm(s.name);
+      const fatherName = norm(s.fatherName);
+      const clsKey = normalizeClassName(s.className);
+      // Require full name, father's name, and class all present & exact match
+      if (!fullName || !fatherName || !clsKey) continue;
+      const key = `${clsKey}|||${fullName}|||${fatherName}`;
+      const list = groups.get(key) ?? [];
+      list.push(s);
+      groups.set(key, list);
     }
 
     const scoreRecord = (s: StudentRecord) => {
       const hasResult = findMatchingStudentResult(s, results) ? 10 : 0;
       const filledFields =
         (s.admissionNo.trim() ? 1 : 0) +
-        (s.fatherName.trim() ? 1 : 0) +
         (s.motherName.trim() ? 1 : 0) +
         (s.phone.trim() ? 1 : 0) +
         (s.rollNo.trim() ? 1 : 0);
       return hasResult + filledFields;
     };
 
-    for (const [, indices] of clusters.entries()) {
-      if (indices.length < 2) continue;
-      // Sort so index 0 is the best/original copy to keep normal
-      const sorted = [...indices].sort((ia, ib) => {
-        const a = students[ia];
-        const b = students[ib];
+    for (const [, group] of groups.entries()) {
+      if (group.length < 2) continue;
+      const sorted = [...group].sort((a, b) => {
         const scoreDiff = scoreRecord(b) - scoreRecord(a);
         if (scoreDiff !== 0) return scoreDiff;
         const rollDiff = a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
@@ -319,12 +266,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         return a.id.localeCompare(b.id);
       });
 
-      // Keep sorted[0] normal; mark only sorted[1..end] as RED duplicates
+      // Keep sorted[0] normal; highlight ONLY extra copy/copies (sorted[1..end]) in RED
       for (let k = 1; k < sorted.length; k += 1) {
-        const dupStudent = students[sorted[k]];
-        map.set(dupStudent.id, {
+        map.set(sorted[k].id, {
           count: sorted.length,
-          reason: reasonsByPair.get(sorted[k]) || 'Duplicate Student Entry',
+          reason: 'Same Full Name, Father Name & Class',
         });
       }
     }
@@ -892,7 +838,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         }`}
                       >
                         {(() => {
-                          const existingRes = findMatchingStudentResult(s, results);
+                          const studentResults = findAllMatchingStudentResults(s, results);
+                          const existingRes = studentResults[0];
                           return (
                             <span className="inline-flex flex-wrap items-center gap-1.5">
                               <span>{s.name}</span>
@@ -905,12 +852,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 </span>
                               )}
                               {existingRes && (
-                                <span
-                                  title={`Result Created (${existingRes.examName} · ${existingRes.grade})`}
-                                  className="inline-flex items-center text-emerald-600"
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewingResultState({
+                                      student: s,
+                                      studentResults,
+                                      activeIndex: 0,
+                                    })
+                                  }
+                                  title={`View Result (${existingRes.examName} · ${existingRes.percentage.toFixed(1)}%)`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold cursor-pointer"
                                 >
-                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                </span>
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  {existingRes.percentage.toFixed(0)}%
+                                </button>
                               )}
                             </span>
                           );
@@ -965,23 +921,35 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             <Trash2 className="w-4 h-4" />
                           </button>
                           {(() => {
-                            const hasResult = Boolean(findMatchingStudentResult(s, results));
+                            const studentResults = findAllMatchingStudentResults(s, results);
+                            const hasResult = studentResults.length > 0;
+                            if (hasResult) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewingResultState({
+                                      student: s,
+                                      studentResults,
+                                      activeIndex: 0,
+                                    })
+                                  }
+                                  title="View Saved Result Card right here"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-md cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 whitespace-nowrap"
+                                >
+                                  <Trophy className="w-3.5 h-3.5" />
+                                  View Result
+                                </button>
+                              );
+                            }
                             return (
                               <button
                                 type="button"
                                 onClick={() => onMakeResultForStudent(s)}
-                                title={hasResult ? 'Result Created — Open Result Card' : 'Create Result Card'}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md cursor-pointer ${
-                                  hasResult
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-blue-50 text-[#0e2a82] hover:bg-blue-100'
-                                }`}
+                                title="Create Result Card"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md cursor-pointer bg-blue-50 text-[#0e2a82] hover:bg-blue-100 whitespace-nowrap"
                               >
-                                {hasResult ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                ) : (
-                                  <FilePlus2 className="w-3.5 h-3.5" />
-                                )}
+                                <FilePlus2 className="w-3.5 h-3.5" />
                                 Result
                               </button>
                             );
@@ -1072,6 +1040,60 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
                 <div className="font-semibold text-slate-800 mt-0.5">{viewingStudent.session}</div>
               </div>
+
+              {(() => {
+                const stuResults = findAllMatchingStudentResults(viewingStudent, results);
+                if (stuResults.length === 0) return null;
+                return (
+                  <div className="col-span-2 pt-2 border-t border-slate-100 space-y-2">
+                    <div className="text-[11px] font-bold uppercase text-emerald-700 flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5" />
+                      Saved Results ({stuResults.length})
+                    </div>
+                    <div className="space-y-1.5">
+                      {stuResults.map((res, idx) => (
+                        <div
+                          key={res.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50/70 border border-emerald-200"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">
+                              {res.examName} ({res.session})
+                            </div>
+                            <div className="text-[11px] text-slate-600 tabular-nums">
+                              Marks: {res.totalObtained}/{res.totalMax} · {res.percentage.toFixed(1)}% ·{' '}
+                              <span
+                                className={
+                                  res.status === 'Pass'
+                                    ? 'font-bold text-emerald-700'
+                                    : 'font-bold text-red-700'
+                                }
+                              >
+                                {res.status}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = viewingStudent;
+                              setViewingStudent(null);
+                              setViewingResultState({
+                                student: target,
+                                studentResults: stuResults,
+                                activeIndex: idx,
+                              });
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer shrink-0"
+                          >
+                            View Result
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -1113,6 +1135,108 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Direct Student Result Viewer Modal (inside Students section) */}
+      {viewingResultState && (() => {
+        const activeRes =
+          viewingResultState.studentResults[viewingResultState.activeIndex] ||
+          viewingResultState.studentResults[0];
+        if (!activeRes) return null;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+            onClick={() => setViewingResultState(null)}
+          >
+            <div
+              className="bg-white rounded-2xl max-w-4xl w-full max-h-[94vh] shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="no-print px-4 sm:px-5 py-3.5 bg-[#0e2a82] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-extrabold truncate">
+                    {viewingResultState.student.name} — Result Card
+                  </h3>
+                  <p className="text-[11px] text-blue-100 truncate">
+                    {activeRes.className} ({activeRes.section}) · Roll {activeRes.rollNo} ·{' '}
+                    {activeRes.examName} ({activeRes.session})
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Print
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = activeRes;
+                      setViewingResultState(null);
+                      onEditResult(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetStu = viewingResultState.student;
+                      setViewingResultState(null);
+                      onMakeResultForStudent(targetStu);
+                    }}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0e2a82] hover:bg-blue-50 text-xs font-bold cursor-pointer"
+                  >
+                    <FilePlus2 className="w-3.5 h-3.5" />
+                    New Exam
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewingResultState(null)}
+                    className="p-1.5 rounded-lg text-white/80 hover:bg-white/15 cursor-pointer"
+                    aria-label="Close result viewer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {viewingResultState.studentResults.length > 1 && (
+                <div className="no-print px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-2 overflow-x-auto">
+                  {viewingResultState.studentResults.map((res, idx) => (
+                    <button
+                      key={res.id}
+                      type="button"
+                      onClick={() =>
+                        setViewingResultState((prev) =>
+                          prev ? { ...prev, activeIndex: idx } : prev
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer border ${
+                        viewingResultState.activeIndex === idx
+                          ? 'bg-[#0e2a82] text-white border-[#0e2a82]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {res.examName} ({res.percentage.toFixed(1)}%)
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex-1 overflow-auto p-3 sm:p-5 bg-slate-100 flex justify-center">
+                <div className="w-full max-w-[780px] overflow-x-auto">
+                  <ReportCardPreview draft={activeRes} settings={settings} />
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Confirmation Modal for Single / Selected / All Delete */}
       {confirmAction && (

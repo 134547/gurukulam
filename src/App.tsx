@@ -8,6 +8,7 @@ import {
   Building2,
   CalendarCheck,
   ClipboardList,
+  FileSpreadsheet,
   GraduationCap,
   LayoutDashboard,
   LayoutGrid,
@@ -67,6 +68,7 @@ import {
 import { ActivityLogsView, ReportsView, SuperAdminView } from './components/AdminModules';
 import { ResultPdfUploadView } from './components/ResultPdfUploadView';
 import { SubjectsView } from './components/SubjectsView';
+import { ClasswiseResultView } from './components/ClasswiseResultView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 interface NavItem {
@@ -87,6 +89,7 @@ const SIDEBAR_ITEMS: NavItem[] = [
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'results', label: 'Results', icon: Trophy },
+  { id: 'result-view', label: 'Result View', icon: FileSpreadsheet },
   { id: 'grade', label: 'Grade', icon: Award },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
@@ -417,6 +420,16 @@ function SchoolPortalApp() {
             />
           )}
 
+          {activeTab === 'result-view' && (
+            <ClasswiseResultView
+              authUser={authUser}
+              results={results}
+              classes={classes}
+              settings={settings}
+              onEditResult={handleEditResult}
+            />
+          )}
+
           {activeTab === 'grade' && (
             <GradeView
               authUser={authUser}
@@ -476,6 +489,7 @@ function SchoolPortalApp() {
               }}
               onRefreshData={refreshData}
               onMakeResultForStudent={handleMakeResultForStudent}
+              onEditResult={handleEditResult}
             />
           )}
 

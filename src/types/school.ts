@@ -8,6 +8,7 @@ export type NavTab =
   | 'attendance'
   | 'examinations'
   | 'results'
+  | 'result-view'
   | 'grade'
   | 'upload'
   | 'result-maker'
@@ -547,31 +548,49 @@ export function todayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function findMatchingStudentResult(
+export function findAllMatchingStudentResults(
   student: StudentRecord,
   results: ResultCardRecord[],
   examName?: string
-): ResultCardRecord | undefined {
+): ResultCardRecord[] {
+  const norm = (val: string) => val.trim().toLowerCase().replace(/\s+/g, ' ');
   const normExam = examName?.trim().toUpperCase();
-  const normClass = student.className.trim().toLowerCase();
-  const normRoll = student.rollNo.trim().toLowerCase();
-  const normName = student.name.trim().toLowerCase();
+  const normClass = normalizeClassName(student.className);
+  const normRoll = norm(student.rollNo);
+  const normName = norm(student.name);
+  const normFather = norm(student.fatherName);
 
-  return results.find((r) => {
+  return results.filter((r) => {
     if (normExam && r.examName.trim().toUpperCase() !== normExam) {
       return false;
     }
     if (r.studentId && r.studentId === student.id) {
       return true;
     }
-    if (r.className.trim().toLowerCase() !== normClass) {
+    if (normalizeClassName(r.className) !== normClass) {
       return false;
     }
-    if (normRoll && r.rollNo.trim().toLowerCase() === normRoll) {
+    const rName = norm(r.studentName);
+    const rFather = norm(r.fatherName);
+    if (normName && rName === normName) {
+      if (normFather && rFather && normFather !== rFather) {
+        return false;
+      }
       return true;
     }
-    return Boolean(normName && r.studentName.trim().toLowerCase() === normName);
+    if (normRoll && norm(r.rollNo) === normRoll && (!normName || !rName || rName === normName)) {
+      return true;
+    }
+    return false;
   });
+}
+
+export function findMatchingStudentResult(
+  student: StudentRecord,
+  results: ResultCardRecord[],
+  examName?: string
+): ResultCardRecord | undefined {
+  return findAllMatchingStudentResults(student, results, examName)[0];
 }
 
 export const REPORT_CARD_HEADER_URL = '/assets/report-card/header-banner.png';
