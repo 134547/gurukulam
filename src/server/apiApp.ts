@@ -230,8 +230,15 @@ function isClassAllowedForUser(user: AuthUser, targetClass: string): boolean {
 }
 
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY,
+  ];
+  const apiKey = candidates
+    .map((v) => v?.trim() || '')
+    .find((v) => v.length > 0 && v !== 'MY_GEMINI_API_KEY');
+  if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
     httpOptions: {

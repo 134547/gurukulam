@@ -261,3 +261,9 @@ INSERT INTO public.examinations (
   ('exm_half_yearly', 'super_admin_primary', 'Half Yearly Examination', '2026-27', '2026-10-15', 'All Classes', 'Upcoming', TO_CHAR(NOW(), 'DD Mon YYYY, HH12:MI AM'), TO_CHAR(NOW(), 'DD Mon YYYY, HH12:MI AM')),
   ('exm_final_year', 'super_admin_primary', 'Final Year Examination', '2026-27', '2027-03-15', 'All Classes', 'Upcoming', TO_CHAR(NOW(), 'DD Mon YYYY, HH12:MI AM'), TO_CHAR(NOW(), 'DD Mon YYYY, HH12:MI AM'))
 ON CONFLICT (id) DO NOTHING;
+
+-- Ensure private Supabase Storage bucket exists for Super Admin uploaded Result PDFs
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('result-pdfs', 'result-pdfs', FALSE, 10485760)
+ON CONFLICT (id) DO NOTHING;
+
