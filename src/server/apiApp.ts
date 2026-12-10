@@ -1900,6 +1900,142 @@ app.post('/api/extract-students', requireAuth, async (req: AuthedRequest, res) =
   }
 });
 
+// ---------- PDF / IMAGE / FILE MARKS EXTRACTION ----------
+
+app.post('/api/extract-marks', requireAuth, async (req: AuthedRequest, res) => {
+  const rawMime = String(req.body?.mimeType || '').toLowerCase();
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  const base64Data = String(req.body?.base64Data || '');
+  const fileName = sanitizeStr(String(req.body?.fileName || ''), 120);
+  const studentName = sanitizeStr(String(req.body?.studentName || ''), 120);
+  const rollNo = sanitizeStr(String(req.body?.rollNo || ''), 25);
+  const rawSubjects = Array.isArray(req.body?.targetSubjects)
+    ? (req.body.targetSubjects as unknown[])
+        .map((s) => sanitizeStr(String(s || ''), 80))
+        .filter(Boolean)
+        .slice(0, 30)
+    : [];
+
+  const allowedMimes = [
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'text/csv',
+    'text/plain',
+  ];
+
+  if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
+    res.status(400).json({
+      error: 'Please upload a valid Excel, CSV, PDF, PNG, JPG, or WebP file under 10MB.',
+    });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error:
+        'Gemini API key is not configured on the server. Use Excel/CSV upload or configure GEMINI_API_KEY in Secrets for PDF/Image marksheets.',
+    });
+    return;
+  }
+
+  try {
+    const isTextDoc = mimeType === 'text/csv' || mimeType === 'text/plain';
+    const textBody = isTextDoc
+      ? Buffer.from(base64Data, 'base64').toString('utf8').slice(0, 120_000)
+      : '';
+
+    const subjectHint =
+      rawSubjects.length > 0
+        ? `Target subjects on this report card are: ${rawSubjects.join(', ')}. Map synonyms/abbreviations (e.g. Eng->English, Hin->Hindi, Math->Maths, Skt->Sanskrit, Sci->Science, S.St/Social->Social Science, Comp->Computer, GK->G.K, EVS->E.V.S, Drawing->Art, PT/PE->P.T) to the closest target subject name when matching. `
+        : '';
+
+    const studentHint =
+      studentName || rollNo
+        ? `If this document contains multiple students (like a class marks register), extract ONLY the marks for student "${studentName || 'Unknown'}" (Roll No: "${rollNo || 'Unknown'}"). If it is a single-student marksheet, extract all subjects shown. `
+        : 'If this document contains a single student marksheet, extract all subject marks shown. If it has multiple students, extract the first student row. ';
+
+    const promptText =
+      `Extract subject-wise marks from this school marksheet/register (file: "${fileName || 'marks_file'}"). ` +
+      subjectHint +
+      studentHint +
+      'ONLY include subjects that have an explicit numeric obtained mark in the document. ' +
+      'Do NOT guess or invent marks for missing, blank, or absent subjects — simply omit them. ' +
+      'Include maxMarks ONLY if explicitly stated in the document (otherwise set maxMarks to 0). ' +
+      'Return clean JSON with marks array.';
+
+    const parts = isTextDoc
+      ? [{ text: `${promptText}\n\nDOCUMENT CONTENT:\n${textBody}` }]
+      : [{ text: promptText }, { inlineData: { mimeType, data: base64Data } }];
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [{ role: 'user', parts }],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            matchedStudentName: { type: Type.STRING },
+            marks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  subject: { type: Type.STRING },
+                  obtainedMarks: { type: Type.NUMBER },
+                  maxMarks: { type: Type.NUMBER },
+                },
+                required: ['subject', 'obtainedMarks'],
+              },
+            },
+          },
+          required: ['marks'],
+        },
+      },
+    });
+
+    const rawText = String(response.text || '{}')
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsed = JSON.parse(rawText || '{}') as {
+      matchedStudentName?: unknown;
+      marks?: Array<Record<string, unknown>>;
+    };
+
+    const rawList = Array.isArray(parsed?.marks) ? parsed.marks : [];
+    const normalized = rawList
+      .filter((item) => {
+        const name = sanitizeStr(String(item?.subject || ''), 80);
+        const obt = Number(item?.obtainedMarks);
+        return name.length > 0 && Number.isFinite(obt) && obt >= 0;
+      })
+      .map((item) => {
+        const maxNum = Number(item?.maxMarks);
+        const obtNum = clampNum(Number(item.obtainedMarks), 0, 1000);
+        return {
+          subject: sanitizeStr(String(item.subject || ''), 80),
+          obtainedMarks: Math.round(obtNum * 100) / 100,
+          maxMarks:
+            Number.isFinite(maxNum) && maxNum > 0 && maxNum <= 1000
+              ? Math.round(maxNum * 100) / 100
+              : undefined,
+        };
+      });
+
+    res.json({
+      matchedStudentName: sanitizeStr(String(parsed?.matchedStudentName || ''), 120),
+      marks: normalized,
+    });
+  } catch (err) {
+    console.error('Marks extraction error:', err);
+    res.status(502).json({ error: 'Could not extract marks from the uploaded file.' });
+  }
+});
+
 // ---------- SAMPLE SEED / RESET ----------
 
 app.post('/api/admin/seed-sample', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {

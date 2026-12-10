@@ -5,10 +5,12 @@ import {
   ArrowLeft,
   Check,
   Download,
+  Loader2,
   Plus,
   Printer,
   Save,
   Trash2,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -31,6 +33,36 @@ import {
 } from '../types/school';
 import { CircularProgressRing } from './CircularProgressRing';
 import { ReportCardDraft, ReportCardPreview } from './ReportCardPreview';
+import {
+  excelFileToPlainText,
+  ExtractedSubjectMark,
+  extractMarksFromFileApi,
+  matchSubjectIndex,
+  ParsedStudentMarksRow,
+  parseMarksFromExcel,
+} from '../services/apiClient';
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Could not read file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
 
 interface ResultCardMakerProps {
   authUser: AuthUser;
@@ -145,6 +177,14 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [uploadingMarks, setUploadingMarks] = useState(false);
+  const [marksUploadInfo, setMarksUploadInfo] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [uploadedSheetRows, setUploadedSheetRows] = useState<ParsedStudentMarksRow[]>([]);
+  const [uploadedSheetFileName, setUploadedSheetFileName] = useState('');
+  const marksFileInputRef = useRef<HTMLInputElement | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -274,21 +314,214 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     setFeedback({ type: 'success', text: `Loaded saved result for ${res.studentName}.` });
   };
 
+  const applyExtractedMarksToDraft = (
+    extractedMarks: ExtractedSubjectMark[],
+    sourceLabel: string
+  ) => {
+    const targetNames = draft.subjects.map((s) => s.name);
+    const updatesByIdx = new Map<number, ExtractedSubjectMark>();
+
+    for (const item of extractedMarks) {
+      const idx = matchSubjectIndex(item.subject, targetNames);
+      if (idx >= 0 && Number.isFinite(item.obtainedMarks) && item.obtainedMarks >= 0) {
+        updatesByIdx.set(idx, item);
+      }
+    }
+
+    if (updatesByIdx.size === 0) {
+      setMarksUploadInfo({
+        type: 'error',
+        text: 'File mein koi matching subject marks nahi mile. Subject ke naam check karein.',
+      });
+      return;
+    }
+
+    setDraft((prev) => ({
+      ...prev,
+      subjects: prev.subjects.map((sub, idx) => {
+        const hit = updatesByIdx.get(idx);
+        if (!hit) return sub; // Jo subject file mein nahi hai usse untouched chod do
+        const nextMax =
+          hit.maxMarks && hit.maxMarks >= hit.obtainedMarks ? hit.maxMarks : sub.maxMarks;
+        const clampedObt = nextMax > 0 ? Math.min(nextMax, hit.obtainedMarks) : hit.obtainedMarks;
+        return {
+          ...sub,
+          maxMarks: nextMax,
+          obtainedMarks: clampedObt,
+        };
+      }),
+    }));
+
+    const filledCount = updatesByIdx.size;
+    const remainingCount = Math.max(0, draft.subjects.length - filledCount);
+    setMarksUploadInfo({
+      type: 'success',
+      text: `${filledCount} subject(s) ke marks fill ho gaye (${sourceLabel})${
+        remainingCount > 0 ? ` · ${remainingCount} baki chod diye gaye` : ''
+      }.`,
+    });
+  };
+
+  const handleUploadMarksFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setMarksUploadInfo(null);
+    setUploadingMarks(true);
+
+    try {
+      const ext = file.name.toLowerCase().split('.').pop() || '';
+      const isExcel = ['xlsx', 'xls', 'csv', 'tsv', 'ods'].includes(ext);
+      const isPdfOrImage =
+        file.type === 'application/pdf' ||
+        file.type.startsWith('image/') ||
+        ['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(ext);
+      const targetSubjects = draft.subjects.map((s) => s.name).filter(Boolean);
+
+      if (isExcel) {
+        const parsed = await parseMarksFromExcel(file, targetSubjects, {
+          studentName: draft.studentName,
+          rollNo: draft.rollNo,
+        });
+
+        if (parsed.studentRows.length > 1) {
+          setUploadedSheetRows(parsed.studentRows);
+          setUploadedSheetFileName(file.name);
+        } else {
+          setUploadedSheetRows([]);
+          setUploadedSheetFileName('');
+        }
+
+        if (parsed.marks.length > 0) {
+          applyExtractedMarksToDraft(parsed.marks, parsed.matchedStudentLabel || file.name);
+        } else if (parsed.studentRows.length > 1) {
+          setMarksUploadInfo({
+            type: 'success',
+            text: `${parsed.studentRows.length} students mile (${file.name}). Neeche se student choose karein marks fill karne ke liye.`,
+          });
+        } else {
+          // AI fallback for unusual spreadsheet layouts
+          const plainCsv = await excelFileToPlainText(file);
+          if (plainCsv.trim().length > 0) {
+            const aiRes = await extractMarksFromFileApi({
+              mimeType: 'text/csv',
+              base64Data: utf8ToBase64(plainCsv),
+              fileName: file.name,
+              targetSubjects,
+              studentName: draft.studentName,
+              rollNo: draft.rollNo,
+            });
+            applyExtractedMarksToDraft(aiRes.marks, aiRes.matchedStudentName || file.name);
+          } else {
+            setMarksUploadInfo({
+              type: 'error',
+              text: 'Is file mein koi subject marks detect nahi hue.',
+            });
+          }
+        }
+      } else if (isPdfOrImage) {
+        if (file.size > 10 * 1024 * 1024) {
+          throw new Error('File 10MB se kam honi chahiye.');
+        }
+        setUploadedSheetRows([]);
+        setUploadedSheetFileName('');
+        const mimeType =
+          file.type ||
+          (ext === 'pdf'
+            ? 'application/pdf'
+            : ext === 'png'
+              ? 'image/png'
+              : ext === 'webp'
+                ? 'image/webp'
+                : 'image/jpeg');
+        const base64Data = await fileToBase64(file);
+        const aiRes = await extractMarksFromFileApi({
+          mimeType,
+          base64Data,
+          fileName: file.name,
+          targetSubjects,
+          studentName: draft.studentName,
+          rollNo: draft.rollNo,
+        });
+        applyExtractedMarksToDraft(aiRes.marks, aiRes.matchedStudentName || file.name);
+      } else {
+        throw new Error('Excel (.xlsx, .xls, .csv), PDF ya Image (.jpg, .png) upload karein.');
+      }
+    } catch (err) {
+      setMarksUploadInfo({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Marks file read nahi ho saki.',
+      });
+    } finally {
+      setUploadingMarks(false);
+      e.target.value = '';
+    }
+  };
+
   const handlePickStudent = (studentId: string) => {
     setLinkedStudentId(studentId);
     const found = students.find((s) => s.id === studentId);
     if (!found) return;
-    setDraft((prev) => ({
-      ...prev,
-      studentName: found.name,
-      className: found.className,
-      section: found.section,
-      admissionNo: found.admissionNo,
-      rollNo: found.rollNo,
-      fatherName: found.fatherName,
-      motherName: found.motherName,
-      session: found.session || prev.session,
-    }));
+
+    let matchedRow: ParsedStudentMarksRow | undefined;
+    if (uploadedSheetRows.length > 0) {
+      const hintName = found.name.trim().toLowerCase();
+      const hintRoll = found.rollNo.trim().toLowerCase().replace(/^0+/, '');
+      matchedRow = uploadedSheetRows.find((row) => {
+        const rName = row.studentName.trim().toLowerCase();
+        const rRoll = row.rollNo.trim().toLowerCase().replace(/^0+/, '');
+        if (hintName && rName && rName === hintName) return true;
+        if (hintRoll && rRoll && rRoll === hintRoll) return true;
+        return false;
+      });
+    }
+
+    setDraft((prev) => {
+      let nextSubjects = prev.subjects;
+      if (matchedRow && matchedRow.marks.length > 0) {
+        const targetNames = prev.subjects.map((s) => s.name);
+        const updatesByIdx = new Map<number, ExtractedSubjectMark>();
+        for (const item of matchedRow.marks) {
+          const idx = matchSubjectIndex(item.subject, targetNames);
+          if (idx >= 0 && Number.isFinite(item.obtainedMarks) && item.obtainedMarks >= 0) {
+            updatesByIdx.set(idx, item);
+          }
+        }
+        nextSubjects = prev.subjects.map((sub, idx) => {
+          const hit = updatesByIdx.get(idx);
+          if (!hit) return { ...sub, obtainedMarks: 0 };
+          const nextMax =
+            hit.maxMarks && hit.maxMarks >= hit.obtainedMarks ? hit.maxMarks : sub.maxMarks;
+          const clampedObt = nextMax > 0 ? Math.min(nextMax, hit.obtainedMarks) : hit.obtainedMarks;
+          return { ...sub, maxMarks: nextMax, obtainedMarks: clampedObt };
+        });
+      }
+      return {
+        ...prev,
+        studentName: found.name,
+        className: found.className,
+        section: found.section,
+        admissionNo: found.admissionNo,
+        rollNo: found.rollNo,
+        fatherName: found.fatherName,
+        motherName: found.motherName,
+        session: found.session || prev.session,
+        subjects: nextSubjects,
+      };
+    });
+
+    if (matchedRow) {
+      const targetNames = draft.subjects.map((s) => s.name);
+      const matchedCount = matchedRow.marks.filter(
+        (m) => matchSubjectIndex(m.subject, targetNames) >= 0
+      ).length;
+      const remainingCount = Math.max(0, draft.subjects.length - matchedCount);
+      setMarksUploadInfo({
+        type: 'success',
+        text: `${matchedCount} subject(s) auto-filled for ${found.name} (${uploadedSheetFileName})${
+          remainingCount > 0 ? ` · ${remainingCount} baki chod diye gaye` : ''
+        }.`,
+      });
+    }
   };
 
   const handleResetNew = () => {
@@ -296,6 +529,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     setLinkedStudentId('');
     setConfirmDelete(false);
     setFeedback(null);
+    setMarksUploadInfo(null);
     setDraft(buildEmptyDraft(settings, authUser, null));
     onNew();
   };
@@ -684,6 +918,83 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
 
           {/* Card 2: Subject Marks Editor + Live Summary */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
+            <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+              <span className="text-xs font-extrabold text-slate-800">Subject Marks</span>
+              <div>
+                <input
+                  ref={marksFileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv,.ods,.pdf,image/png,image/jpeg,image/webp"
+                  onChange={handleUploadMarksFile}
+                  disabled={uploadingMarks}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingMarks}
+                  onClick={() => marksFileInputRef.current?.click()}
+                  title="Upload Excel, CSV, PDF, or Image to auto-fill matching subject marks"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0e2a82] hover:bg-[#0b2166] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {uploadingMarks ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  {uploadingMarks ? 'Reading Marks...' : 'Upload Marks'}
+                </button>
+              </div>
+            </div>
+
+            {uploadedSheetRows.length > 1 && (
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 shrink-0">
+                  Sheet Row:
+                </span>
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const idx = Number(e.target.value);
+                    if (Number.isInteger(idx) && uploadedSheetRows[idx]) {
+                      const picked = uploadedSheetRows[idx];
+                      applyExtractedMarksToDraft(
+                        picked.marks,
+                        picked.label || uploadedSheetFileName
+                      );
+                    }
+                  }}
+                  className="flex-1 min-w-0 h-7 px-2 text-[11px] font-semibold bg-white border border-slate-200 rounded text-slate-800"
+                >
+                  <option value="">-- Select student from {uploadedSheetFileName} --</option>
+                  {uploadedSheetRows.map((row, idx) => (
+                    <option key={`${row.label}-${idx}`} value={idx}>
+                      {row.label} ({row.marks.length} subjects)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {marksUploadInfo && (
+              <div
+                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold ${
+                  marksUploadInfo.type === 'success'
+                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                    : 'bg-red-50 border border-red-200 text-red-700'
+                }`}
+              >
+                <span>{marksUploadInfo.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setMarksUploadInfo(null)}
+                  className="p-0.5 hover:opacity-70 cursor-pointer shrink-0"
+                  aria-label="Dismiss marks upload notice"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-[1fr_54px_62px_72px_24px] gap-1.5 text-[11px] font-bold text-slate-500 px-0.5">
               <span>Subject</span>
               <span className="text-center">Max</span>

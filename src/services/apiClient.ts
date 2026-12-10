@@ -969,3 +969,417 @@ export function downloadStudentExcelTemplate(): void {
   XLSX.writeFile(wb, 'SV_Gurukulam_Students_Template.xlsx');
 }
 
+export interface ExtractedSubjectMark {
+  subject: string;
+  obtainedMarks: number;
+  maxMarks?: number;
+}
+
+export interface ParsedStudentMarksRow {
+  label: string;
+  studentName: string;
+  rollNo: string;
+  marks: ExtractedSubjectMark[];
+}
+
+export interface ParsedMarksFileResult {
+  marks: ExtractedSubjectMark[];
+  matchedStudentLabel: string;
+  studentRows: ParsedStudentMarksRow[];
+}
+
+const SUBJECT_ALIAS_GROUPS: string[][] = [
+  ['english', 'eng', 'englit', 'englishlit', 'englishliterature', 'englishgrammar', 'enggrammar'],
+  ['hindi', 'hin', 'hindilit', 'hindigrammar', 'हिंदी', 'हिन्दी'],
+  ['maths', 'math', 'mathematics', 'mat', 'गणित'],
+  ['sanskrit', 'sans', 'skt', 'संस्कृत'],
+  ['science', 'sci', 'gen science', 'generalscience', 'vigyan', 'विज्ञान'],
+  ['socialscience', 'socialstudies', 'sst', 'soc', 'social', 'socialsci', 'samajik', 'samajikvigyan'],
+  ['computer', 'comp', 'computerscience', 'cs', 'it', 'ict', 'कंप्यूटर'],
+  ['gk', 'generalknowledge', 'genknowledge', 'सामान्यज्ञान'],
+  ['evs', 'environmentalstudies', 'environment', 'environmentalscience', 'पर्यावरण'],
+  ['art', 'drawing', 'artcraft', 'artandcraft', 'craft', 'kala', 'चित्रकला'],
+  ['pt', 'physicaltraining', 'physicaleducation', 'pe', 'games', 'sports', 'yoga'],
+  ['urdu', 'urd', 'उर्दू'],
+  ['moralscience', 'moral', 'msc', 'valueeducation', 'gkms'],
+];
+
+function normalizeSubjectKey(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/\b(max|marks?|obt|obtained|theory|practical|paper|sub|subject|\d+)\b/g, ' ')
+    .replace(/[^a-z0-9\u0900-\u097f]+/g, '')
+    .trim();
+}
+
+function getCanonicalSubjectGroup(key: string): number {
+  if (!key) return -1;
+  for (let i = 0; i < SUBJECT_ALIAS_GROUPS.length; i += 1) {
+    if (SUBJECT_ALIAS_GROUPS[i].includes(key)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+export function matchSubjectIndex(detectedName: string, targetSubjects: string[]): number {
+  const detKey = normalizeSubjectKey(detectedName);
+  if (!detKey) return -1;
+
+  // 1. Exact normalized match
+  for (let i = 0; i < targetSubjects.length; i += 1) {
+    if (normalizeSubjectKey(targetSubjects[i]) === detKey) return i;
+  }
+
+  // 2. Known school subject alias group match (e.g. Eng -> English, S.St -> Social Science)
+  const detGroup = getCanonicalSubjectGroup(detKey);
+  if (detGroup >= 0) {
+    for (let i = 0; i < targetSubjects.length; i += 1) {
+      if (getCanonicalSubjectGroup(normalizeSubjectKey(targetSubjects[i])) === detGroup) {
+        return i;
+      }
+    }
+  }
+
+  // 3. Safe substring match for longer names (>= 4 chars)
+  if (detKey.length >= 4) {
+    for (let i = 0; i < targetSubjects.length; i += 1) {
+      const targetKey = normalizeSubjectKey(targetSubjects[i]);
+      if (targetKey.length >= 4 && (targetKey.includes(detKey) || detKey.includes(targetKey))) {
+        return i;
+      }
+    }
+  }
+
+  return -1;
+}
+
+function parseNumericMarkCell(val: unknown): { obtained: number; max?: number } | null {
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val) || val < 0 || val > 1000) return null;
+    return { obtained: Math.round(val * 100) / 100 };
+  }
+  const s = String(val ?? '').trim();
+  if (!s) return null;
+  // Ignore absent / dash / N/A markers so remaining subjects stay untouched
+  if (/^(?:-|—|–|ab|abs|absent|na|n\/a|nil|null|blank|\.+)$/i.test(s)) return null;
+
+  // Handle "42/50" or "78 / 100"
+  const fracMatch = s.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+  if (fracMatch) {
+    const obt = Number(fracMatch[1]);
+    const max = Number(fracMatch[2]);
+    if (Number.isFinite(obt) && obt >= 0 && obt <= 1000) {
+      return {
+        obtained: Math.round(obt * 100) / 100,
+        max: Number.isFinite(max) && max > 0 && max <= 1000 ? Math.round(max * 100) / 100 : undefined,
+      };
+    }
+  }
+
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const num = Number(s);
+    if (Number.isFinite(num) && num >= 0 && num <= 1000) {
+      return { obtained: Math.round(num * 100) / 100 };
+    }
+  }
+
+  return null;
+}
+
+function extractMaxFromHeader(header: string): number | undefined {
+  const m = header.match(/(?:\(|\/|\bmax\b|\bfm\b|\bf\.m\.?\b)\s*[:=-]?\s*(\d{2,3})\s*\)?/i);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n >= 10 && n <= 1000 ? n : undefined;
+}
+
+export async function parseMarksFromExcel(
+  file: File,
+  targetSubjects: string[],
+  studentHint?: { studentName?: string; rollNo?: string }
+): Promise<ParsedMarksFileResult> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array' });
+
+  const allStudentRows: ParsedStudentMarksRow[] = [];
+  const directSubjectMarks: ExtractedSubjectMark[] = [];
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+    const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: '',
+      blankrows: false,
+    });
+    if (grid.length === 0) continue;
+
+    // Strategy 1: Wide table (columns are subjects: Roll | Name | English | Hindi | Maths ...)
+    let bestHeaderRow = -1;
+    let bestSubjectCols: Array<{ colIdx: number; subjectName: string; headerMax?: number }> = [];
+
+    const scanLimit = Math.min(grid.length, 15);
+    for (let r = 0; r < scanLimit; r += 1) {
+      const row = grid[r];
+      if (!Array.isArray(row)) continue;
+      const matchedCols: Array<{ colIdx: number; subjectName: string; headerMax?: number }> = [];
+      for (let c = 0; c < row.length; c += 1) {
+        const cellText = String(row[c] ?? '').trim();
+        if (!cellText || cellText.length > 60) continue;
+        // Skip obvious non-subject metadata columns
+        if (
+          /^(s\.?\s*no|sr\.?\s*no|sl\.?\s*no|roll|name|student|father|mother|class|sec|section|total|percent|%|grade|status|rank|result|remark|adm|admission)$/i.test(
+            cellText
+          )
+        ) {
+          continue;
+        }
+        const matchIdx = matchSubjectIndex(cellText, targetSubjects);
+        if (matchIdx >= 0) {
+          matchedCols.push({
+            colIdx: c,
+            subjectName: targetSubjects[matchIdx],
+            headerMax: extractMaxFromHeader(cellText),
+          });
+        }
+      }
+      if (matchedCols.length >= 2 && matchedCols.length > bestSubjectCols.length) {
+        bestHeaderRow = r;
+        bestSubjectCols = matchedCols;
+      }
+    }
+
+    if (bestHeaderRow >= 0 && bestSubjectCols.length >= 2) {
+      const headerCells = (grid[bestHeaderRow] as unknown[]).map((h) => String(h ?? '').trim());
+      const nameCol = headerCells.findIndex((h) =>
+        /(student|pupil|candidate|^\s*name\s*$|full\s*name)/i.test(h) && !/father|mother/i.test(h)
+      );
+      const rollCol = headerCells.findIndex((h) => /\b(roll|r\.?\s*no)\b/i.test(h));
+
+      // Check if the row immediately below header is a "Max Marks / Full Marks" row
+      let dataStartRow = bestHeaderRow + 1;
+      const rowMaxMap = new Map<number, number>();
+      if (dataStartRow < grid.length) {
+        const nextRow = grid[dataStartRow];
+        const rowLabel = Array.isArray(nextRow)
+          ? nextRow
+              .slice(0, 4)
+              .map((v) => String(v ?? '').trim())
+              .join(' ')
+          : '';
+        if (/(max|full|f\.?\s*m\.?|total\s*marks)/i.test(rowLabel)) {
+          for (const sc of bestSubjectCols) {
+            const parsed = parseNumericMarkCell(nextRow[sc.colIdx]);
+            if (parsed && parsed.obtained >= 10) {
+              rowMaxMap.set(sc.colIdx, parsed.obtained);
+            }
+          }
+          dataStartRow += 1;
+        }
+      }
+
+      for (let r = dataStartRow; r < grid.length; r += 1) {
+        const row = grid[r];
+        if (!Array.isArray(row)) continue;
+        const marks: ExtractedSubjectMark[] = [];
+        for (const sc of bestSubjectCols) {
+          const parsed = parseNumericMarkCell(row[sc.colIdx]);
+          if (parsed) {
+            marks.push({
+              subject: sc.subjectName,
+              obtainedMarks: parsed.obtained,
+              maxMarks: parsed.max ?? rowMaxMap.get(sc.colIdx) ?? sc.headerMax,
+            });
+          }
+        }
+        if (marks.length === 0) continue;
+
+        const sName = nameCol >= 0 ? String(row[nameCol] ?? '').trim() : '';
+        const sRoll = rollCol >= 0 ? String(row[rollCol] ?? '').trim() : '';
+        if (/^(total|average|avg|max|min|highest|lowest)$/i.test(sName)) continue;
+
+        const labelParts = [
+          sName || `Row ${r + 1}`,
+          sRoll ? `Roll ${sRoll}` : '',
+          workbook.SheetNames.length > 1 ? sheetName : '',
+        ].filter(Boolean);
+
+        allStudentRows.push({
+          label: labelParts.join(' · '),
+          studentName: sName,
+          rollNo: sRoll,
+          marks,
+        });
+      }
+      continue;
+    }
+
+    // Strategy 2: Vertical table (each row is a subject: Subject | Max Marks | Obtained Marks)
+    let subjectCol = -1;
+    let obtainedCol = -1;
+    let maxCol = -1;
+    let verticalStart = 0;
+
+    for (let r = 0; r < Math.min(grid.length, 15); r += 1) {
+      const row = grid[r];
+      if (!Array.isArray(row)) continue;
+      const cells = row.map((v) => String(v ?? '').trim());
+      const sCol = cells.findIndex((c) => /^(subject|subjects|sub\.?|paper|course)$/i.test(c));
+      if (sCol >= 0) {
+        subjectCol = sCol;
+        obtainedCol = cells.findIndex(
+          (c, i) =>
+            i !== sCol && /(obt|obtained|marks?\s*obt|score|scored|^marks?$)/i.test(c) && !/max|full|min|pass/i.test(c)
+        );
+        maxCol = cells.findIndex(
+          (c, i) => i !== sCol && /(max|full|f\.?\s*m\.?|out\s*of|total\s*marks)/i.test(c)
+        );
+        verticalStart = r + 1;
+        break;
+      }
+    }
+
+    for (let r = verticalStart; r < grid.length; r += 1) {
+      const row = grid[r];
+      if (!Array.isArray(row)) continue;
+
+      if (subjectCol >= 0) {
+        const subText = String(row[subjectCol] ?? '').trim();
+        const matchIdx = matchSubjectIndex(subText, targetSubjects);
+        if (matchIdx < 0) continue;
+
+        let parsedObt = obtainedCol >= 0 ? parseNumericMarkCell(row[obtainedCol]) : null;
+        let parsedMax = maxCol >= 0 ? parseNumericMarkCell(row[maxCol]) : null;
+
+        if (!parsedObt) {
+          // Fallback: grab the last numeric cell on the row (not maxCol)
+          for (let c = row.length - 1; c >= 0; c -= 1) {
+            if (c === subjectCol || c === maxCol) continue;
+            const candidate = parseNumericMarkCell(row[c]);
+            if (candidate) {
+              parsedObt = candidate;
+              break;
+            }
+          }
+        }
+
+        if (parsedObt) {
+          directSubjectMarks.push({
+            subject: targetSubjects[matchIdx],
+            obtainedMarks: parsedObt.obtained,
+            maxMarks: parsedObt.max ?? (parsedMax && parsedMax.obtained >= 10 ? parsedMax.obtained : undefined),
+          });
+        }
+      } else {
+        // Headerless key-value sheet (e.g., Col A: English, Col B: 85 or Col B: 100, Col C: 85)
+        for (let c = 0; c < Math.min(row.length, 3); c += 1) {
+          const cellText = String(row[c] ?? '').trim();
+          const matchIdx = matchSubjectIndex(cellText, targetSubjects);
+          if (matchIdx < 0) continue;
+
+          const numsAfter: Array<{ obtained: number; max?: number }> = [];
+          for (let k = c + 1; k < row.length; k += 1) {
+            const p = parseNumericMarkCell(row[k]);
+            if (p) numsAfter.push(p);
+          }
+          if (numsAfter.length === 1) {
+            directSubjectMarks.push({
+              subject: targetSubjects[matchIdx],
+              obtainedMarks: numsAfter[0].obtained,
+              maxMarks: numsAfter[0].max,
+            });
+          } else if (numsAfter.length >= 2) {
+            // Heuristic: if first value is 100/50/80/20 and >= second value, first is Max and second is Obtained
+            const first = numsAfter[0].obtained;
+            const second = numsAfter[1].obtained;
+            if ((first === 100 || first === 50 || first === 80 || first === 20) && second <= first) {
+              directSubjectMarks.push({
+                subject: targetSubjects[matchIdx],
+                obtainedMarks: second,
+                maxMarks: first,
+              });
+            } else {
+              directSubjectMarks.push({
+                subject: targetSubjects[matchIdx],
+                obtainedMarks: first,
+                maxMarks: numsAfter[0].max,
+              });
+            }
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  // If vertical single-student sheet had matches, return them directly
+  if (directSubjectMarks.length > 0 && allStudentRows.length === 0) {
+    return {
+      marks: directSubjectMarks,
+      matchedStudentLabel: file.name,
+      studentRows: [],
+    };
+  }
+
+  // If multi-student sheet was parsed, try auto-matching the active student
+  if (allStudentRows.length > 0) {
+    if (allStudentRows.length === 1) {
+      return {
+        marks: allStudentRows[0].marks,
+        matchedStudentLabel: allStudentRows[0].label,
+        studentRows: allStudentRows,
+      };
+    }
+
+    const hintName = (studentHint?.studentName || '').trim().toLowerCase();
+    const hintRoll = (studentHint?.rollNo || '').trim().toLowerCase().replace(/^0+/, '');
+
+    let matchedRow = allStudentRows.find((row) => {
+      const rRoll = row.rollNo.trim().toLowerCase().replace(/^0+/, '');
+      const rName = row.studentName.trim().toLowerCase();
+      if (hintName && rName && rName === hintName) return true;
+      if (hintRoll && rRoll && rRoll === hintRoll) return true;
+      return false;
+    });
+
+    if (!matchedRow && hintName.length >= 3) {
+      matchedRow = allStudentRows.find((row) => {
+        const rName = row.studentName.trim().toLowerCase();
+        return Boolean(rName && (rName.includes(hintName) || hintName.includes(rName)));
+      });
+    }
+
+    return {
+      marks: matchedRow ? matchedRow.marks : [],
+      matchedStudentLabel: matchedRow ? matchedRow.label : '',
+      studentRows: allStudentRows,
+    };
+  }
+
+  return {
+    marks: [],
+    matchedStudentLabel: '',
+    studentRows: [],
+  };
+}
+
+export function extractMarksFromFileApi(payload: {
+  mimeType: string;
+  base64Data: string;
+  fileName: string;
+  targetSubjects: string[];
+  studentName?: string;
+  rollNo?: string;
+}): Promise<{ matchedStudentName: string; marks: ExtractedSubjectMark[] }> {
+  return apiRequest<{ matchedStudentName: string; marks: ExtractedSubjectMark[] }>(
+    '/api/extract-marks',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+
