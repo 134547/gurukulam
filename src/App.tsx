@@ -76,6 +76,7 @@ interface NavItem {
 const SIDEBAR_ITEMS: NavItem[] = [
   { id: 'super-admin', label: 'Super Admin', icon: Settings, superAdminOnly: true },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'upload', label: 'Upload', icon: Upload, superAdminOnly: true },
   { id: 'students', label: 'Students', icon: GraduationCap },
   { id: 'teachers', label: 'Teachers', icon: Users },
   { id: 'classes', label: 'Classes', icon: Building2 },
@@ -83,7 +84,6 @@ const SIDEBAR_ITEMS: NavItem[] = [
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'results', label: 'Results', icon: Trophy },
   { id: 'grade', label: 'Grade', icon: Award },
-  { id: 'upload', label: 'Upload', icon: Upload, superAdminOnly: true },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
   { id: 'profile', label: 'My Profile', icon: UserCircle2 },
@@ -579,6 +579,7 @@ function SchoolPortalApp() {
                 await refreshData();
               }}
               onRefreshData={refreshData}
+              onOpenUpload={() => setActiveTab('upload')}
             />
           )}
         </main>

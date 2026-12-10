@@ -16,6 +16,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  Upload,
 } from 'lucide-react';
 import {
   ActivityLogRecord,
@@ -294,6 +295,7 @@ interface SuperAdminViewProps {
   onSeedSampleData: () => Promise<void>;
   onResetAllData: () => Promise<void>;
   onRefreshData: () => Promise<void>;
+  onOpenUpload?: () => void;
 }
 
 export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
@@ -305,6 +307,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   onSeedSampleData,
   onResetAllData,
   onRefreshData,
+  onOpenUpload,
 }) => {
   const [form, setForm] = useState({
     schoolName: settings.schoolName,
@@ -347,9 +350,34 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Super Admin Control Center</h1>
         <p className="text-sm text-slate-500">
-          Manage login usernames, attendance schedule window, school branding, and pass criteria
+          Manage result PDF uploads, login usernames, attendance schedule window, school branding, and pass criteria
         </p>
       </div>
+
+      {/* SECTION 0: Quick Access to Result PDF Upload */}
+      {onOpenUpload && (
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0e2a82] text-white flex items-center justify-center shrink-0">
+              <Upload className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900">Upload — Result PDF Auto-Import</h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                Upload Report Card PDFs to auto-fill student details, subject marks, save results automatically, and keep all uploaded PDFs stored.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#0e2a82] hover:bg-[#0b2166] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Upload className="w-4 h-4" />
+            Open Upload
+          </button>
+        </div>
+      )}
 
       {/* SECTION 1: Usernames & Class Admin Accounts Manager (Super Admin Only) */}
       <UsernameControlSection

@@ -15,11 +15,13 @@ import {
   CheckCircle2,
   Database,
   ExternalLink,
+  FileText,
   GraduationCap,
   Percent,
   Plus,
   Search,
   Trophy,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -315,6 +317,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {seeding ? 'Loading Sample Data...' : 'Load Sample Data'}
             </button>
           )}
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('upload')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#0e2a82]/25 bg-blue-50/70 text-[#0e2a82] text-sm font-semibold hover:bg-blue-100/70 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4" />
+              Upload PDF
+            </button>
+          )}
           <button
             type="button"
             onClick={onCreateResult}
@@ -410,6 +422,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </button>
       </div>
+
+      {/* Super Admin Dedicated Upload Section */}
+      {isSuperAdmin && (
+        <section className="bg-white border border-slate-200/90 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#0e2a82] text-white flex items-center justify-center shrink-0">
+              <Upload className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold text-slate-900 leading-tight">
+                Upload — Report Card PDF Auto-Import
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                Upload student Result PDFs to automatically fill Student details, subject-wise marks, physical &amp; discipline grades, save the Result Card, and keep all uploaded PDFs archived safely.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('upload')}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#0e2a82] hover:bg-[#0b2166] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4" />
+              Open Upload Section
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Middle Row: Today's Attendance (Students & Teachers) & Upcoming Exams */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -2228,11 +2228,14 @@ app.post(
           const subName = sanitizeStr(String(s.name || ''), 80);
           const maxNum = clampNum(Number(s.maxMarks), 0, 1000);
           const obtNum = clampNum(Number(s.obtainedMarks), 0, 1000);
+          const rawRemark = sanitizeStr(String(s.remarks || ''), 120);
+          // Avoid duplicating auto-computed Pass/Fail remarks when editing later
+          const cleanedRemark = /^(pass|fail)$/i.test(rawRemark) ? '' : rawRemark;
           return {
             name: subName,
             maxMarks: Math.round(maxNum * 100) / 100,
             obtainedMarks: Math.round(obtNum * 100) / 100,
-            remarks: sanitizeStr(String(s.remarks || ''), 120),
+            remarks: cleanedRemark,
           };
         })
         .filter(
@@ -2252,6 +2255,56 @@ app.post(
       const computed = computeResultTotals(cleanSubjects, settings.passPercentage);
       const ts = nowLabel();
       const user = req.authUser!;
+
+      // Clean physical measurement labels (e.g. "5'3\" Feet" -> "5'3\"", "46 kg" -> "46")
+      const cleanHeightFeet = sanitizeStr(String(parsed.heightFeet || ''), 20)
+        .replace(/\s*(feet|ft\.?)$/i, '')
+        .trim();
+      const cleanWeightKg = sanitizeStr(String(parsed.weightKg || ''), 20)
+        .replace(/\s*(kgs?|kilograms?)\.?$/i, '')
+        .trim();
+
+      // 0. Ensure extracted Class and Examination exist so filters/dropdowns stay in sync
+      const [existingClasses, existingExams] = await Promise.all([listClasses(), listExams()]);
+      const hasClass = existingClasses.some(
+        (c) => normalizeClassName(c.name) === className
+      );
+      if (!hasClass) {
+        const classNumMatch = className.match(/\d+/);
+        const classOrder = classNumMatch
+          ? Number(classNumMatch[0]) + 2
+          : existingClasses.length;
+        await upsertClass({
+          id: makeSafeId('cls'),
+          ownerId: user.id,
+          name: className,
+          order: classOrder,
+          sections: [section],
+          defaultSubjects: cleanSubjects.map((s) => s.name),
+          classTeacher: '',
+          createdAt: ts,
+          updatedAt: ts,
+        });
+      }
+
+      const hasExam = existingExams.some(
+        (ex) =>
+          ex.name.trim().toUpperCase() === examName.trim().toUpperCase() &&
+          ex.session.trim().toLowerCase() === session.trim().toLowerCase()
+      );
+      if (!hasExam) {
+        await upsertExam({
+          id: makeSafeId('exm'),
+          ownerId: user.id,
+          name: examName,
+          session,
+          examDate: todayIsoDate(),
+          classesScope: 'All Classes',
+          status: 'Completed',
+          createdAt: ts,
+          updatedAt: ts,
+        });
+      }
 
       // 1. Auto-save or update Student in `students` table
       const existingStudents = await listStudents();
@@ -2324,8 +2377,8 @@ app.post(
         percentage: computed.percentage,
         grade: computed.grade,
         status: computed.status,
-        heightFeet: sanitizeStr(String(parsed.heightFeet || ''), 20),
-        weightKg: sanitizeStr(String(parsed.weightKg || ''), 20),
+        heightFeet: cleanHeightFeet,
+        weightKg: cleanWeightKg,
         uniform: sanitizeStr(String(parsed.uniform || ''), 40),
         hair: sanitizeStr(String(parsed.hair || ''), 40),
         nail: sanitizeStr(String(parsed.nail || ''), 40),
