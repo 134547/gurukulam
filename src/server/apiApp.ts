@@ -22,6 +22,7 @@ import {
   computeResultTotals,
   DEFAULT_SCHOOL_SETTINGS,
   DEFAULT_SUBJECT_NAMES,
+  getClassSubjectConfigs,
   getSubjectPassMarks,
   isWithinAttendanceWindow,
   normalizeClassName,
@@ -248,6 +249,137 @@ function getGeminiClient(): GoogleGenAI | null {
       headers: { 'User-Agent': 'aistudio-build' },
     },
   });
+}
+
+const GEMINI_EXTRACTION_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const;
+
+function isTransientGeminiError(err: unknown): boolean {
+  const status = Number((err as { status?: unknown; code?: unknown })?.status ?? (err as { code?: unknown })?.code ?? 0);
+  const msg = String((err as { message?: unknown })?.message ?? err ?? '');
+  if (status === 503 || status === 500 || status === 502 || status === 504 || status === 429) {
+    return true;
+  }
+  return /UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|temporarily|ECONNRESET|ETIMEDOUT|fetch failed/i.test(
+    msg
+  );
+}
+
+function isAuthOrQuotaGeminiError(err: unknown): { status: number; message: string } | null {
+  const code = Number((err as { status?: unknown; code?: unknown })?.status ?? (err as { code?: unknown })?.code ?? 0);
+  const msg = String((err as { message?: unknown })?.message ?? '');
+  if (code === 401 || code === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)) {
+    return {
+      status: 403,
+      message: 'Gemini API key is invalid or unauthorized. Please check GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+  if (code === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+    return {
+      status: 429,
+      message: 'Gemini API rate limit or quota reached. Please wait a moment and try again.',
+    };
+  }
+  return null;
+}
+
+async function generateContentResilient(
+  ai: GoogleGenAI,
+  params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
+) {
+  let lastErr: unknown = null;
+  for (const model of GEMINI_EXTRACTION_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await ai.models.generateContent({
+          ...params,
+          model,
+        });
+      } catch (err) {
+        lastErr = err;
+        const status = Number((err as { status?: unknown })?.status ?? 0);
+        // On 503 UNAVAILABLE ("high demand"), immediately try the fallback model
+        if (status === 503 && model !== GEMINI_EXTRACTION_MODELS[GEMINI_EXTRACTION_MODELS.length - 1]) {
+          break;
+        }
+        if (!isTransientGeminiError(err)) {
+          throw err;
+        }
+        if (attempt < 1) {
+          await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        }
+      }
+    }
+  }
+  throw lastErr;
+}
+
+function parseJsonObjectSafe(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned || '{}') as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    }
+    throw new Error('Could not parse JSON response from document extractor.');
+  }
+}
+
+function parseNumericField(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const str = String(val ?? '').trim();
+  if (!str) return 0;
+  const match = str.match(/-?\d+(?:\.\d+)?/);
+  if (!match) return 0;
+  const num = Number(match[0]);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function canonicalSubjectKey(name: string): string {
+  const clean = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const compact = clean.replace(/\s+/g, '');
+  const aliases: Record<string, string> = {
+    eng: 'english',
+    english: 'english',
+    hin: 'hindi',
+    hindi: 'hindi',
+    math: 'maths',
+    maths: 'maths',
+    mathematics: 'maths',
+    skt: 'sanskrit',
+    sans: 'sanskrit',
+    sanskrit: 'sanskrit',
+    sci: 'science',
+    science: 'science',
+    sst: 'socialscience',
+    social: 'socialscience',
+    socialscience: 'socialscience',
+    socialstudies: 'socialscience',
+    comp: 'computer',
+    computer: 'computer',
+    computerscience: 'computer',
+    gk: 'gk',
+    generalknowledge: 'gk',
+    evs: 'evs',
+    environmentalstudies: 'evs',
+    pt: 'pt',
+    pe: 'pt',
+    physicaltraining: 'pt',
+    physicaleducation: 'pt',
+    art: 'art',
+    drawing: 'art',
+    artcraft: 'art',
+    urdu: 'urdu',
+  };
+  return aliases[compact] || compact;
 }
 
 function parseImageDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
@@ -1788,8 +1920,7 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
 
     let parsed: { matched?: boolean; confidence?: number; reason?: string };
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateContentResilient(ai, {
         contents: [
           {
             role: 'user',
@@ -1821,7 +1952,7 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
           },
         },
       });
-      parsed = JSON.parse(response.text || '{}') as {
+      parsed = parseJsonObjectSafe(response.text || '{}') as {
         matched?: boolean;
         confidence?: number;
         reason?: string;
@@ -2035,8 +2166,7 @@ app.post('/api/extract-students', requireAuth, async (req: AuthedRequest, res) =
       ? [{ text: `${promptText}\n\nDOCUMENT CONTENT:\n${textBody}` }]
       : [{ text: promptText }, { inlineData: { mimeType, data: base64Data } }];
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateContentResilient(ai, {
       contents: [{ role: 'user', parts }],
       config: {
         responseMimeType: 'application/json',
@@ -2169,8 +2299,7 @@ app.post('/api/extract-marks', requireAuth, async (req: AuthedRequest, res) => {
       ? [{ text: `${promptText}\n\nDOCUMENT CONTENT:\n${textBody}` }]
       : [{ text: promptText }, { inlineData: { mimeType, data: base64Data } }];
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateContentResilient(ai, {
       contents: [{ role: 'user', parts }],
       config: {
         responseMimeType: 'application/json',
@@ -2306,69 +2435,75 @@ app.post(
     try {
       const promptText =
         `You are extracting a complete official school Report Card / Progress Report (file: "${fileName}") for Swami Vivekanand Gurukulam Residential School. ` +
-        'Extract EVERY available field accurately as structured JSON:\n' +
-        '1. Student Details: studentName, className (e.g. "CLASS 1", "NURSERY", "CLASS L.K.G", "CLASS U.K.G", "CLASS 2"...), section (default "A"), rollNo, admissionNo, fatherName, motherName, session (e.g. "2026-27"), gender ("Male", "Female", or "Other" if inferable else "Male").\n' +
+        'Extract EVERY available field accurately as structured JSON. If any field on the card is blank or missing, return an empty string "" (or 0 for blank marks) rather than skipping the rest of the card:\n' +
+        '1. Student Details: studentName, className (e.g. "CLASS 1", "NURSERY", "CLASS L.K.G", "CLASS U.K.G", "CLASS 10"...), section (e.g. "A"), rollNo, admissionNo, fatherName, motherName, phone (if printed), session (e.g. "2026-27"), gender ("Male", "Female", or "Other" if inferable else "Male").\n' +
         '2. Exam Name: examName from the report card heading (e.g. "SECOND TERMINAL EXAMINATION", "HALF YEARLY EXAMINATION", "FINAL YEAR EXAMINATION", without the trailing session year).\n' +
-        '3. Subject Marks Table: For each non-empty subject row in the marks table, extract name (exact subject name such as English, Hindi, Maths, Sanskrit, Science, Social Science, Computer, G.K, E.V.S, Art, P.T), maxMarks (number, e.g. 100 or 50), obtainedMarks (number), and remarks (string, empty if blank). Do NOT include blank rows or the Total row in subjects.\n' +
-        '4. Student Physical Details, Cleanliness & Discipline: heightFeet (e.g. 4\'2"), weightKg (e.g. 23), uniform, hair, nail, shoes, attendance, homeWork, handWriting.\n' +
+        '3. Subject Marks Table: For EVERY named subject row in the marks table (even if obtainedMarks is blank/0 on a partial card), extract name (exact subject name such as English, Hindi, Maths, Sanskrit, Science, Social Science, Computer, G.K, E.V.S, Art, P.T), maxMarks (number, e.g. 100 or 50), obtainedMarks (number, 0 if blank), and remarks (string, empty if blank). Do NOT include empty numbered rows or the Total Marks row.\n' +
+        '4. Student Physical Details, Cleanliness & Discipline: heightFeet (e.g. 5\'3"), weightKg (e.g. 46), uniform, hair, nail, shoes, attendance, homeWork, handWriting.\n' +
         'Return ONLY clean JSON matching the schema.';
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: promptText }, { inlineData: { mimeType, data: base64Data } }],
-          },
-        ],
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              studentName: { type: Type.STRING },
-              className: { type: Type.STRING },
-              section: { type: Type.STRING },
-              rollNo: { type: Type.STRING },
-              admissionNo: { type: Type.STRING },
-              fatherName: { type: Type.STRING },
-              motherName: { type: Type.STRING },
-              session: { type: Type.STRING },
-              examName: { type: Type.STRING },
-              gender: { type: Type.STRING },
-              subjects: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    name: { type: Type.STRING },
-                    maxMarks: { type: Type.NUMBER },
-                    obtainedMarks: { type: Type.NUMBER },
-                    remarks: { type: Type.STRING },
-                  },
-                  required: ['name', 'maxMarks', 'obtainedMarks'],
-                },
-              },
-              heightFeet: { type: Type.STRING },
-              weightKg: { type: Type.STRING },
-              uniform: { type: Type.STRING },
-              hair: { type: Type.STRING },
-              nail: { type: Type.STRING },
-              shoes: { type: Type.STRING },
-              attendance: { type: Type.STRING },
-              homeWork: { type: Type.STRING },
-              handWriting: { type: Type.STRING },
+      let response;
+      try {
+        response = await generateContentResilient(ai, {
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: promptText }, { inlineData: { mimeType, data: base64Data } }],
             },
-            required: ['studentName', 'subjects'],
+          ],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                studentName: { type: Type.STRING },
+                className: { type: Type.STRING },
+                section: { type: Type.STRING },
+                rollNo: { type: Type.STRING },
+                admissionNo: { type: Type.STRING },
+                fatherName: { type: Type.STRING },
+                motherName: { type: Type.STRING },
+                phone: { type: Type.STRING },
+                session: { type: Type.STRING },
+                examName: { type: Type.STRING },
+                gender: { type: Type.STRING },
+                subjects: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      name: { type: Type.STRING },
+                      maxMarks: { type: Type.NUMBER },
+                      obtainedMarks: { type: Type.NUMBER },
+                      remarks: { type: Type.STRING },
+                    },
+                    required: ['name', 'maxMarks', 'obtainedMarks'],
+                  },
+                },
+                heightFeet: { type: Type.STRING },
+                weightKg: { type: Type.STRING },
+                uniform: { type: Type.STRING },
+                hair: { type: Type.STRING },
+                nail: { type: Type.STRING },
+                shoes: { type: Type.STRING },
+                attendance: { type: Type.STRING },
+                homeWork: { type: Type.STRING },
+                handWriting: { type: Type.STRING },
+              },
+              required: ['studentName', 'subjects'],
+            },
           },
-        },
-      });
+        });
+      } catch (aiErr) {
+        const authErr = isAuthOrQuotaGeminiError(aiErr);
+        if (authErr) {
+          res.status(authErr.status).json({ error: authErr.message });
+          return;
+        }
+        throw aiErr;
+      }
 
-      const rawText = String(response.text || '{}')
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/i, '')
-        .trim();
-      const parsed = JSON.parse(rawText || '{}') as Record<string, unknown>;
+      const parsed = parseJsonObjectSafe(String(response.text || '{}'));
 
       const settings = await getSettings();
       const studentName = sanitizeStr(String(parsed.studentName || ''), 120);
@@ -2379,18 +2514,18 @@ app.post(
         return;
       }
 
-      const className = normalizeClassName(String(parsed.className || 'CLASS 1'));
-      const section =
-        sanitizeStr(String(parsed.section || 'A'), 10)
-          .toUpperCase()
-          .replace(/[^A-Z0-9]/g, '')
-          .slice(0, 4) || 'A';
-      const rollNo = sanitizeStr(String(parsed.rollNo || '01'), 20) || '01';
-      const admissionNo = sanitizeStr(String(parsed.admissionNo || ''), 40);
-      const fatherName = sanitizeStr(String(parsed.fatherName || ''), 120);
-      const motherName = sanitizeStr(String(parsed.motherName || ''), 120);
-      const session =
-        sanitizeStr(String(parsed.session || ''), 30) || settings.defaultSession || '2026-27';
+      const rawClassStr = sanitizeStr(String(parsed.className || ''), 50);
+      const extractedClassName = rawClassStr ? normalizeClassName(rawClassStr) : '';
+      const extractedSection = sanitizeStr(String(parsed.section || ''), 10)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+        .slice(0, 4);
+      const extractedRollNo = sanitizeStr(String(parsed.rollNo || ''), 20);
+      const extractedAdmissionNo = sanitizeStr(String(parsed.admissionNo || ''), 40);
+      const extractedFatherName = sanitizeStr(String(parsed.fatherName || ''), 120);
+      const extractedMotherName = sanitizeStr(String(parsed.motherName || ''), 120);
+      const extractedPhone = sanitizeStr(String(parsed.phone || ''), 25);
+      const extractedSession = sanitizeStr(String(parsed.session || ''), 30);
       const rawExam = sanitizeStr(String(parsed.examName || ''), 140)
         .replace(/^FOR\s+/i, '')
         .replace(/\s+20\d{2}\s*[-–]\s*\d{2,4}$/i, '')
@@ -2401,22 +2536,23 @@ app.post(
         'HALF YEARLY EXAMINATION';
 
       const genderRaw = String(parsed.gender || '').toLowerCase();
-      const gender: 'Male' | 'Female' | 'Other' = genderRaw.startsWith('f')
+      const extractedGender: 'Male' | 'Female' | 'Other' = genderRaw.startsWith('f')
         ? 'Female'
         : genderRaw.startsWith('o')
           ? 'Other'
           : 'Male';
 
       const rawSubjects = Array.isArray(parsed.subjects) ? parsed.subjects : [];
-      const cleanSubjects: SubjectMark[] = rawSubjects
+      const extractedSubjects: SubjectMark[] = rawSubjects
         .slice(0, 25)
         .map((item) => {
           const s = (item ?? {}) as Record<string, unknown>;
           const subName = sanitizeStr(String(s.name || ''), 80);
-          const maxNum = clampNum(Number(s.maxMarks), 0, 1000);
-          const obtNum = clampNum(Number(s.obtainedMarks), 0, 1000);
+          const rawMax = parseNumericField(s.maxMarks);
+          const rawObt = parseNumericField(s.obtainedMarks);
+          const maxNum = clampNum(rawMax > 0 ? rawMax : rawObt > 0 ? 100 : 100, 0, 1000);
+          const obtNum = clampNum(rawObt, 0, maxNum > 0 ? maxNum : 1000);
           const rawRemark = sanitizeStr(String(s.remarks || ''), 120);
-          // Avoid duplicating auto-computed Pass/Fail remarks when editing later
           const cleanedRemark = /^(pass|fail)$/i.test(rawRemark) ? '' : rawRemark;
           return {
             name: subName,
@@ -2428,63 +2564,93 @@ app.post(
         .filter(
           (s) =>
             s.name.length > 0 &&
-            !/^(total|grand total|percentage|result)$/i.test(s.name) &&
-            s.maxMarks > 0
+            !/^(total|grand total|percentage|result|s\.?\s*no\.?|subject)$/i.test(s.name)
         );
 
-      if (cleanSubjects.length === 0) {
-        res.status(422).json({
-          error: `No subject marks were detected in "${fileName}". Please verify the PDF.`,
-        });
-        return;
-      }
-
-      const computed = computeResultTotals(cleanSubjects, settings.passPercentage);
       const ts = nowLabel();
       const user = req.authUser!;
 
-      // Clean physical measurement labels (e.g. "5'3\" Feet" -> "5'3\"", "46 kg" -> "46")
+      // Clean physical measurement & co-scholastic labels
       const cleanHeightFeet = sanitizeStr(String(parsed.heightFeet || ''), 20)
         .replace(/\s*(feet|ft\.?)$/i, '')
         .trim();
       const cleanWeightKg = sanitizeStr(String(parsed.weightKg || ''), 20)
         .replace(/\s*(kgs?|kilograms?)\.?$/i, '')
         .trim();
+      const extractedUniform = sanitizeStr(String(parsed.uniform || ''), 40);
+      const extractedHair = sanitizeStr(String(parsed.hair || ''), 40);
+      const extractedNail = sanitizeStr(String(parsed.nail || ''), 40);
+      const extractedShoes = sanitizeStr(String(parsed.shoes || ''), 40);
+      const extractedAttendance = sanitizeStr(String(parsed.attendance || ''), 40);
+      const extractedHomeWork = sanitizeStr(String(parsed.homeWork || ''), 40);
+      const extractedHandWriting = sanitizeStr(String(parsed.handWriting || ''), 40);
 
-      // 0. Ensure extracted Class and Examination exist so filters/dropdowns stay in sync
-      const [existingClasses, existingExams] = await Promise.all([listClasses(), listExams()]);
-      const hasClass = existingClasses.some(
-        (c) => normalizeClassName(c.name) === className
-      );
+      // Load existing records so we can SMART-MERGE (fill all missing fields without wiping existing ones)
+      const [existingClasses, existingExams, existingStudents, existingResults] = await Promise.all([
+        listClasses(),
+        listExams(),
+        listStudents(),
+        listResults(),
+      ]);
+
+      const normAdm = extractedAdmissionNo.trim().toLowerCase();
+      const normName = studentName.trim().toLowerCase().replace(/\s+/g, ' ');
+      const normFather = extractedFatherName.trim().toLowerCase().replace(/\s+/g, ' ');
+      const targetClassHint = extractedClassName || 'CLASS 1';
+
+      // Match existing Student (by Admission No., or by same Class + same Full Name + compatible Father Name)
+      const matchedStudent = existingStudents.find((s) => {
+        if (normAdm && s.admissionNo.trim().toLowerCase() === normAdm) return true;
+        if (extractedClassName && normalizeClassName(s.className) !== extractedClassName) return false;
+        const sName = s.name.trim().toLowerCase().replace(/\s+/g, ' ');
+        if (sName !== normName) return false;
+        const sFather = s.fatherName.trim().toLowerCase().replace(/\s+/g, ' ');
+        if (normFather && sFather && normFather !== sFather) return false;
+        return true;
+      });
+
+      const finalClassName = extractedClassName || matchedStudent?.className || targetClassHint;
+      const finalSection = extractedSection || matchedStudent?.section || 'A';
+      const finalRollNo = extractedRollNo || matchedStudent?.rollNo || '01';
+      const finalSession =
+        extractedSession || matchedStudent?.session || settings.defaultSession || '2026-27';
+
+      // 0. Ensure Class and Examination exist in DB
+      const hasClass = existingClasses.some((c) => normalizeClassName(c.name) === finalClassName);
       if (!hasClass) {
-        const classNumMatch = className.match(/\d+/);
+        const classNumMatch = finalClassName.match(/\d+/);
         const classOrder = classNumMatch
           ? Number(classNumMatch[0]) + 2
           : existingClasses.length;
-        await upsertClass({
+        const createdClass: SchoolClass = {
           id: makeSafeId('cls'),
           ownerId: user.id,
-          name: className,
+          name: finalClassName,
           order: classOrder,
-          sections: [section],
-          defaultSubjects: cleanSubjects.map((s) => s.name),
+          sections: [finalSection],
+          defaultSubjects:
+            extractedSubjects.length > 0
+              ? extractedSubjects.map((s) => s.name)
+              : [...DEFAULT_SUBJECT_NAMES],
           classTeacher: '',
           createdAt: ts,
           updatedAt: ts,
-        });
+        };
+        await upsertClass(createdClass);
+        existingClasses.push(createdClass);
       }
 
       const hasExam = existingExams.some(
         (ex) =>
           ex.name.trim().toUpperCase() === examName.trim().toUpperCase() &&
-          ex.session.trim().toLowerCase() === session.trim().toLowerCase()
+          ex.session.trim().toLowerCase() === finalSession.trim().toLowerCase()
       );
       if (!hasExam) {
         await upsertExam({
           id: makeSafeId('exm'),
           ownerId: user.id,
           name: examName,
-          session,
+          session: finalSession,
           examDate: todayIsoDate(),
           classesScope: 'All Classes',
           status: 'Completed',
@@ -2493,61 +2659,123 @@ app.post(
         });
       }
 
-      // 1. Auto-save or update Student in `students` table
-      const existingStudents = await listStudents();
-      const normAdm = admissionNo.trim().toLowerCase();
-      const normName = studentName.trim().toLowerCase();
-      const normRoll = rollNo.trim().toLowerCase().replace(/^0+/, '');
-
-      const matchedStudent = existingStudents.find((s) => {
-        if (normAdm && s.admissionNo.trim().toLowerCase() === normAdm) return true;
-        if (normalizeClassName(s.className) !== className) return false;
-        const sRoll = s.rollNo.trim().toLowerCase().replace(/^0+/, '');
-        if (s.name.trim().toLowerCase() === normName) return true;
-        if (normRoll && sRoll && sRoll === normRoll && s.section.trim().toUpperCase() === section) {
-          return true;
-        }
-        return false;
-      });
-
+      // 1. Smart-merge Student record: fill everything from card, keep existing values if card is blank
       const studentAction: 'created' | 'updated' = matchedStudent ? 'updated' : 'created';
       const studentRecord: StudentRecord = {
         id: matchedStudent?.id || makeSafeId('stu'),
         ownerId: matchedStudent?.ownerId || user.id,
-        name: studentName,
-        className,
-        section,
-        rollNo,
-        admissionNo: admissionNo || matchedStudent?.admissionNo || '',
-        fatherName: fatherName || matchedStudent?.fatherName || '',
-        motherName: motherName || matchedStudent?.motherName || '',
-        phone: matchedStudent?.phone || '',
-        gender: matchedStudent?.gender || gender,
-        session,
+        name: studentName || matchedStudent?.name || '',
+        className: finalClassName,
+        section: finalSection,
+        rollNo: finalRollNo,
+        admissionNo: extractedAdmissionNo || matchedStudent?.admissionNo || '',
+        fatherName: extractedFatherName || matchedStudent?.fatherName || '',
+        motherName: extractedMotherName || matchedStudent?.motherName || '',
+        phone: extractedPhone || matchedStudent?.phone || '',
+        gender: matchedStudent?.gender || extractedGender,
+        session: finalSession,
         status: 'Active',
         createdAt: matchedStudent?.createdAt ?? ts,
         updatedAt: ts,
       };
       const savedStudent = await upsertStudent(studentRecord);
 
-      // 2. Auto-save or update Result Card in `results` table
-      const existingResults = await listResults();
+      // 2. Smart-merge Result Card: fill missing marks/fields from card without erasing already-filled data
       const matchedResult = existingResults.find((r) => {
         const sameExam = r.examName.trim().toUpperCase() === examName.trim().toUpperCase();
-        const sameSession = r.session.trim().toLowerCase() === session.trim().toLowerCase();
+        const sameSession = r.session.trim().toLowerCase() === finalSession.trim().toLowerCase();
         if (!sameExam || !sameSession) return false;
         if (r.studentId && r.studentId === savedStudent.id) return true;
-        if (normalizeClassName(r.className) !== className) return false;
-        return (
-          r.studentName.trim().toLowerCase() === normName ||
-          (Boolean(normAdm) && r.admissionNo.trim().toLowerCase() === normAdm)
-        );
+        if (normalizeClassName(r.className) !== finalClassName) return false;
+        const rName = r.studentName.trim().toLowerCase().replace(/\s+/g, ' ');
+        const rFather = r.fatherName.trim().toLowerCase().replace(/\s+/g, ' ');
+        if (normAdm && r.admissionNo.trim().toLowerCase() === normAdm) return true;
+        if (rName === normName && (!normFather || !rFather || normFather === rFather)) {
+          return true;
+        }
+        return false;
       });
 
+      const classSubjectMeta = getClassSubjectConfigs(
+        finalClassName,
+        existingClasses,
+        settings.passPercentage
+      );
+      const pdfSubByKey = new Map<string, SubjectMark>();
+      for (const s of extractedSubjects) {
+        const k = canonicalSubjectKey(s.name);
+        if (k && !pdfSubByKey.has(k)) pdfSubByKey.set(k, s);
+      }
+      const existingSubByKey = new Map<string, SubjectMark>();
+      for (const s of matchedResult?.subjects ?? []) {
+        const k = canonicalSubjectKey(s.name);
+        if (k && !existingSubByKey.has(k)) existingSubByKey.set(k, s);
+      }
+
+      let mergedSubjects: SubjectMark[];
+      if (classSubjectMeta.isFixed) {
+        // Respect Super Admin fixed class subjects & max/pass marks while merging PDF + existing marks
+        mergedSubjects = classSubjectMeta.configs.map((cfg) => {
+          const k = canonicalSubjectKey(cfg.name);
+          const fromPdf = pdfSubByKey.get(k);
+          const fromPrev = existingSubByKey.get(k);
+          const rawObt =
+            fromPdf && fromPdf.obtainedMarks > 0
+              ? fromPdf.obtainedMarks
+              : fromPrev && fromPrev.obtainedMarks > 0
+                ? fromPrev.obtainedMarks
+                : fromPdf?.obtainedMarks ?? fromPrev?.obtainedMarks ?? 0;
+          const clampedObt = cfg.maxMarks > 0 ? Math.min(cfg.maxMarks, Math.max(0, rawObt)) : rawObt;
+          return {
+            name: cfg.name,
+            maxMarks: cfg.maxMarks,
+            passMarks: cfg.passMarks,
+            obtainedMarks: Math.round(clampedObt * 100) / 100,
+            remarks: fromPdf?.remarks || fromPrev?.remarks || '',
+          };
+        });
+      } else if (matchedResult && matchedResult.subjects.length > 0) {
+        // Smart merge into existing result subjects + append any new subjects from PDF
+        const usedPdfKeys = new Set<string>();
+        const updatedExisting = matchedResult.subjects.map((prevSub) => {
+          const k = canonicalSubjectKey(prevSub.name);
+          const fromPdf = pdfSubByKey.get(k);
+          if (!fromPdf) return { ...prevSub };
+          usedPdfKeys.add(k);
+          const nextMax = prevSub.maxMarks > 0 ? prevSub.maxMarks : fromPdf.maxMarks || 100;
+          const nextObt =
+            fromPdf.obtainedMarks > 0
+              ? Math.min(nextMax, fromPdf.obtainedMarks)
+              : prevSub.obtainedMarks;
+          return {
+            ...prevSub,
+            maxMarks: nextMax,
+            obtainedMarks: Math.round(nextObt * 100) / 100,
+            remarks: fromPdf.remarks || prevSub.remarks || '',
+          };
+        });
+        const newFromPdf = extractedSubjects.filter(
+          (s) => !usedPdfKeys.has(canonicalSubjectKey(s.name))
+        );
+        mergedSubjects = [...updatedExisting, ...newFromPdf].slice(0, 25);
+      } else if (extractedSubjects.length > 0) {
+        mergedSubjects = extractedSubjects;
+      } else {
+        // Fallback for a blank/detail-only report card PDF so it still saves cleanly
+        mergedSubjects = classSubjectMeta.configs.map((cfg) => ({
+          name: cfg.name,
+          maxMarks: cfg.maxMarks,
+          passMarks: cfg.passMarks,
+          obtainedMarks: 0,
+          remarks: '',
+        }));
+      }
+
+      const computed = computeResultTotals(mergedSubjects, settings.passPercentage);
       const resultAction: 'created' | 'updated' = matchedResult ? 'updated' : 'created';
       const resultRecord: ResultCardRecord = {
         id: matchedResult?.id || makeSafeId('res'),
-        ownerId: user.id,
+        ownerId: matchedResult?.ownerId || user.id,
         studentId: savedStudent.id,
         studentName: savedStudent.name,
         className: savedStudent.className,
@@ -2556,23 +2784,23 @@ app.post(
         rollNo: savedStudent.rollNo,
         fatherName: savedStudent.fatherName,
         motherName: savedStudent.motherName,
-        session,
+        session: finalSession,
         examName,
-        subjects: cleanSubjects,
+        subjects: mergedSubjects,
         totalMax: computed.totalMax,
         totalObtained: computed.totalObtained,
         percentage: computed.percentage,
         grade: computed.grade,
         status: computed.status,
-        heightFeet: cleanHeightFeet,
-        weightKg: cleanWeightKg,
-        uniform: sanitizeStr(String(parsed.uniform || ''), 40),
-        hair: sanitizeStr(String(parsed.hair || ''), 40),
-        nail: sanitizeStr(String(parsed.nail || ''), 40),
-        shoes: sanitizeStr(String(parsed.shoes || ''), 40),
-        attendance: sanitizeStr(String(parsed.attendance || ''), 40),
-        homeWork: sanitizeStr(String(parsed.homeWork || ''), 40),
-        handWriting: sanitizeStr(String(parsed.handWriting || ''), 40),
+        heightFeet: cleanHeightFeet || matchedResult?.heightFeet || '',
+        weightKg: cleanWeightKg || matchedResult?.weightKg || '',
+        uniform: extractedUniform || matchedResult?.uniform || '',
+        hair: extractedHair || matchedResult?.hair || '',
+        nail: extractedNail || matchedResult?.nail || '',
+        shoes: extractedShoes || matchedResult?.shoes || '',
+        attendance: extractedAttendance || matchedResult?.attendance || '',
+        homeWork: extractedHomeWork || matchedResult?.homeWork || '',
+        handWriting: extractedHandWriting || matchedResult?.handWriting || '',
         createdAt: matchedResult?.createdAt ?? ts,
         updatedAt: ts,
       };
@@ -2613,7 +2841,7 @@ app.post(
         percentage: finalSavedResult.percentage,
         grade: finalSavedResult.grade,
         status: finalSavedResult.status,
-        subjectsCount: cleanSubjects.length,
+        subjectsCount: mergedSubjects.length,
       };
       await saveUploadedPdfRecord(pdfRecord, fileBuffer);
 
@@ -2636,9 +2864,18 @@ app.post(
         res.status(503).json({ error: err.message });
         return;
       }
+      const authErr = isAuthOrQuotaGeminiError(err);
+      if (authErr) {
+        res.status(authErr.status).json({ error: authErr.message });
+        return;
+      }
       console.error('Result PDF process error:', err);
+      const errDetail = err instanceof Error ? err.message : '';
       res.status(502).json({
-        error: `Could not process "${fileName}". Please verify it is a readable Report Card PDF and try again.`,
+        error:
+          errDetail && /storage|bucket|supabase/i.test(errDetail)
+            ? `Extracted "${fileName}", but Supabase storage failed: ${errDetail}`
+            : `Could not process "${fileName}". Please try again in a moment.`,
       });
     }
   }
