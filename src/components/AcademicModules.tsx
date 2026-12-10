@@ -214,58 +214,123 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     });
   }, [students]);
 
-  // Detect duplicate student entries (2 or more times) so their rows highlight in RED
+  // Detect duplicate student entries and mark ONLY the extra duplicate copy/copies in RED
+  // (keeps 1 original record normal so double entries highlight only 1 row, not both)
   const duplicateMap = useMemo(() => {
     const norm = (val: string) => val.trim().toLowerCase().replace(/\s+/g, ' ');
     const map = new Map<string, { count: number; reason: string }>();
+    const n = students.length;
+    if (n < 2) return map;
 
-    // 1. Check duplicates by Class + Student Name (+ compatible Father Name)
-    const byClassAndName = new Map<string, StudentRecord[]>();
-    for (const s of students) {
-      const nameKey = norm(s.name);
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const findRoot = (i: number): number => {
+      let cur = i;
+      while (parent[cur] !== cur) {
+        parent[cur] = parent[parent[cur]];
+        cur = parent[cur];
+      }
+      return cur;
+    };
+    const union = (a: number, b: number) => {
+      const ra = findRoot(a);
+      const rb = findRoot(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    const reasonsByPair = new Map<number, string>();
+
+    // 1. Match duplicates by Class + Student Name (+ compatible Father Name)
+    const byClassAndName = new Map<string, number[]>();
+    for (let i = 0; i < n; i += 1) {
+      const nameKey = norm(students[i].name);
       if (!nameKey) continue;
-      const clsKey = normalizeClassName(s.className);
+      const clsKey = normalizeClassName(students[i].className);
       const key = `${clsKey}|||${nameKey}`;
       const list = byClassAndName.get(key) ?? [];
-      list.push(s);
+      list.push(i);
       byClassAndName.set(key, list);
     }
 
-    for (const [, group] of byClassAndName.entries()) {
-      if (group.length < 2) continue;
-      for (const s of group) {
-        const sFather = norm(s.fatherName);
-        const matches = group.filter((other) => {
-          const oFather = norm(other.fatherName);
-          return !sFather || !oFather || sFather === oFather;
-        });
-        if (matches.length >= 2) {
-          map.set(s.id, { count: matches.length, reason: 'Duplicate Student Entry' });
+    for (const [, indices] of byClassAndName.entries()) {
+      if (indices.length < 2) continue;
+      for (let a = 0; a < indices.length; a += 1) {
+        const idxA = indices[a];
+        const fA = norm(students[idxA].fatherName);
+        for (let b = a + 1; b < indices.length; b += 1) {
+          const idxB = indices[b];
+          const fB = norm(students[idxB].fatherName);
+          if (!fA || !fB || fA === fB) {
+            union(idxA, idxB);
+            reasonsByPair.set(idxA, 'Duplicate Student Entry');
+            reasonsByPair.set(idxB, 'Duplicate Student Entry');
+          }
         }
       }
     }
 
-    // 2. Check duplicates by non-empty Admission No.
-    const byAdm = new Map<string, StudentRecord[]>();
-    for (const s of students) {
-      const adm = norm(s.admissionNo);
+    // 2. Match duplicates by non-empty Admission No.
+    const byAdm = new Map<string, number[]>();
+    for (let i = 0; i < n; i += 1) {
+      const adm = norm(students[i].admissionNo);
       if (!adm) continue;
       const list = byAdm.get(adm) ?? [];
-      list.push(s);
+      list.push(i);
       byAdm.set(adm, list);
     }
-    for (const [, group] of byAdm.entries()) {
-      if (group.length < 2) continue;
-      for (const s of group) {
-        const prev = map.get(s.id);
-        if (!prev || group.length > prev.count) {
-          map.set(s.id, { count: group.length, reason: 'Duplicate Admission No.' });
-        }
+    for (const [, indices] of byAdm.entries()) {
+      if (indices.length < 2) continue;
+      for (let k = 1; k < indices.length; k += 1) {
+        union(indices[0], indices[k]);
+        reasonsByPair.set(indices[0], 'Duplicate Admission No.');
+        reasonsByPair.set(indices[k], 'Duplicate Admission No.');
+      }
+    }
+
+    // Group connected components and keep 1 primary record normal; mark only extra copies red
+    const clusters = new Map<number, number[]>();
+    for (let i = 0; i < n; i += 1) {
+      const root = findRoot(i);
+      const list = clusters.get(root) ?? [];
+      list.push(i);
+      clusters.set(root, list);
+    }
+
+    const scoreRecord = (s: StudentRecord) => {
+      const hasResult = findMatchingStudentResult(s, results) ? 10 : 0;
+      const filledFields =
+        (s.admissionNo.trim() ? 1 : 0) +
+        (s.fatherName.trim() ? 1 : 0) +
+        (s.motherName.trim() ? 1 : 0) +
+        (s.phone.trim() ? 1 : 0) +
+        (s.rollNo.trim() ? 1 : 0);
+      return hasResult + filledFields;
+    };
+
+    for (const [, indices] of clusters.entries()) {
+      if (indices.length < 2) continue;
+      // Sort so index 0 is the best/original copy to keep normal
+      const sorted = [...indices].sort((ia, ib) => {
+        const a = students[ia];
+        const b = students[ib];
+        const scoreDiff = scoreRecord(b) - scoreRecord(a);
+        if (scoreDiff !== 0) return scoreDiff;
+        const rollDiff = a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
+        if (rollDiff !== 0) return rollDiff;
+        return a.id.localeCompare(b.id);
+      });
+
+      // Keep sorted[0] normal; mark only sorted[1..end] as RED duplicates
+      for (let k = 1; k < sorted.length; k += 1) {
+        const dupStudent = students[sorted[k]];
+        map.set(dupStudent.id, {
+          count: sorted.length,
+          reason: reasonsByPair.get(sorted[k]) || 'Duplicate Student Entry',
+        });
       }
     }
 
     return map;
-  }, [students]);
+  }, [students, results]);
 
   const totalDuplicateRows = duplicateMap.size;
 
@@ -521,7 +586,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <div className="flex items-center gap-2 text-xs font-bold">
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
               <span>
-                {totalDuplicateRows} duplicate student row(s) detected — highlighted in red below. Delete extra copy to clear red highlight.
+                {totalDuplicateRows} extra duplicate student row(s) highlighted in red below (1 original copy kept normal). Delete red row(s) to clean duplicates.
               </span>
             </div>
             <button
