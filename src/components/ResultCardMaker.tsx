@@ -10,6 +10,7 @@ import {
   Plus,
   Printer,
   Save,
+  Search,
   Trash2,
   Upload,
   UserPlus,
@@ -19,7 +20,6 @@ import {
   AuthUser,
   computeResultTotals,
   DEFAULT_SECTIONS,
-  DEFAULT_SUBJECT_NAMES,
   ExaminationRecord,
   findMatchingStudentResult,
   getAllAvailableClasses,
@@ -201,6 +201,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   } | null>(null);
   const [uploadedSheetRows, setUploadedSheetRows] = useState<ParsedStudentMarksRow[]>([]);
   const [uploadedSheetFileName, setUploadedSheetFileName] = useState('');
+  const [studentSearchQuery, setStudentSearchQuery] = useState('');
   const marksFileInputRef = useRef<HTMLInputElement | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -305,6 +306,15 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
     }
     return map;
   }, [students, results, draft.examName]);
+
+  const filteredDirectoryStudents = useMemo(() => {
+    const q = studentSearchQuery.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter((s) => {
+      const haystack = `${s.name} ${s.rollNo} ${s.className} ${s.section} ${s.fatherName} ${s.admissionNo}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [students, studentSearchQuery]);
 
   const selectedExistingResult = useMemo(() => {
     if (!linkedStudentId) return undefined;
@@ -560,6 +570,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   const handleResetNew = () => {
     setActiveResultId(null);
     setLinkedStudentId('');
+    setStudentSearchQuery('');
     setConfirmDelete(false);
     setFeedback(null);
     setMarksUploadInfo(null);
@@ -719,7 +730,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
             </div>
 
             {students.length > 0 && (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="block text-[11px] font-semibold text-slate-500">
                     Quick Fill from Student Directory
@@ -729,13 +740,96 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                     {completedStudentResultMap.size}/{students.length} Done
                   </span>
                 </div>
+
+                {/* Live Search Bar for Student Directory */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={studentSearchQuery}
+                    onChange={(e) => setStudentSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && studentSearchQuery.trim() && filteredDirectoryStudents.length > 0) {
+                        e.preventDefault();
+                        handlePickStudent(filteredDirectoryStudents[0].id);
+                        setStudentSearchQuery('');
+                      }
+                    }}
+                    placeholder="Search student (name, roll, class, father)..."
+                    className="w-full h-9 pl-8 pr-8 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0e2a82]"
+                  />
+                  {studentSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setStudentSearchQuery('')}
+                      aria-label="Clear student search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Instant Clickable Search Results when typing */}
+                {studentSearchQuery.trim() !== '' && (
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 shadow-xs">
+                    {filteredDirectoryStudents.length === 0 ? (
+                      <div className="px-3 py-2.5 text-xs text-slate-500 text-center">
+                        No student found for &ldquo;{studentSearchQuery.trim()}&rdquo;
+                      </div>
+                    ) : (
+                      filteredDirectoryStudents.slice(0, 30).map((s) => {
+                        const done = completedStudentResultMap.has(s.id);
+                        const isSelected = linkedStudentId === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              handlePickStudent(s.id);
+                              setStudentSearchQuery('');
+                            }}
+                            className={`w-full text-left px-2.5 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isSelected ? 'bg-blue-50' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-800 truncate flex items-center gap-1.5">
+                                {done && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                                <span className="truncate">{s.name}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {s.className} ({s.section}) · Roll {s.rollNo || '—'}
+                                {s.fatherName ? ` · F: ${s.fatherName}` : ''}
+                              </div>
+                            </div>
+                            {done ? (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                                Done
+                              </span>
+                            ) : (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600">
+                                Fill
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
                 <select
                   value={linkedStudentId}
                   onChange={(e) => handlePickStudent(e.target.value)}
                   className="w-full h-9 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#0e2a82]"
                 >
-                  <option value="">-- Select student (optional) --</option>
-                  {students.map((s) => {
+                  <option value="">
+                    {studentSearchQuery.trim()
+                      ? `-- Matching students (${filteredDirectoryStudents.length}) --`
+                      : '-- Select student (optional) --'}
+                  </option>
+                  {filteredDirectoryStudents.map((s) => {
                     const done = completedStudentResultMap.has(s.id);
                     return (
                       <option key={s.id} value={s.id}>
