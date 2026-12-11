@@ -1,6 +1,4 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { toPng } from 'html-to-image';
-import { jsPDF } from 'jspdf';
 import {
   ArrowUpDown,
   Download,
@@ -23,6 +21,11 @@ import {
 } from '../types/school';
 import { CircularProgressRing } from './CircularProgressRing';
 import { ReportCardPreview } from './ReportCardPreview';
+import {
+  downloadBulkReportCardsPdf,
+  downloadSingleReportCardPdf,
+  sanitizePdfFileName,
+} from '../utils/reportCardPdf';
 
 interface ResultsListViewProps {
   authUser: AuthUser;
@@ -54,7 +57,12 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [previewResult, setPreviewResult] = useState<ResultCardRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportState, setExportState] = useState<{
+    scope: string;
+    current: number;
+    total: number;
+    studentName: string;
+  } | null>(null);
   const [recalculating, setRecalculating] = useState(false);
   const [rankNotice, setRankNotice] = useState<string | null>(null);
   const modalCardRef = useRef<HTMLDivElement | null>(null);
@@ -114,34 +122,46 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
     setTimeout(() => window.print(), 60);
   };
 
-  const handleModalDownloadPdf = async () => {
-    if (!modalCardRef.current || !previewResult) return;
-    setExportingPdf(true);
+  const handleSingleDownloadPdf = async (res: ResultCardRecord) => {
+    if (exportState) return;
+    setExportState({
+      scope: `single:${res.id}`,
+      current: 1,
+      total: 1,
+      studentName: res.studentName,
+    });
     try {
-      const dataUrl = await toPng(modalCardRef.current, {
-        quality: 1,
-        pixelRatio: 2.5,
-        backgroundColor: '#ffffff',
-        cacheBust: true,
-      });
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const imgProps = pdf.getImageProperties(dataUrl);
-      const margin = 8;
-      const maxW = pageWidth - margin * 2;
-      const maxH = pageHeight - margin * 2;
-      let renderW = maxW;
-      let renderH = (imgProps.height * renderW) / imgProps.width;
-      if (renderH > maxH) {
-        renderH = maxH;
-        renderW = (imgProps.width * renderH) / imgProps.height;
-      }
-      pdf.addImage(dataUrl, 'PNG', (pageWidth - renderW) / 2, margin, renderW, renderH);
-      const safeName = previewResult.studentName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
-      pdf.save(`${safeName}_Report_Card.pdf`);
+      await downloadSingleReportCardPdf(res, settings);
+    } catch (err) {
+      setRankNotice(err instanceof Error ? err.message : 'Could not export A4 PDF.');
     } finally {
-      setExportingPdf(false);
+      setExportState(null);
+    }
+  };
+
+  const handleDownloadAllPdf = async () => {
+    if (!filteredResults.length || exportState) return;
+    const scopeName =
+      effectiveClass !== 'ALL' ? `${effectiveClass}_Results` : 'All_Classes_Results';
+    setExportState({
+      scope: 'all',
+      current: 0,
+      total: filteredResults.length,
+      studentName: filteredResults[0]?.studentName || '',
+    });
+    try {
+      await downloadBulkReportCardsPdf(
+        filteredResults,
+        settings,
+        `${sanitizePdfFileName(scopeName)}_A4.pdf`,
+        (current, total, studentName) => {
+          setExportState({ scope: 'all', current, total, studentName });
+        }
+      );
+    } catch (err) {
+      setRankNotice(err instanceof Error ? err.message : 'Could not export bulk A4 PDF.');
+    } finally {
+      setExportState(null);
     }
   };
 
@@ -164,110 +184,146 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
     }
   };
 
+  const isBusy = Boolean(exportState);
+
   return (
     <div className="space-y-5">
-      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#0e2a82] tracking-tight">Results</h1>
-          <p className="text-xs font-medium text-slate-500 mt-0.5">
-            {!isSuperAdmin
-              ? `${authUser.assignedClass} · Roll Nos auto-ranked by total marks (highest = Roll 01)`
-              : 'Roll Nos auto-update per class by total marks (highest = Roll 01)'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search student, roll, grade..."
-              className="h-10 pl-9 pr-3 w-44 sm:w-52 text-sm bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#0e2a82]"
-            />
+      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f6f5f2]/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-extrabold text-[#2b2b2b] tracking-tight">Results</h1>
+            <p className="text-xs font-medium text-stone-500 mt-0.5">
+              {!isSuperAdmin
+                ? `${authUser.assignedClass} · Roll Nos auto-ranked by total marks (highest = Roll 01)`
+                : 'Roll Nos auto-update per class by total marks (highest = Roll 01)'}
+            </p>
           </div>
 
-          <select
-            value={selectedExam}
-            onChange={(e) => setSelectedExam(e.target.value)}
-            aria-label="Filter by Examination"
-            className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:border-[#0e2a82] cursor-pointer"
-          >
-            <option value="ALL">All Exams</option>
-            {examOptions.map((ex) => (
-              <option key={ex} value={ex}>
-                {ex === 'HALF YEARLY EXAMINATION'
-                  ? 'Half Yearly Examination'
-                  : ex === 'FINAL YEAR EXAMINATION'
-                    ? 'Final Year Examination'
-                    : ex}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search student, roll, grade..."
+                className="h-10 pl-9 pr-3 w-44 sm:w-52 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+              />
+            </div>
 
-          {isSuperAdmin && (
             <select
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
-              aria-label="Filter by Class"
-              className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:border-[#0e2a82] cursor-pointer"
+              value={selectedExam}
+              onChange={(e) => setSelectedExam(e.target.value)}
+              aria-label="Filter by Examination"
+              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] font-medium focus:outline-none focus:border-[#e64e24] cursor-pointer"
             >
-              <option value="ALL">All Classes</option>
-              {classOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+              <option value="ALL">All Exams</option>
+              {examOptions.map((ex) => (
+                <option key={ex} value={ex}>
+                  {ex === 'HALF YEARLY EXAMINATION'
+                    ? 'Half Yearly Examination'
+                    : ex === 'FINAL YEAR EXAMINATION'
+                      ? 'Final Year Examination'
+                      : ex}
                 </option>
               ))}
             </select>
-          )}
 
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value as 'ALL' | 'Pass' | 'Fail')}
-            aria-label="Filter by Pass/Fail"
-            className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-none focus:border-[#0e2a82] cursor-pointer"
-          >
-            <option value="ALL">All Status</option>
-            <option value="Pass">Pass Only (&ge;{settings.passPercentage})</option>
-            <option value="Fail">Fail Only (&lt;{settings.passPercentage})</option>
-          </select>
+            {isSuperAdmin && (
+              <select
+                value={selectedClass}
+                onChange={(e) => setSelectedClass(e.target.value)}
+                aria-label="Filter by Class"
+                className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] font-medium focus:outline-none focus:border-[#e64e24] cursor-pointer"
+              >
+                <option value="ALL">All Classes</option>
+                {classOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
 
-          <button
-            type="button"
-            onClick={onCreateResult}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <FilePlus2 className="w-4 h-4" />
-            Create Result
-          </button>
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value as 'ALL' | 'Pass' | 'Fail')}
+              aria-label="Filter by Pass/Fail"
+              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] font-medium focus:outline-none focus:border-[#e64e24] cursor-pointer"
+            >
+              <option value="ALL">All Status</option>
+              <option value="Pass">Pass Only (&ge;{settings.passPercentage})</option>
+              <option value="Fail">Fail Only (&lt;{settings.passPercentage})</option>
+            </select>
 
-          {onRecalculateRolls && results.length > 0 && (
             <button
               type="button"
-              disabled={recalculating}
-              onClick={() => void handleAutoRankRolls()}
-              title="Re-assign Roll Nos per class based on total marks"
-              className="inline-flex items-center gap-2 h-10 px-3.5 rounded-lg border border-blue-200 bg-blue-50 text-[#0e2a82] text-sm font-semibold hover:bg-blue-100 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              onClick={onCreateResult}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#e64e24] text-white text-sm font-bold hover:bg-[#cf431b] transition-colors cursor-pointer whitespace-nowrap"
             >
-              {recalculating ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <ArrowUpDown className="w-4 h-4" />
-              )}
-              {recalculating ? 'Ranking...' : 'Auto-Rank Roll Nos'}
+              <FilePlus2 className="w-4 h-4" />
+              Create Result
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={handlePrintList}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-slate-200 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-4 h-4" />
-            Print List
-          </button>
+            {filteredResults.length > 0 && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleDownloadAllPdf()}
+                className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl bg-[#f3b91a] text-[#2b2b2b] text-sm font-extrabold hover:bg-[#e5ad12] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                {exportState?.scope === 'all' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    PDF {exportState.current}/{exportState.total}...
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" />
+                    Download All A4 ({filteredResults.length})
+                  </>
+                )}
+              </button>
+            )}
+
+            {onRecalculateRolls && results.length > 0 && (
+              <button
+                type="button"
+                disabled={recalculating}
+                onClick={() => void handleAutoRankRolls()}
+                title="Re-assign Roll Nos per class based on total marks"
+                className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl border border-stone-200 bg-white text-[#2b2b2b] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                {recalculating ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ArrowUpDown className="w-4 h-4 text-[#e64e24]" />
+                )}
+                {recalculating ? 'Ranking...' : 'Auto-Rank Roll Nos'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handlePrintList}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-stone-200 bg-white text-[#2b2b2b] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4" />
+              Print List
+            </button>
+          </div>
         </div>
+
+        {exportState && (
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#fff8e6] border border-[#f3b91a] text-xs font-bold text-[#2b2b2b]">
+            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+              <Loader2 className="w-4 h-4 text-[#e64e24] animate-spin shrink-0" />
+              Preparing Full A4 PDF ({exportState.current}/{exportState.total}):{' '}
+              <span className="text-[#e64e24] truncate">{exportState.studentName}</span>
+            </span>
+            <span className="tabular-nums shrink-0 text-stone-600">Full A4 per student</span>
+          </div>
+        )}
       </div>
 
       {rankNotice && (
@@ -285,11 +341,11 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 
       {/* Main Results Table Card */}
       <div
-        className={`bg-white border border-slate-200/80 rounded-xl p-5 shadow-xs ${
+        className={`bg-white border border-stone-200/90 rounded-2xl p-5 shadow-xs ${
           previewResult ? 'no-print' : 'print-only-container'
         }`}
       >
-        <h2 className="text-center text-base font-extrabold text-[#0e2a82] mb-4">
+        <h2 className="text-center text-base font-extrabold text-[#2b2b2b] mb-4">
           {settings.schoolName} — {effectiveClass === 'ALL' ? 'All Classes' : effectiveClass}
           {selectedExam !== 'ALL'
             ? ` · ${
@@ -305,14 +361,14 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 
         {filteredResults.length === 0 ? (
           <div className="py-14 text-center">
-            <p className="text-sm font-medium text-slate-600 mb-3">
+            <p className="text-sm font-medium text-stone-600 mb-3">
               No result cards found
               {effectiveClass !== 'ALL' ? ` in ${effectiveClass}` : ''}.
             </p>
             <button
               type="button"
               onClick={onCreateResult}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#e64e24] text-white text-sm font-bold hover:bg-[#cf431b] transition-colors cursor-pointer"
             >
               <FilePlus2 className="w-4 h-4" />
               Create Result Card
@@ -322,8 +378,8 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#0e2a82] text-white text-xs font-bold">
-                  <th className="py-3 px-4 rounded-tl-md">Roll</th>
+                <tr className="bg-[#2b2b2b] text-white text-xs font-bold">
+                  <th className="py-3 px-4 rounded-tl-xl">Roll</th>
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Class</th>
                   <th className="py-3 px-4">Section</th>
@@ -332,89 +388,105 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   <th className="py-3 px-4 text-center">%</th>
                   <th className="py-3 px-4">Grade</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right rounded-tr-md no-print">Actions</th>
+                  <th className="py-3 px-4 text-right rounded-tr-xl no-print">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {filteredResults.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4 font-bold text-[#0e2a82] tabular-nums">
-                      {row.rollNo}
-                    </td>
-                    <td className="py-3 px-4 font-bold text-slate-900">{row.studentName}</td>
-                    <td className="py-3 px-4 text-slate-700 font-medium">{row.className}</td>
-                    <td className="py-3 px-4 text-slate-700">{row.section}</td>
-                    <td className="py-3 px-4 text-xs font-medium text-slate-600">
-                      {row.examName.toUpperCase() === 'HALF YEARLY EXAMINATION'
-                        ? 'Half Yearly'
-                        : row.examName.toUpperCase() === 'FINAL YEAR EXAMINATION'
-                          ? 'Final Year'
-                          : row.examName}
-                    </td>
-                    <td className="py-3 px-4 font-semibold text-slate-800 tabular-nums">
-                      {row.totalObtained}/{row.totalMax}
-                    </td>
-                    <td className="py-2 px-4 text-center">
-                      <CircularProgressRing
-                        percentage={row.percentage}
-                        size={38}
-                        strokeWidth={4}
-                        fontSize={9}
-                      />
-                    </td>
-                    <td className="py-3 px-4 font-extrabold text-slate-900">{row.grade}</td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`font-bold ${
-                          row.status === 'Pass' ? 'text-emerald-600' : 'text-red-600'
-                        }`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right no-print">
-                      <div className="inline-flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewResult(row)}
-                          title="View Report Card"
-                          className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 transition-colors cursor-pointer"
+              <tbody className="divide-y divide-stone-100 text-sm">
+                {filteredResults.map((row) => {
+                  const isExportingRow = exportState?.scope === `single:${row.id}`;
+                  return (
+                    <tr key={row.id} className="hover:bg-orange-50/30 transition-colors">
+                      <td className="py-3 px-4 font-bold text-[#e64e24] tabular-nums">
+                        {row.rollNo}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-[#2b2b2b]">{row.studentName}</td>
+                      <td className="py-3 px-4 text-stone-700 font-medium">{row.className}</td>
+                      <td className="py-3 px-4 text-stone-700">{row.section}</td>
+                      <td className="py-3 px-4 text-xs font-medium text-stone-600">
+                        {row.examName.toUpperCase() === 'HALF YEARLY EXAMINATION'
+                          ? 'Half Yearly'
+                          : row.examName.toUpperCase() === 'FINAL YEAR EXAMINATION'
+                            ? 'Final Year'
+                            : row.examName}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-[#2b2b2b] tabular-nums">
+                        {row.totalObtained}/{row.totalMax}
+                      </td>
+                      <td className="py-2 px-4 text-center">
+                        <CircularProgressRing
+                          percentage={row.percentage}
+                          size={38}
+                          strokeWidth={4}
+                          fontSize={9}
+                        />
+                      </td>
+                      <td className="py-3 px-4 font-extrabold text-[#2b2b2b]">{row.grade}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`font-bold ${
+                            row.status === 'Pass' ? 'text-emerald-600' : 'text-red-600'
+                          }`}
                         >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onEditResult(row)}
-                          title="Edit Result"
-                          className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        {confirmDeleteId === row.id ? (
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right no-print">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={async () => {
-                              await onDeleteResult(row.id, row.studentName);
-                              setConfirmDeleteId(null);
-                            }}
-                            className="px-2 py-1 text-xs font-bold bg-red-600 text-white rounded hover:bg-red-700 cursor-pointer"
+                            disabled={isBusy}
+                            onClick={() => void handleSingleDownloadPdf(row)}
+                            title="Download Full A4 PDF"
+                            className="p-1.5 rounded-lg text-[#e64e24] hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            Confirm
+                            {isExportingRow ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Download className="w-4 h-4" />
+                            )}
                           </button>
-                        ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(row.id)}
-                            title="Delete Result"
-                            className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                            onClick={() => setPreviewResult(row)}
+                            title="View Report Card"
+                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#e64e24] hover:bg-orange-50 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Eye className="w-4 h-4" />
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          <button
+                            type="button"
+                            onClick={() => onEditResult(row)}
+                            title="Edit Result"
+                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#e64e24] hover:bg-orange-50 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          {confirmDeleteId === row.id ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onDeleteResult(row.id, row.studentName);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="px-2 py-1 text-xs font-bold bg-red-600 text-white rounded-lg hover:bg-red-700 cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(row.id)}
+                              title="Delete Result"
+                              className="p-1.5 rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -423,14 +495,14 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 
       {/* Report Card Quick-View Modal */}
       {previewResult && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
           <div className="bg-white rounded-2xl max-w-[740px] w-full max-h-[94vh] flex flex-col overflow-hidden shadow-2xl print:max-h-none print:shadow-none print:rounded-none">
-            <div className="no-print px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+            <div className="no-print px-5 py-3.5 bg-[#e64e24] sibaq-hero-pattern text-white flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold">
                   {previewResult.studentName} — Report Card
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-white/85">
                   {previewResult.className} · Section {previewResult.section} · Roll{' '}
                   {previewResult.rollNo}
                 </p>
@@ -443,24 +515,28 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                     setPreviewResult(null);
                     onEditResult(target);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-white/15 hover:bg-white/25 text-white rounded-xl cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   Edit
                 </button>
                 <button
                   type="button"
-                  disabled={exportingPdf}
-                  onClick={handleModalDownloadPdf}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                  disabled={isBusy}
+                  onClick={() => void handleSingleDownloadPdf(previewResult)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold bg-[#f3b91a] text-[#2b2b2b] rounded-xl hover:bg-[#e5ad12] cursor-pointer disabled:opacity-50"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  {exportingPdf ? 'Exporting...' : 'Save PDF'}
+                  {exportState?.scope === `single:${previewResult.id}` ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Download A4 PDF
                 </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#0e2a82] text-white rounded-lg hover:bg-[#0b2166] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#2b2b2b] text-white rounded-xl hover:bg-[#1a1a1a] cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print
@@ -468,7 +544,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPreviewResult(null)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  className="p-1.5 rounded-lg text-white/85 hover:bg-white/15 cursor-pointer"
                   aria-label="Close modal"
                 >
                   <X className="w-4 h-4" />
@@ -476,7 +552,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 overflow-y-auto print-only-container">
+            <div className="p-4 overflow-y-auto bg-[#efefef] print-only-container">
               <ReportCardPreview
                 draft={previewResult}
                 settings={settings}

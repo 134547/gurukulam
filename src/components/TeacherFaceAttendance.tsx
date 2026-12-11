@@ -267,7 +267,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
         <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <CalendarCheck className="w-4 h-4 text-[#0e2a82]" />
+              <CalendarCheck className="w-4 h-4 text-[#e64e24]" />
               Daily Teacher Attendance Register
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -376,7 +376,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                               type="button"
                               disabled={savingEdit}
                               onClick={() => handleSaveEdit(rec.id)}
-                              className="px-2.5 py-1 text-xs font-bold bg-[#0e2a82] text-white rounded cursor-pointer"
+                              className="px-2.5 py-1 text-xs font-bold bg-[#e64e24] text-white rounded cursor-pointer"
                             >
                               Save
                             </button>
@@ -422,7 +422,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                               type="button"
                               onClick={() => setViewingRecord(rec)}
                               title="View Attendance Record"
-                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                             >
                               <Eye className="w-4 h-4" />
                             </button>
@@ -433,7 +433,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                                 setEditStatus(rec.status);
                               }}
                               title="Edit Attendance"
-                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
@@ -494,7 +494,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                   setSelectedTeacherId(e.target.value);
                   setResultMsg(null);
                 }}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:outline-none focus:border-[#e64e24]"
               >
                 {teachers.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -520,7 +520,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                     <div className="text-base font-extrabold text-slate-900 truncate">
                       {selectedTeacher.name}
                     </div>
-                    <div className="font-semibold text-[#0e2a82]">
+                    <div className="font-semibold text-[#e64e24]">
                       {selectedTeacher.assignedClass || 'General Faculty'} ·{' '}
                       {selectedTeacher.designation}
                     </div>
@@ -624,7 +624,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                   Boolean(selectedTodayRecord)
                 }
                 onClick={startCamera}
-                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-bold hover:bg-[#0b2166] cursor-pointer disabled:opacity-50"
+                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-bold hover:bg-[#cf431b] cursor-pointer disabled:opacity-50"
               >
                 <Camera className="w-4 h-4" />
                 Open Camera
@@ -648,7 +648,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
       {viewingRecord && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between">
+            <div className="px-5 py-4 bg-[#e64e24] text-white flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold">{viewingRecord.teacherName}</h3>
                 <p className="text-xs text-blue-100">
@@ -715,7 +715,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
               <button
                 type="button"
                 onClick={() => setViewingRecord(null)}
-                className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+                className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#e64e24] text-white cursor-pointer"
               >
                 Close
               </button>

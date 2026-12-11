@@ -3,9 +3,11 @@ import {
   Award,
   ChevronDown,
   ChevronRight,
+  Download,
   Eye,
   FileSpreadsheet,
   LayoutGrid,
+  Loader2,
   Pencil,
   Printer,
   Search,
@@ -23,6 +25,11 @@ import {
   SchoolSettings,
 } from '../types/school';
 import { ReportCardPreview } from './ReportCardPreview';
+import {
+  downloadBulkReportCardsPdf,
+  downloadSingleReportCardPdf,
+  sanitizePdfFileName,
+} from '../utils/reportCardPdf';
 
 interface ClasswiseResultViewProps {
   authUser: AuthUser;
@@ -57,6 +64,13 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
   const [viewMode, setViewMode] = useState<'sheet' | 'cards'>('sheet');
   const [collapsedClasses, setCollapsedClasses] = useState<Set<string>>(new Set());
   const [previewResult, setPreviewResult] = useState<ResultCardRecord | null>(null);
+  const [exportState, setExportState] = useState<{
+    scope: string;
+    current: number;
+    total: number;
+    studentName: string;
+  } | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const effectiveClassFilter = isSuperAdmin ? classFilter : authUser.assignedClass;
 
@@ -110,7 +124,6 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
         return a.studentName.localeCompare(b.studentName);
       });
 
-      // Collect all subject columns in order (configured class subjects first, then any additional subjects)
       const subjectNames: string[] = [];
       const seenSub = new Set<string>();
       const clsRecord = classes.find((c) => normalizeClassName(c.name) === clsName);
@@ -159,6 +172,11 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
     });
   }, [filteredResults, classes]);
 
+  const orderedAllResults = useMemo(
+    () => groupedByClass.flatMap((g) => g.results),
+    [groupedByClass]
+  );
+
   const allCollapsed =
     groupedByClass.length > 0 && groupedByClass.every((g) => collapsedClasses.has(g.className));
 
@@ -179,30 +197,87 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
     }
   };
 
+  const handleDownloadBulk = async (
+    targetResults: ResultCardRecord[],
+    scopeKey: string,
+    fileBase: string
+  ) => {
+    if (!targetResults.length || exportState) return;
+    setExportError(null);
+    setExportState({
+      scope: scopeKey,
+      current: 0,
+      total: targetResults.length,
+      studentName: targetResults[0]?.studentName || '',
+    });
+    try {
+      await downloadBulkReportCardsPdf(
+        targetResults,
+        settings,
+        `${sanitizePdfFileName(fileBase)}_A4_Results.pdf`,
+        (current, total, studentName) => {
+          setExportState({ scope: scopeKey, current, total, studentName });
+        }
+      );
+    } catch (err) {
+      console.error('Bulk A4 PDF export failed:', err);
+      setExportError(
+        err instanceof Error ? err.message : 'Could not export A4 PDF. Please try again.'
+      );
+    } finally {
+      setExportState(null);
+    }
+  };
+
+  const handleDownloadSingle = async (res: ResultCardRecord) => {
+    if (exportState) return;
+    setExportError(null);
+    setExportState({
+      scope: `single:${res.id}`,
+      current: 1,
+      total: 1,
+      studentName: res.studentName,
+    });
+    try {
+      await downloadSingleReportCardPdf(res, settings);
+    } catch (err) {
+      console.error('Single A4 PDF export failed:', err);
+      setExportError(
+        err instanceof Error ? err.message : 'Could not export A4 PDF. Please try again.'
+      );
+    } finally {
+      setExportState(null);
+    }
+  };
+
+  const isBusy = Boolean(exportState);
+
   return (
     <div className="space-y-5">
       {/* Sticky Top Header & Filter Controls */}
-      <div className="no-print sticky top-14 lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3">
+      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f6f5f2]/95 backdrop-blur-sm border-b border-stone-200/90 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Result View</h1>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#2b2b2b] tracking-tight">
+              Result View
+            </h1>
+            <p className="text-xs sm:text-sm text-stone-500">
               Class-wise full results ({groupedByClass.length}{' '}
-              {groupedByClass.length === 1 ? 'class' : 'classes'} · {filteredResults.length}{' '}
-              {filteredResults.length === 1 ? 'student' : 'students'}) — all classes open line by line
+              {groupedByClass.length === 1 ? 'class' : 'classes'} · {orderedAllResults.length}{' '}
+              {orderedAllResults.length === 1 ? 'student' : 'students'}) — each result downloads as 1 full A4 page
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* View Mode Toggle */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+            <div className="inline-flex rounded-xl border border-stone-200 bg-white p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('sheet')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'sheet'
-                    ? 'bg-[#0e2a82] text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#e64e24] text-white'
+                    : 'text-stone-600 hover:text-[#2b2b2b]'
                 }`}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -211,10 +286,10 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('cards')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'cards'
-                    ? 'bg-[#0e2a82] text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#e64e24] text-white'
+                    : 'text-stone-600 hover:text-[#2b2b2b]'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -222,11 +297,40 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
               </button>
             </div>
 
+            {orderedAllResults.length > 0 && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  void handleDownloadBulk(
+                    orderedAllResults,
+                    'all',
+                    effectiveClassFilter !== 'ALL'
+                      ? `${effectiveClassFilter}_All`
+                      : 'All_Classes_Results'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60 shadow-xs"
+              >
+                {exportState?.scope === 'all' ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Downloading {exportState.current}/{exportState.total}...
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    Download All A4 PDF ({orderedAllResults.length})
+                  </>
+                )}
+              </button>
+            )}
+
             {groupedByClass.length > 0 && (
               <button
                 type="button"
                 onClick={toggleAllClasses}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 text-xs font-bold cursor-pointer whitespace-nowrap"
               >
                 {allCollapsed ? 'Open All Classes' : 'Collapse All'}
               </button>
@@ -235,7 +339,7 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0e2a82] hover:bg-[#0b2166] text-white text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-[#2b2b2b] hover:bg-[#1a1a1a] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               Print
@@ -245,19 +349,19 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search student name, roll, father, class..."
-              className="w-full h-9 pl-9 pr-8 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+              className="w-full h-9 pl-9 pr-8 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#e64e24]"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -268,7 +372,7 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
             <select
               value={classFilter}
               onChange={(e) => setClassFilter(e.target.value)}
-              className="h-9 px-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg font-semibold text-slate-700 focus:outline-none focus:border-[#0e2a82]"
+              className="h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl font-semibold text-stone-700 focus:outline-none focus:border-[#e64e24]"
             >
               <option value="ALL">All Classes</option>
               {classOptions.map((c) => (
@@ -283,7 +387,7 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
             <select
               value={examFilter}
               onChange={(e) => setExamFilter(e.target.value)}
-              className="h-9 px-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg font-semibold text-slate-700 focus:outline-none focus:border-[#0e2a82]"
+              className="h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl font-semibold text-stone-700 focus:outline-none focus:border-[#e64e24]"
             >
               <option value="ALL">All Exams</option>
               {examOptions.map((ex) => (
@@ -294,14 +398,38 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
             </select>
           )}
         </div>
+
+        {exportState && (
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#fff8e6] border border-[#f3b91a] text-xs font-bold text-[#2b2b2b]">
+            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+              <Loader2 className="w-4 h-4 text-[#e64e24] animate-spin shrink-0" />
+              Generating Full A4 PDF ({exportState.current}/{exportState.total}):{' '}
+              <span className="text-[#e64e24] truncate">{exportState.studentName}</span>
+            </span>
+            <span className="tabular-nums shrink-0 text-stone-600">1 page / student (A4)</span>
+          </div>
+        )}
+
+        {exportError && (
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+            <span>{exportError}</span>
+            <button
+              type="button"
+              onClick={() => setExportError(null)}
+              className="p-0.5 text-red-600 hover:text-red-900 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Empty State */}
       {groupedByClass.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-          <Trophy className="w-10 h-10 text-slate-300 mx-auto" />
-          <div className="text-base font-bold text-slate-800">No results found</div>
-          <p className="text-xs text-slate-500">
+        <div className="bg-white border border-stone-200 rounded-2xl p-10 text-center space-y-2">
+          <Trophy className="w-10 h-10 text-stone-300 mx-auto" />
+          <div className="text-base font-bold text-[#2b2b2b]">No results found</div>
+          <p className="text-xs text-stone-500">
             Create or upload student results to view class-wise complete results here.
           </p>
         </div>
@@ -310,51 +438,78 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
         <div className="space-y-5">
           {groupedByClass.map((group) => {
             const isOpen = !collapsedClasses.has(group.className);
+            const classScope = `class:${group.className}`;
+            const isExportingThisClass = exportState?.scope === classScope;
             return (
               <section
                 key={group.className}
-                className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs"
+                className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-xs"
               >
                 {/* Class Header Bar */}
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => toggleClassOpen(group.className)}
-                  className="w-full px-4 sm:px-5 py-3.5 bg-[#0e2a82] text-white flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#0b236d] transition-colors"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleClassOpen(group.className);
+                    }
+                  }}
+                  className="w-full px-4 sm:px-5 py-3.5 bg-[#e64e24] sibaq-hero-pattern text-white flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#d8461e] transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     {isOpen ? (
-                      <ChevronDown className="w-5 h-5 text-blue-200 shrink-0" />
+                      <ChevronDown className="w-5 h-5 text-[#f3b91a] shrink-0" />
                     ) : (
-                      <ChevronRight className="w-5 h-5 text-blue-200 shrink-0" />
+                      <ChevronRight className="w-5 h-5 text-[#f3b91a] shrink-0" />
                     )}
                     <div>
                       <h2 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
                         {group.className}
                       </h2>
-                      <p className="text-[11px] text-blue-200 font-medium">
+                      <p className="text-[11px] text-white/85 font-medium">
                         {group.results.length} {group.results.length === 1 ? 'Student' : 'Students'} ·{' '}
-                        {group.subjectNames.length} Subjects
+                        {group.subjectNames.length} Subjects · Pass: {group.passCount}
+                        {group.failCount > 0 ? ` · Fail: ${group.failCount}` : ''}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="px-2.5 py-1 rounded-md bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 font-bold tabular-nums">
-                      Pass: {group.passCount}
-                    </span>
-                    {group.failCount > 0 && (
-                      <span className="px-2.5 py-1 rounded-md bg-red-500/25 border border-red-300/40 text-red-100 font-bold tabular-nums">
-                        Fail: {group.failCount}
-                      </span>
-                    )}
                     {group.topper && (
-                      <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-100 font-bold">
-                        <Award className="w-3.5 h-3.5" />
+                      <span className="hidden md:inline-flex items-center gap-1.5 text-white/95 font-semibold mr-1">
+                        <Award className="w-3.5 h-3.5 text-[#f3b91a]" />
                         Topper: {group.topper.studentName} ({group.topper.percentage.toFixed(1)}%)
                       </span>
                     )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDownloadBulk(
+                          group.results,
+                          classScope,
+                          `${group.className}_All`
+                        );
+                      }}
+                      className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f3b91a] hover:bg-[#e5ad12] text-[#2b2b2b] text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      {isExportingThisClass ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          {exportState.current}/{exportState.total}
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-3.5 h-3.5" />
+                          Download Class A4 PDF ({group.results.length})
+                        </>
+                      )}
+                    </button>
                   </div>
-                </button>
+                </div>
 
                 {/* Open Class Content: Line-by-Line Complete Student Details & Subject Marks */}
                 {isOpen && viewMode === 'sheet' && (
@@ -363,26 +518,26 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-                            <th className="py-2.5 pl-4 pr-2 sticky left-0 bg-slate-50 z-10 whitespace-nowrap">
+                          <tr className="bg-[#f6f5f2] border-b border-stone-200 text-[11px] font-bold text-stone-600 uppercase tracking-wide">
+                            <th className="py-2.5 pl-4 pr-2 sticky left-0 bg-[#f6f5f2] z-10 whitespace-nowrap">
                               Roll
                             </th>
                             <th className="py-2.5 px-3 min-w-[200px]">Student &amp; Parent Details</th>
                             {group.subjectNames.map((subName) => (
                               <th
                                 key={subName}
-                                className="py-2.5 px-2.5 text-center whitespace-nowrap border-l border-slate-200/70"
+                                className="py-2.5 px-2.5 text-center whitespace-nowrap border-l border-stone-200/70"
                               >
                                 {subName}
                               </th>
                             ))}
-                            <th className="py-2.5 px-3 text-center whitespace-nowrap border-l border-slate-200 bg-blue-50/60 text-[#0e2a82]">
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap border-l border-stone-200 bg-orange-50/70 text-[#c53a14]">
                               Total
                             </th>
-                            <th className="py-2.5 px-2.5 text-center whitespace-nowrap bg-blue-50/60 text-[#0e2a82]">
+                            <th className="py-2.5 px-2.5 text-center whitespace-nowrap bg-orange-50/70 text-[#c53a14]">
                               %
                             </th>
-                            <th className="py-2.5 px-2.5 text-center whitespace-nowrap bg-blue-50/60 text-[#0e2a82]">
+                            <th className="py-2.5 px-2.5 text-center whitespace-nowrap bg-orange-50/70 text-[#c53a14]">
                               Status
                             </th>
                             <th className="no-print py-2.5 px-3 text-right whitespace-nowrap">
@@ -390,28 +545,29 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                             </th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-stone-100">
                           {group.results.map((res) => {
                             const subLookup = new Map(
                               res.subjects.map((s) => [s.name.trim().toLowerCase(), s])
                             );
                             const hasAnyScore = res.totalObtained > 0;
+                            const isExportingRow = exportState?.scope === `single:${res.id}`;
                             return (
                               <tr
                                 key={res.id}
-                                className="hover:bg-blue-50/30 transition-colors align-middle"
+                                className="hover:bg-orange-50/30 transition-colors align-middle"
                               >
-                                <td className="py-3 pl-4 pr-2 font-extrabold text-[#0e2a82] tabular-nums sticky left-0 bg-white whitespace-nowrap">
+                                <td className="py-3 pl-4 pr-2 font-extrabold text-[#e64e24] tabular-nums sticky left-0 bg-white whitespace-nowrap">
                                   {res.rollNo || '—'}
                                 </td>
                                 <td className="py-3 px-3">
-                                  <div className="font-bold text-slate-900 text-sm leading-tight">
+                                  <div className="font-bold text-[#2b2b2b] text-sm leading-tight">
                                     {res.studentName}
                                   </div>
-                                  <div className="text-[11px] text-slate-600 mt-0.5 space-y-0.5">
+                                  <div className="text-[11px] text-stone-600 mt-0.5 space-y-0.5">
                                     {res.fatherName && <div>Father: {res.fatherName}</div>}
                                     {res.motherName && <div>Mother: {res.motherName}</div>}
-                                    <div className="text-slate-400">
+                                    <div className="text-stone-400">
                                       Sec {res.section}
                                       {res.admissionNo ? ` · Adm: ${res.admissionNo}` : ''} ·{' '}
                                       {res.examName} ({res.session})
@@ -424,7 +580,7 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                                     return (
                                       <td
                                         key={subName}
-                                        className="py-3 px-2.5 text-center text-slate-300 border-l border-slate-100 tabular-nums"
+                                        className="py-3 px-2.5 text-center text-stone-300 border-l border-stone-100 tabular-nums"
                                       >
                                         —
                                       </td>
@@ -439,17 +595,17 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                                   return (
                                     <td
                                       key={subName}
-                                      className={`py-3 px-2.5 text-center border-l border-slate-100 tabular-nums whitespace-nowrap ${
+                                      className={`py-3 px-2.5 text-center border-l border-stone-100 tabular-nums whitespace-nowrap ${
                                         isFail ? 'bg-red-50/70' : ''
                                       }`}
                                     >
                                       <div
                                         className={`font-bold text-xs ${
-                                          isFail ? 'text-red-700' : 'text-slate-900'
+                                          isFail ? 'text-red-700' : 'text-[#2b2b2b]'
                                         }`}
                                       >
                                         {sub.obtainedMarks}
-                                        <span className="text-[10px] font-normal text-slate-400">
+                                        <span className="text-[10px] font-normal text-stone-400">
                                           /{sub.maxMarks}
                                         </span>
                                       </div>
@@ -465,21 +621,19 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                                     </td>
                                   );
                                 })}
-                                <td className="py-3 px-3 text-center font-extrabold text-slate-900 border-l border-slate-200 bg-slate-50/60 tabular-nums whitespace-nowrap">
+                                <td className="py-3 px-3 text-center font-extrabold text-[#2b2b2b] border-l border-stone-200 bg-stone-50/60 tabular-nums whitespace-nowrap">
                                   {res.totalObtained}
-                                  <span className="text-[11px] font-medium text-slate-400">
+                                  <span className="text-[11px] font-medium text-stone-400">
                                     /{res.totalMax}
                                   </span>
                                 </td>
-                                <td className="py-3 px-2.5 text-center font-extrabold text-[#0e2a82] bg-slate-50/60 tabular-nums whitespace-nowrap">
+                                <td className="py-3 px-2.5 text-center font-extrabold text-[#e64e24] bg-stone-50/60 tabular-nums whitespace-nowrap">
                                   {res.percentage.toFixed(1)}%
                                 </td>
-                                <td className="py-3 px-2.5 text-center bg-slate-50/60 whitespace-nowrap">
+                                <td className="py-3 px-2.5 text-center bg-stone-50/60 whitespace-nowrap">
                                   <span
-                                    className={`inline-block px-2 py-0.5 rounded text-[11px] font-extrabold ${
-                                      res.status === 'Pass'
-                                        ? 'bg-emerald-100 text-emerald-800'
-                                        : 'bg-red-100 text-red-700'
+                                    className={`font-extrabold text-[11px] ${
+                                      res.status === 'Pass' ? 'text-emerald-700' : 'text-red-600'
                                     }`}
                                   >
                                     {res.status}
@@ -491,16 +645,30 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                                       type="button"
                                       onClick={() => setPreviewResult(res)}
                                       title="View Full Report Card"
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 text-[#0e2a82] hover:bg-blue-100 text-[11px] font-bold cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-stone-100 text-[#2b2b2b] hover:bg-stone-200 text-[11px] font-bold cursor-pointer"
                                     >
                                       <Eye className="w-3.5 h-3.5" />
                                       Card
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={isBusy}
+                                      onClick={() => void handleDownloadSingle(res)}
+                                      title="Download Full A4 PDF"
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#e64e24] text-white hover:bg-[#cf431b] text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                                    >
+                                      {isExportingRow ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <Download className="w-3.5 h-3.5" />
+                                      )}
+                                      A4 PDF
+                                    </button>
+                                    <button
+                                      type="button"
                                       onClick={() => onEditResult(res)}
                                       title="Edit Result"
-                                      className="p-1.5 rounded-md text-slate-500 hover:text-[#0e2a82] hover:bg-slate-100 cursor-pointer"
+                                      className="p-1.5 rounded-lg text-stone-500 hover:text-[#e64e24] hover:bg-orange-50 cursor-pointer"
                                     >
                                       <Pencil className="w-3.5 h-3.5" />
                                     </button>
@@ -514,25 +682,26 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                     </div>
 
                     {/* Mobile Complete Line-by-Line Cards inside each Open Class */}
-                    <div className="md:hidden divide-y divide-slate-200">
+                    <div className="md:hidden divide-y divide-stone-200">
                       {group.results.map((res) => {
                         const hasAnyScore = res.totalObtained > 0;
+                        const isExportingRow = exportState?.scope === `single:${res.id}`;
                         return (
                           <div key={res.id} className="p-3.5 space-y-3">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <span className="px-2 py-0.5 rounded bg-[#0e2a82] text-white text-xs font-extrabold tabular-nums">
+                                  <span className="text-xs font-extrabold text-[#e64e24] tabular-nums">
                                     Roll {res.rollNo || '—'}
                                   </span>
-                                  <span className="text-sm font-extrabold text-slate-900 truncate">
+                                  <span className="text-sm font-extrabold text-[#2b2b2b] truncate">
                                     {res.studentName}
                                   </span>
                                 </div>
-                                <div className="text-xs text-slate-600 mt-1 space-y-0.5">
+                                <div className="text-xs text-stone-600 mt-1 space-y-0.5">
                                   {res.fatherName && <div>Father: {res.fatherName}</div>}
                                   {res.motherName && <div>Mother: {res.motherName}</div>}
-                                  <div className="text-[11px] text-slate-400">
+                                  <div className="text-[11px] text-stone-400">
                                     Sec {res.section}
                                     {res.admissionNo ? ` · Adm: ${res.admissionNo}` : ''} ·{' '}
                                     {res.examName} ({res.session})
@@ -540,17 +709,15 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
-                                <div className="text-sm font-extrabold text-[#0e2a82] tabular-nums">
+                                <div className="text-sm font-extrabold text-[#e64e24] tabular-nums">
                                   {res.percentage.toFixed(1)}%
                                 </div>
-                                <div className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                <div className="text-[11px] font-semibold text-stone-500 tabular-nums">
                                   {res.totalObtained}/{res.totalMax}
                                 </div>
                                 <span
-                                  className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                                    res.status === 'Pass'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-red-100 text-red-700'
+                                  className={`inline-block mt-0.5 text-[11px] font-extrabold ${
+                                    res.status === 'Pass' ? 'text-emerald-700' : 'text-red-600'
                                   }`}
                                 >
                                   {res.status}
@@ -573,7 +740,7 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                                     className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs ${
                                       isFail
                                         ? 'bg-red-50 border-red-200 text-red-800'
-                                        : 'bg-slate-50 border-slate-200/80 text-slate-800'
+                                        : 'bg-[#f6f5f2] border-stone-200/80 text-[#2b2b2b]'
                                     }`}
                                   >
                                     <span className="font-semibold truncate">{sub.name}</span>
@@ -585,19 +752,32 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                               })}
                             </div>
 
-                            <div className="no-print flex items-center justify-end gap-2 pt-1">
+                            <div className="no-print flex flex-wrap items-center justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDownloadSingle(res)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#e64e24] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                              >
+                                {isExportingRow ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
+                                Download A4 PDF
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => setPreviewResult(res)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0e2a82] text-white text-xs font-bold cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2b2b2b] text-white text-xs font-bold cursor-pointer"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                View Report Card
+                                View Card
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onEditResult(res)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 bg-white text-stone-700 text-xs font-bold cursor-pointer"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                                 Edit
@@ -612,31 +792,49 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
 
                 {/* Open Class Content: Full Visual Report Cards Mode */}
                 {isOpen && viewMode === 'cards' && (
-                  <div className="p-3 sm:p-5 bg-slate-100 space-y-6">
-                    {group.results.map((res) => (
-                      <div
-                        key={res.id}
-                        className="space-y-2 flex flex-col items-center break-after-page"
-                      >
-                        <div className="no-print w-full max-w-[780px] flex items-center justify-between gap-2 px-1">
-                          <span className="text-xs font-bold text-slate-700">
-                            Roll {res.rollNo} · {res.studentName} ({res.percentage.toFixed(1)}% ·{' '}
-                            {res.status})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onEditResult(res)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            Edit
-                          </button>
+                  <div className="p-3 sm:p-5 bg-[#efefef] space-y-6">
+                    {group.results.map((res) => {
+                      const isExportingRow = exportState?.scope === `single:${res.id}`;
+                      return (
+                        <div
+                          key={res.id}
+                          className="space-y-2 flex flex-col items-center break-after-page"
+                        >
+                          <div className="no-print w-full max-w-[780px] flex flex-wrap items-center justify-between gap-2 px-1">
+                            <span className="text-xs font-bold text-[#2b2b2b]">
+                              Roll {res.rollNo} · {res.studentName} ({res.percentage.toFixed(1)}% ·{' '}
+                              {res.status})
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDownloadSingle(res)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#e64e24] text-white text-xs font-bold hover:bg-[#cf431b] cursor-pointer disabled:opacity-60"
+                              >
+                                {isExportingRow ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
+                                Download A4 PDF
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onEditResult(res)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-xs font-bold text-[#2b2b2b] hover:bg-stone-50 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+                            </div>
+                          </div>
+                          <div className="w-full max-w-[780px] overflow-x-auto">
+                            <ReportCardPreview draft={res} settings={settings} />
+                          </div>
                         </div>
-                        <div className="w-full max-w-[780px] overflow-x-auto">
-                          <ReportCardPreview draft={res} settings={settings} />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -648,19 +846,19 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
       {/* Full Report Card Modal */}
       {previewResult && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
           onClick={() => setPreviewResult(null)}
         >
           <div
-            className="bg-white rounded-2xl max-w-4xl w-full max-h-[94vh] shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[94vh] shadow-2xl border border-stone-200 flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="no-print px-4 sm:px-5 py-3.5 bg-[#0e2a82] text-white flex flex-wrap items-center justify-between gap-2">
+            <div className="no-print px-4 sm:px-5 py-3.5 bg-[#e64e24] sibaq-hero-pattern text-white flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-sm sm:text-base font-extrabold truncate">
                   {previewResult.studentName} — Result Card
                 </h3>
-                <p className="text-[11px] text-blue-100 truncate">
+                <p className="text-[11px] text-white/85 truncate">
                   {previewResult.className} ({previewResult.section}) · Roll {previewResult.rollNo}{' '}
                   · {previewResult.examName} ({previewResult.session})
                 </p>
@@ -668,8 +866,21 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleDownloadSingle(previewResult)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f3b91a] hover:bg-[#e5ad12] text-[#2b2b2b] text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {exportState?.scope === `single:${previewResult.id}` ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Download A4 PDF
+                </button>
+                <button
+                  type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print
@@ -681,7 +892,7 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                     setPreviewResult(null);
                     onEditResult(target);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2b2b2b] hover:bg-[#1a1a1a] text-white text-xs font-bold cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   Edit
@@ -689,14 +900,14 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPreviewResult(null)}
-                  className="p-1.5 rounded-lg text-white/80 hover:bg-white/15 cursor-pointer"
+                  className="p-1.5 rounded-lg text-white/85 hover:bg-white/15 cursor-pointer"
                   aria-label="Close preview"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <div className="flex-1 overflow-auto p-3 sm:p-5 bg-slate-100 flex justify-center">
+            <div className="flex-1 overflow-auto p-3 sm:p-5 bg-[#efefef] flex justify-center">
               <div className="w-full max-w-[780px] overflow-x-auto">
                 <ReportCardPreview draft={previewResult} settings={settings} />
               </div>

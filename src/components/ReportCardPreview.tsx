@@ -40,6 +40,9 @@ interface ReportCardPreviewProps {
   draft: ReportCardDraft;
   settings: SchoolSettings;
   cardRef?: React.RefObject<HTMLDivElement | null>;
+  a4Mode?: boolean;
+  headerImageOverride?: string;
+  footerImageOverride?: string;
 }
 
 const GRADE_SCALE = [
@@ -55,6 +58,9 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
   draft,
   settings,
   cardRef,
+  a4Mode = false,
+  headerImageOverride,
+  footerImageOverride,
 }) => {
   const [headerImgErr, setHeaderImgErr] = useState(false);
   const [footerImgErr, setFooterImgErr] = useState(false);
@@ -71,21 +77,42 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
 
   const isDefaultAddress = settings.address.trim() === DEFAULT_SCHOOL_SETTINGS.address;
 
+  const subjectCount = draft.subjects.length;
+  const isCompactRows = a4Mode && subjectCount >= 10 && subjectCount < 13;
+  const isUltraCompactRows = a4Mode && subjectCount >= 13;
+
+  const headerSrc = headerImageOverride || REPORT_CARD_HEADER_URL;
+  const footerSrc = footerImageOverride || REPORT_CARD_FOOTER_URL;
+
   return (
     <div
       ref={cardRef}
-      className="report-card-surface mx-auto w-full max-w-[660px] select-none overflow-hidden shadow-lg"
+      className={
+        a4Mode
+          ? 'report-card-surface flex flex-col justify-between select-none overflow-hidden'
+          : 'report-card-surface mx-auto w-full max-w-[660px] select-none overflow-hidden shadow-lg'
+      }
       style={{
         backgroundColor: '#fffdf7',
         fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
         color: '#0b2577',
+        ...(a4Mode
+          ? {
+              width: '794px',
+              height: '1123px',
+              minWidth: '794px',
+              maxWidth: '794px',
+              minHeight: '1123px',
+              maxHeight: '1123px',
+            }
+          : {}),
       }}
     >
       {/* TOP HEADER — Exact authentic SV Gurukulam PDF header artwork */}
       {isDefaultBranding && !headerImgErr ? (
-        <div className="w-full leading-none">
+        <div className="w-full leading-none shrink-0">
           <img
-            src={REPORT_CARD_HEADER_URL}
+            src={headerSrc}
             alt="Swami Vivekanand Gurukulam Residential School Report Card Header"
             referrerPolicy="no-referrer"
             onError={() => setHeaderImgErr(true)}
@@ -94,7 +121,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
         </div>
       ) : (
         <div
-          className="px-4 pt-2 pb-2"
+          className="px-4 pt-2 pb-2 shrink-0"
           style={{
             background:
               'linear-gradient(180deg, #073ba8 0%, #1d64e8 18%, #fffbeb 48%, #fffdf7 100%)',
@@ -164,30 +191,41 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
         </div>
       )}
 
-      {/* EXAM BANNER PILL — Exact rounded deep navy pill matching PDF */}
-      <div className="px-6 pt-1 pb-2 flex justify-center">
-        <div
-          className="w-full max-w-[500px] py-1 px-5 rounded-full text-center font-extrabold text-[13px] tracking-wide uppercase"
-          style={{
-            backgroundColor: '#0b2577',
-            color: '#ffffff',
-          }}
-        >
-          FOR {draft.examName || settings.defaultExam || 'HALF YEARLY EXAMINATION'}{' '}
-          {draft.session || settings.defaultSession || '2026-27'}
+      {/* A4 BODY WRAPPER — fills full vertical space cleanly between header and footer */}
+      <div
+        data-a4-body="true"
+        className={a4Mode ? 'flex-1 flex flex-col justify-between min-h-0' : ''}
+      >
+        {/* EXAM BANNER PILL — Exact rounded deep navy pill matching PDF */}
+        <div className={a4Mode ? 'px-6 pt-1.5 pb-1.5 flex justify-center shrink-0' : 'px-6 pt-1 pb-2 flex justify-center'}>
+          <div
+            className={`w-full ${a4Mode ? 'max-w-[580px] py-1.5 text-[14.5px]' : 'max-w-[500px] py-1 text-[13px]'} px-5 rounded-full text-center font-extrabold tracking-wide uppercase`}
+            style={{
+              backgroundColor: '#0b2577',
+              color: '#ffffff',
+            }}
+          >
+            FOR {draft.examName || settings.defaultExam || 'HALF YEARLY EXAMINATION'}{' '}
+            {draft.session || settings.defaultSession || '2026-27'}
+          </div>
         </div>
-      </div>
 
-      {/* MAIN BODY CONTENT */}
-      <div className="px-3.5 pb-2 space-y-2.5">
-        {/* STUDENT INFORMATION BOX — Exact rounded border + center blue vertical bar */}
+        {/* MAIN BODY CONTENT */}
         <div
-          className="rounded-xl px-3.5 py-2 text-[12px]"
-          style={{
-            border: '1.8px solid #1d63c4',
-            backgroundColor: '#ffffff',
-          }}
+          className={
+            a4Mode
+              ? 'flex-1 flex flex-col justify-between px-5 pb-2.5 gap-2.5'
+              : 'px-3.5 pb-2 space-y-2.5'
+          }
         >
+          {/* STUDENT INFORMATION BOX — Exact rounded border + center blue vertical bar */}
+          <div
+            className={`rounded-xl ${a4Mode ? 'px-4 py-2.5 text-[13.5px]' : 'px-3.5 py-2 text-[12px]'}`}
+            style={{
+              border: '1.8px solid #1d63c4',
+              backgroundColor: '#ffffff',
+            }}
+          >
           <div className="grid grid-cols-[1.22fr_1px_0.95fr] gap-x-3 items-stretch">
             {/* Left Info Column */}
             <div className="space-y-1.5">
@@ -306,23 +344,33 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
           className="rounded-t-xl overflow-hidden"
           style={{ border: '1.8px solid #0b2577', backgroundColor: '#ffffff' }}
         >
-          <table className="w-full border-collapse text-[12.5px]">
+          <table
+            className={`w-full border-collapse ${
+              isUltraCompactRows
+                ? 'text-[11px]'
+                : isCompactRows
+                  ? 'text-[12px]'
+                  : a4Mode
+                    ? 'text-[13.5px]'
+                    : 'text-[12.5px]'
+            }`}
+          >
             <thead>
               <tr style={{ backgroundColor: '#0b2577', color: '#ffffff' }}>
                 <th
-                  className="py-2 px-2 text-center font-extrabold w-[52px]"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-2'} px-2 text-center font-extrabold w-[52px]`}
                   style={{ borderRight: '1.5px solid #ffffff' }}
                 >
                   S.No.
                 </th>
                 <th
-                  className="py-2 px-3 text-center font-extrabold text-[15px]"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-2'} px-3 text-center font-extrabold ${a4Mode ? 'text-[16px]' : 'text-[15px]'}`}
                   style={{ borderRight: '1.5px solid #ffffff' }}
                 >
                   Subject
                 </th>
                 <th
-                  className="py-1.5 px-2 text-center font-extrabold leading-tight w-[80px]"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-1.5'} px-2 text-center font-extrabold leading-tight w-[86px]`}
                   style={{ borderRight: '1.5px solid #ffffff' }}
                 >
                   Max.
@@ -330,7 +378,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                   Marks
                 </th>
                 <th
-                  className="py-1.5 px-2 text-center font-extrabold leading-tight w-[98px]"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-1.5'} px-2 text-center font-extrabold leading-tight w-[104px]`}
                   style={{ borderRight: '1.5px solid #ffffff' }}
                 >
                   Marks
@@ -338,12 +386,14 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                   Obtained
                 </th>
                 <th
-                  className="py-2 px-2 text-center font-extrabold w-[82px]"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-2'} px-2 text-center font-extrabold w-[86px]`}
                   style={{ borderRight: '1.5px solid #ffffff' }}
                 >
                   Grade
                 </th>
-                <th className="py-2 px-2 text-center font-extrabold w-[108px]">Remarks</th>
+                <th className={`${isUltraCompactRows ? 'py-1' : 'py-2'} px-2 text-center font-extrabold w-[114px]`}>
+                  Remarks
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -369,11 +419,18 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                     : subPassFail === 'Fail'
                       ? '#dc2626'
                       : '#1e293b';
+                const rowPad = isUltraCompactRows
+                  ? 'py-[2px]'
+                  : isCompactRows
+                    ? 'py-[3.5px]'
+                    : a4Mode
+                      ? 'py-[6px]'
+                      : 'py-[4px]';
 
                 return (
                   <tr key={`${sub.name}-${idx}`} style={{ backgroundColor: '#ffffff' }}>
                     <td
-                      className="py-[4px] px-2 text-center font-extrabold tabular-nums"
+                      className={`${rowPad} px-2 text-center font-extrabold tabular-nums`}
                       style={{
                         borderTop: '1px solid #1d63c4',
                         borderRight: '1.2px solid #1d63c4',
@@ -383,7 +440,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                       {idx + 1}.
                     </td>
                     <td
-                      className="py-[4px] px-2.5 font-extrabold"
+                      className={`${rowPad} px-2.5 font-extrabold`}
                       style={{
                         borderTop: '1px solid #1d63c4',
                         borderRight: '1.2px solid #1d63c4',
@@ -393,7 +450,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                       {sub.name || 'Subject'}
                     </td>
                     <td
-                      className="py-[4px] px-2 text-center font-bold tabular-nums"
+                      className={`${rowPad} px-2 text-center font-bold tabular-nums`}
                       style={{
                         borderTop: '1px solid #1d63c4',
                         borderRight: '1.2px solid #1d63c4',
@@ -403,7 +460,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                       {sub.maxMarks}
                     </td>
                     <td
-                      className="py-[4px] px-2 text-center font-bold tabular-nums"
+                      className={`${rowPad} px-2 text-center font-bold tabular-nums`}
                       style={{
                         borderTop: '1px solid #1d63c4',
                         borderRight: '1.2px solid #1d63c4',
@@ -413,7 +470,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                       {hasScore ? sub.obtainedMarks : ''}
                     </td>
                     <td
-                      className="py-[4px] px-2 text-center font-bold"
+                      className={`${rowPad} px-2 text-center font-bold`}
                       style={{
                         borderTop: '1px solid #1d63c4',
                         borderRight: '1.2px solid #1d63c4',
@@ -423,7 +480,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                       {subGrade}
                     </td>
                     <td
-                      className="py-[4px] px-2 text-center text-[11px] font-extrabold"
+                      className={`${rowPad} px-2 text-center ${a4Mode ? 'text-[12px]' : 'text-[11px]'} font-extrabold`}
                       style={{
                         borderTop: '1px solid #1d63c4',
                         color: remarkColor,
@@ -439,7 +496,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
               <tr style={{ backgroundColor: '#fde047', color: '#0b2577' }}>
                 <td
                   colSpan={2}
-                  className="py-1.5 px-3 text-center font-extrabold text-[14px]"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-1.5'} px-3 text-center font-extrabold ${a4Mode ? 'text-[15px]' : 'text-[14px]'}`}
                   style={{
                     borderTop: '1.5px solid #0b2577',
                     borderRight: '1.2px solid #0b2577',
@@ -448,7 +505,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                   Total Marks
                 </td>
                 <td
-                  className="py-1.5 px-2 text-center font-extrabold tabular-nums"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-1.5'} px-2 text-center font-extrabold tabular-nums`}
                   style={{
                     borderTop: '1.5px solid #0b2577',
                     borderRight: '1.2px solid #0b2577',
@@ -457,7 +514,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                   {totals.totalMax}
                 </td>
                 <td
-                  className="py-1.5 px-2 text-center font-extrabold tabular-nums"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-1.5'} px-2 text-center font-extrabold tabular-nums`}
                   style={{
                     borderTop: '1.5px solid #0b2577',
                     borderRight: '1.2px solid #0b2577',
@@ -466,7 +523,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                   {totals.totalObtained}
                 </td>
                 <td
-                  className="py-1.5 px-2 text-center font-extrabold"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-1.5'} px-2 text-center font-extrabold`}
                   style={{
                     borderTop: '1.5px solid #0b2577',
                     borderRight: '1.2px solid #0b2577',
@@ -475,7 +532,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                   {totals.grade}
                 </td>
                 <td
-                  className="py-1.5 px-2 text-center font-extrabold tracking-wide"
+                  className={`${isUltraCompactRows ? 'py-1' : 'py-1.5'} px-2 text-center font-extrabold tracking-wide`}
                   style={{
                     borderTop: '1.5px solid #0b2577',
                     color: isPass ? '#15803d' : '#dc2626',
@@ -489,7 +546,11 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
         </div>
 
         {/* LOWER 3-COLUMN ASSESSMENT CARDS — Exact rounded blue-bordered cards */}
-        <div className="grid grid-cols-[1.08fr_0.9fr_1.06fr] gap-2.5 text-[11.5px]">
+        <div
+          className={`grid grid-cols-[1.08fr_0.9fr_1.06fr] gap-2.5 ${
+            a4Mode ? 'text-[12.5px]' : 'text-[11.5px]'
+          }`}
+        >
           {/* Column 1: Student's Physical Details + Discipline */}
           <div className="flex flex-col gap-2">
             {/* Physical Details */}
@@ -556,7 +617,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                 ].map(([label, val]) => (
                   <div key={label} className="flex items-baseline gap-1.5">
                     <span
-                      className="font-extrabold whitespace-nowrap w-[80px]"
+                      className="font-extrabold whitespace-nowrap w-[84px]"
                       style={{ color: '#0b2577' }}
                     >
                       {label}
@@ -593,7 +654,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                 ['Shoes', draft.shoes],
               ].map(([label, val]) => (
                 <div key={label} className="flex items-baseline gap-1.5">
-                  <span className="font-extrabold w-[52px]" style={{ color: '#0b2577' }}>
+                  <span className="font-extrabold w-[54px]" style={{ color: '#0b2577' }}>
                     {label}
                   </span>
                   <span className="font-extrabold">:</span>
@@ -621,7 +682,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
             </div>
             <div className="p-2 flex-1 flex items-center justify-between gap-2">
               {/* Grade Scale Color Rows with -> Arrows */}
-              <div className="flex-1 space-y-1 text-[9.5px] font-extrabold">
+              <div className={`flex-1 space-y-1 ${a4Mode ? 'text-[10.5px]' : 'text-[9.5px]'} font-extrabold`}>
                 {GRADE_SCALE.map((row) => (
                   <div
                     key={row.grade}
@@ -638,17 +699,17 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
               <div className="flex flex-col items-center justify-center shrink-0 pr-0.5">
                 <CircularProgressRing
                   percentage={totals.percentage}
-                  size={66}
-                  strokeWidth={7}
-                  fontSize={13}
+                  size={a4Mode ? 76 : 66}
+                  strokeWidth={a4Mode ? 8 : 7}
+                  fontSize={a4Mode ? 14 : 13}
                   trackColor="#e5e7eb"
                 />
                 <div className="mt-1.5 text-center leading-tight">
-                  <div className="text-[11px] font-extrabold" style={{ color: '#0b2577' }}>
-                    Grade <span className="text-[14px] font-black">{totals.grade}</span>
+                  <div className={`${a4Mode ? 'text-[12px]' : 'text-[11px]'} font-extrabold`} style={{ color: '#0b2577' }}>
+                    Grade <span className="text-[15px] font-black">{totals.grade}</span>
                   </div>
                   <div
-                    className="text-[11px] font-extrabold tracking-wider mt-0.5"
+                    className={`${a4Mode ? 'text-[12px]' : 'text-[11px]'} font-extrabold tracking-wider mt-0.5`}
                     style={{ color: isPass ? '#15803d' : '#dc2626' }}
                   >
                     {isPass ? 'PASS' : 'FAIL'}
@@ -694,18 +755,19 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
                     <span>&#9670;</span>
                   </span>
                 </div>
-                <div className="h-[54px] bg-white" />
+                <div className={`${a4Mode ? (isUltraCompactRows ? 'h-[48px]' : 'h-[62px]') : 'h-[54px]'} bg-white`} />
               </div>
             </div>
           ))}
+        </div>
         </div>
       </div>
 
       {/* BOTTOM FOOTER — Exact authentic SV Gurukulam PDF wave footer */}
       {isDefaultAddress && !footerImgErr ? (
-        <div className="w-full leading-none">
+        <div className="w-full leading-none shrink-0">
           <img
-            src={REPORT_CARD_FOOTER_URL}
+            src={footerSrc}
             alt="Near Block, Behind the Pintu Hotel, Chainpur, Palamu, Jharkhand"
             referrerPolicy="no-referrer"
             onError={() => setFooterImgErr(true)}
@@ -714,7 +776,7 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
         </div>
       ) : (
         <div
-          className="px-4 py-3 flex items-center justify-center"
+          className="px-4 py-3 flex items-center justify-center shrink-0"
           style={{
             background: 'linear-gradient(90deg, #073ba8 0%, #0b2577 50%, #073ba8 100%)',
             borderTop: '4px solid #facc15',

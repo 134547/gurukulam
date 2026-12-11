@@ -2,24 +2,38 @@
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-body: 'DM Sans', system-ui, sans-serif;
+    --font-display: 'Playfair Display', Georgia, serif;
+    --font-body: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     --font-devanagari: 'Noto Sans Devanagari', sans-serif;
+
+    /* Sibaq-inspired editorial design tokens */
+    --sibaq-red: #e64e24;
+    --sibaq-red-hover: #cf431b;
+    --sibaq-yellow: #f3b91a;
+    --sibaq-amber: #f7931e;
+    --sibaq-green: #5cbf7b;
+    --sibaq-grey: #efefef;
+    --sibaq-canvas: #f6f5f2;
+    --sibaq-ink: #2b2b2b;
   }
 
   html,
   body {
     font-family: var(--font-body);
-    background-color: #f4f6fa;
-    color: #0f172a;
+    background-color: var(--sibaq-canvas);
+    color: var(--sibaq-ink);
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
   }
 
-  h1, h2, h3, h4, .font-display {
+  h1, h2, .font-display {
     font-family: var(--font-display);
+  }
+
+  h3, h4 {
+    font-family: var(--font-body);
   }
 
   .font-mono-num {
@@ -29,6 +43,37 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sibaq-red);
+    outline-offset: 2px;
+  }
+}
+
+/* Sibaq-inspired geometric organic contour backdrop for vermilion hero & section headers */
+.sibaq-hero-pattern {
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(243, 185, 26, 0.22) 0%, transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(255, 255, 255, 0.14) 0%, transparent 46%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.11' stroke-width='1.4'%3E%3Ccircle cx='160' cy='160' r='36'/%3E%3Ccircle cx='160' cy='160' r='68'/%3E%3Ccircle cx='160' cy='160' r='100'/%3E%3Ccircle cx='160' cy='160' r='132'/%3E%3Ccircle cx='160' cy='160' r='164'/%3E%3Ccircle cx='160' cy='160' r='196'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: auto, auto, 320px 320px;
+}
+
+.sibaq-card-lift {
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sibaq-card-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 24px -10px rgba(43, 43, 43, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sibaq-card-lift,
+  .sibaq-card-lift:hover {
+    transition: none;
+    transform: none;
   }
 }
 
@@ -49,7 +94,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 8mm;
+    margin: 0;
   }
 
   body {

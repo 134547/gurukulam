@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#f4f6fa] flex items-center justify-center p-6">
+        <div className="min-h-screen bg-[#f6f5f2] flex items-center justify-center p-6">
           <div className="max-w-lg w-full bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-lg bg-red-50 flex items-center justify-center text-red-600 shrink-0">
@@ -65,7 +65,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0e2a82] text-white text-sm font-medium rounded-lg hover:bg-[#0b2166] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#e64e24] text-white text-sm font-medium rounded-lg hover:bg-[#cf431b] transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               Reload Application

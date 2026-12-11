@@ -6,9 +6,11 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   FilePlus2,
   GraduationCap,
+  Loader2,
   Lock,
   Pencil,
   Phone,
@@ -50,6 +52,7 @@ import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { ReportCardPreview } from './ReportCardPreview';
 import { ResultPdfUploadView } from './ResultPdfUploadView';
+import { downloadSingleReportCardPdf } from '../utils/reportCardPdf';
 
 function resizePhotoToDataUrl(file: File, maxDim = 480): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -190,6 +193,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     | null
   >(null);
   const [deleting, setDeleting] = useState(false);
+  const [exportingStudentPdf, setExportingStudentPdf] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -320,36 +324,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       });
   }, [students, effectiveClassFilter, search, showDuplicatesOnly, duplicateMap]);
 
-  const studentStats = useMemo(() => {
-    const classCountMap = new Map<string, number>();
+  const classCountMap = useMemo(() => {
+    const map = new Map<string, number>();
     for (const s of students) {
       const key = s.className.trim().toLowerCase();
-      classCountMap.set(key, (classCountMap.get(key) ?? 0) + 1);
+      map.set(key, (map.get(key) ?? 0) + 1);
     }
-
-    const activeTotal = students.filter((s) => s.status === 'Active').length;
-    const filteredBoys = filtered.filter((s) => s.gender === 'Male').length;
-    const filteredGirls = filtered.filter((s) => s.gender === 'Female').length;
-    const filteredActive = filtered.filter((s) => s.status === 'Active').length;
-
-    const perClass = classOptions
-      .map((c) => ({
-        className: c,
-        count: classCountMap.get(c.trim().toLowerCase()) ?? 0,
-      }))
-      .filter((item) => item.count > 0);
-
-    return {
-      total: students.length,
-      activeTotal,
-      filteredCount: filtered.length,
-      filteredActive,
-      filteredBoys,
-      filteredGirls,
-      classCountMap,
-      perClass,
-    };
-  }, [students, filtered, classOptions]);
+    return map;
+  }, [students]);
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((s) => selectedIds.has(s.id));
@@ -484,27 +466,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-2.5">
+      <div className="sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f6f5f2]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e2a82] text-white text-xs font-extrabold tabular-nums shadow-2xs">
-                  <Users className="w-3.5 h-3.5" />
-                  Total: {studentStats.total}
-                </span>
-                {studentSubTab === 'directory' && studentStats.filteredCount !== studentStats.total && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#0e2a82] text-xs font-extrabold tabular-nums">
-                    Showing: {studentStats.filteredCount}
-                  </span>
-                )}
-              </div>
-              <p className="text-sm text-slate-500 mt-0.5">
-                {studentStats.total} enrolled {studentStats.total === 1 ? 'student' : 'students'}
+              <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
+              <p className="text-sm text-slate-500">
+                {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
                 {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
-                {studentSubTab === 'directory' && effectiveClassFilter !== 'ALL'
-                  ? ` · ${effectiveClassFilter}: ${studentStats.filteredCount}`
+                {studentSubTab === 'directory' && filtered.length !== students.length
+                  ? ` · Showing ${filtered.length}`
                   : ''}
               </p>
             </div>
@@ -515,7 +486,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   onClick={() => setStudentSubTab('directory')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     studentSubTab === 'directory'
-                      ? 'bg-[#0e2a82] text-white'
+                      ? 'bg-[#e64e24] text-white'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                   }`}
                 >
@@ -527,7 +498,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   onClick={() => setStudentSubTab('upload')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     studentSubTab === 'upload'
-                      ? 'bg-[#0e2a82] text-white'
+                      ? 'bg-[#e64e24] text-white'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                   }`}
                 >
@@ -547,18 +518,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, roll, father..."
-                className="h-10 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                className="h-10 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
               />
             </div>
             {isSuperAdmin && (
               <select
                 value={classFilter}
                 onChange={(e) => setClassFilter(e.target.value)}
-                className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-[#0e2a82]"
+                className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-[#e64e24]"
               >
-                <option value="ALL">All Classes ({studentStats.total})</option>
+                <option value="ALL">All Classes ({students.length})</option>
                 {classOptions.map((c) => {
-                  const count = studentStats.classCountMap.get(c.trim().toLowerCase()) ?? 0;
+                  const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
                   return (
                     <option key={c} value={c}>
                       {c} ({count})
@@ -572,13 +543,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               onClick={() => setShowImportModal(true)}
               className="inline-flex items-center gap-2 h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
-              <Upload className="w-4 h-4 text-[#0e2a82]" />
+              <Upload className="w-4 h-4 text-[#e64e24]" />
               Import Excel / PDF / Image
             </button>
             <button
               type="button"
               onClick={openNew}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Add Student
@@ -671,123 +642,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       ) : (
         <>
 
-      {/* Numeric Student Count Summary */}
-      <div className="bg-white border border-slate-200/80 rounded-xl p-4 space-y-3">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3.5 py-2.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-              Total Students
-            </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-[#0e2a82] tabular-nums">
-                {studentStats.total}
-              </span>
-              <span className="text-xs font-semibold text-slate-500">
-                Active: {studentStats.activeTotal}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 truncate">
-              {effectiveClassFilter !== 'ALL'
-                ? `${effectiveClassFilter} Students`
-                : search.trim()
-                  ? 'Search Results'
-                  : 'Showing Now'}
-            </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
-                {studentStats.filteredCount}
-              </span>
-              <span className="text-xs font-semibold text-slate-500">
-                of {studentStats.total}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-sky-100 bg-sky-50/60 px-3.5 py-2.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
-              Boys
-            </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-sky-900 tabular-nums">
-                {studentStats.filteredBoys}
-              </span>
-              <span className="text-xs font-semibold text-slate-500">
-                {effectiveClassFilter !== 'ALL' ? effectiveClassFilter : 'Current list'}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-rose-100 bg-rose-50/60 px-3.5 py-2.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
-              Girls
-            </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-rose-900 tabular-nums">
-                {studentStats.filteredGirls}
-              </span>
-              <span className="text-xs font-semibold text-slate-500">
-                {effectiveClassFilter !== 'ALL' ? effectiveClassFilter : 'Current list'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {isSuperAdmin && studentStats.perClass.length > 0 && (
-          <div className="pt-2.5 border-t border-slate-100">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-              Class-wise Student Count
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setClassFilter('ALL')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
-                  classFilter === 'ALL'
-                    ? 'bg-[#0e2a82] border-[#0e2a82] text-white'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <span>All</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold tabular-nums ${
-                    classFilter === 'ALL' ? 'bg-white/20 text-white' : 'bg-white text-[#0e2a82]'
-                  }`}
-                >
-                  {studentStats.total}
-                </span>
-              </button>
-              {studentStats.perClass.map((item) => {
-                const isSelected = classFilter.toLowerCase() === item.className.toLowerCase();
-                return (
-                  <button
-                    key={item.className}
-                    type="button"
-                    onClick={() => setClassFilter(item.className)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#0e2a82] border-[#0e2a82] text-white'
-                        : 'bg-white border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50/50'
-                    }`}
-                  >
-                    <span>{item.className}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold tabular-nums ${
-                        isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0e2a82]'
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
       {actionNotice && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium px-4 py-2.5 rounded-lg flex items-center justify-between gap-2">
           <span className="flex items-center gap-2">
@@ -837,7 +691,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 maxLength={120}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
               />
             </div>
             <div>
@@ -846,7 +700,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 value={form.className}
                 disabled={!isSuperAdmin}
                 onChange={(e) => setForm({ ...form, className: e.target.value })}
-                className="w-full h-9 px-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0e2a82] disabled:bg-slate-100"
+                className="w-full h-9 px-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#e64e24] disabled:bg-slate-100"
               >
                 {classOptions.map((c) => (
                   <option key={c} value={c}>
@@ -860,7 +714,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <select
                 value={form.section}
                 onChange={(e) => setForm({ ...form, section: e.target.value })}
-                className="w-full h-9 px-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-9 px-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#e64e24]"
               >
                 {DEFAULT_SECTIONS.map((sec) => (
                   <option key={sec} value={sec}>
@@ -877,7 +731,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 maxLength={20}
                 value={form.rollNo}
                 onChange={(e) => setForm({ ...form, rollNo: e.target.value })}
-                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
               />
             </div>
             <div>
@@ -889,7 +743,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 maxLength={40}
                 value={form.admissionNo}
                 onChange={(e) => setForm({ ...form, admissionNo: e.target.value })}
-                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
               />
             </div>
             <div>
@@ -901,7 +755,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 maxLength={120}
                 value={form.fatherName}
                 onChange={(e) => setForm({ ...form, fatherName: e.target.value })}
-                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
               />
             </div>
             <div>
@@ -913,7 +767,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 maxLength={120}
                 value={form.motherName}
                 onChange={(e) => setForm({ ...form, motherName: e.target.value })}
-                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
               />
             </div>
             <div>
@@ -923,7 +777,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 maxLength={25}
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
               />
             </div>
             <div>
@@ -975,7 +829,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#0e2a82] text-white hover:bg-[#0b2166] cursor-pointer disabled:opacity-60"
+              className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#e64e24] text-white hover:bg-[#cf431b] cursor-pointer disabled:opacity-60"
             >
               {saving ? 'Saving...' : editingId ? 'Update Student' : 'Save Student'}
             </button>
@@ -999,10 +853,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       checked={allFilteredSelected}
                       onChange={toggleSelectAllFiltered}
                       aria-label="Select all students"
-                      className="w-4 h-4 accent-[#0e2a82] rounded cursor-pointer"
+                      className="w-4 h-4 accent-[#e64e24] rounded cursor-pointer"
                     />
                   </th>
-                  <th className="py-3 px-2.5 w-12 text-center">#</th>
+                  <th className="py-3 px-2.5 w-12 text-center">SN</th>
                   <th className="py-3 px-3">Roll</th>
                   <th className="py-3 px-3">Name</th>
                   <th className="py-3 px-3">Class / Sec</th>
@@ -1032,7 +886,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           checked={isChecked}
                           onChange={() => toggleSelectOne(s.id)}
                           aria-label={`Select ${s.name}`}
-                          className="w-4 h-4 accent-[#0e2a82] rounded cursor-pointer"
+                          className="w-4 h-4 accent-[#e64e24] rounded cursor-pointer"
                         />
                       </td>
                       <td
@@ -1044,7 +898,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </td>
                       <td
                         className={`py-3 px-3 font-bold tabular-nums ${
-                          isDup ? 'text-red-700' : 'text-[#0e2a82]'
+                          isDup ? 'text-red-700' : 'text-[#e64e24]'
                         }`}
                       >
                         {s.rollNo}
@@ -1117,14 +971,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             type="button"
                             onClick={() => setViewingStudent(s)}
                             title="View Student Details"
-                            className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => openEdit(s)}
-                            className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                             title="Edit Student"
                           >
                             <Pencil className="w-4 h-4" />
@@ -1164,7 +1018,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 type="button"
                                 onClick={() => onMakeResultForStudent(s)}
                                 title="Create Result Card"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md cursor-pointer bg-blue-50 text-[#0e2a82] hover:bg-blue-100 whitespace-nowrap"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md cursor-pointer bg-blue-50 text-[#e64e24] hover:bg-blue-100 whitespace-nowrap"
                               >
                                 <FilePlus2 className="w-3.5 h-3.5" />
                                 Result
@@ -1178,16 +1032,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 })}
               </tbody>
             </table>
-            <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600">
-              <span>
-                Showing <strong className="text-slate-900 tabular-nums">{filtered.length}</strong> of{' '}
-                <strong className="text-slate-900 tabular-nums">{studentStats.total}</strong> total students
-              </span>
-              <span className="tabular-nums">
-                Boys: <strong className="text-slate-900">{studentStats.filteredBoys}</strong> · Girls:{' '}
-                <strong className="text-slate-900">{studentStats.filteredGirls}</strong>
-              </span>
-            </div>
           </div>
         )}
       </div>
@@ -1196,7 +1040,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {viewingStudent && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-[#e64e24] text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
                   <GraduationCap className="w-5 h-5 text-white" />
@@ -1352,7 +1196,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     setViewingStudent(null);
                     onMakeResultForStudent(target);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white hover:bg-[#0b2166] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-[#e64e24] text-white hover:bg-[#cf431b] cursor-pointer"
                 >
                   <FilePlus2 className="w-3.5 h-3.5" />
                   Create Result
@@ -1378,7 +1222,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               className="bg-white rounded-2xl max-w-4xl w-full max-h-[94vh] shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="no-print px-4 sm:px-5 py-3.5 bg-[#0e2a82] text-white flex flex-wrap items-center justify-between gap-2">
+              <div className="no-print px-4 sm:px-5 py-3.5 bg-[#e64e24] text-white flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="text-sm sm:text-base font-extrabold truncate">
                     {viewingResultState.student.name} — Result Card
@@ -1389,6 +1233,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={exportingStudentPdf}
+                    onClick={async () => {
+                      setExportingStudentPdf(true);
+                      try {
+                        await downloadSingleReportCardPdf(activeRes, settings);
+                      } finally {
+                        setExportingStudentPdf(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f3b91a] hover:bg-[#e5ad12] text-[#2b2b2b] text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                  >
+                    {exportingStudentPdf ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    A4 PDF
+                  </button>
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -1416,7 +1280,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       setViewingResultState(null);
                       onMakeResultForStudent(targetStu);
                     }}
-                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0e2a82] hover:bg-blue-50 text-xs font-bold cursor-pointer"
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#e64e24] hover:bg-blue-50 text-xs font-bold cursor-pointer"
                   >
                     <FilePlus2 className="w-3.5 h-3.5" />
                     New Exam
@@ -1445,7 +1309,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       }
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer border ${
                         viewingResultState.activeIndex === idx
-                          ? 'bg-[#0e2a82] text-white border-[#0e2a82]'
+                          ? 'bg-[#e64e24] text-white border-[#e64e24]'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
@@ -1634,7 +1498,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
               onClick={() => setSubTab('directory')}
               className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
                 subTab === 'directory'
-                  ? 'bg-[#0e2a82] text-white'
+                  ? 'bg-[#e64e24] text-white'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -1645,7 +1509,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
               onClick={() => setSubTab('face-attendance')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
                 subTab === 'face-attendance'
-                  ? 'bg-[#0e2a82] text-white'
+                  ? 'bg-[#e64e24] text-white'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -1673,7 +1537,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 });
                 setShowForm(true);
               }}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Add Teacher
@@ -1694,7 +1558,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         <>
           {!isSuperAdmin && (
             <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[#0e2a82] shrink-0" />
+              <Lock className="w-4 h-4 text-[#e64e24] shrink-0" />
               Only the Super Admin can upload or change teacher photos and faculty details.
             </div>
           )}
@@ -1739,7 +1603,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     photo.
                   </p>
                   <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0e2a82] text-white hover:bg-[#0b2166] cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#e64e24] text-white hover:bg-[#cf431b] cursor-pointer">
                       <Camera className="w-3.5 h-3.5" />
                       {form.photoDataUrl ? 'Change Photo' : 'Upload Photo'}
                       <input
@@ -1882,7 +1746,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#0e2a82] text-white cursor-pointer disabled:opacity-60"
+                  className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#e64e24] text-white cursor-pointer disabled:opacity-60"
                 >
                   {saving ? 'Saving...' : 'Save Teacher'}
                 </button>
@@ -1967,7 +1831,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                               type="button"
                               onClick={() => setViewingTeacher(t)}
                               title="View Teacher Details"
-                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                             >
                               <Eye className="w-4 h-4" />
                             </button>
@@ -1977,7 +1841,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                                   type="button"
                                   onClick={() => openEditTeacher(t)}
                                   title="Edit Teacher"
-                                  className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                                  className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                                 >
                                   <Pencil className="w-4 h-4" />
                                 </button>
@@ -2007,7 +1871,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       {viewingTeacher && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-[#e64e24] text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-12 h-12 rounded-xl overflow-hidden bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                   {viewingTeacher.photoDataUrl ? (
@@ -2124,7 +1988,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewingTeacher(null)}
-                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#e64e24] text-white cursor-pointer"
                 >
                   Close
                 </button>
@@ -2318,7 +2182,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
               });
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer"
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Add Class
@@ -2413,7 +2277,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+              className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#e64e24] text-white cursor-pointer"
             >
               {saving ? 'Saving...' : 'Save Class'}
             </button>
@@ -2454,7 +2318,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                         type="button"
                         onClick={() => openViewClass(cls)}
                         title="View Class Students & Teacher"
-                        className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                        className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                       >
                         <Eye className="w-4 h-4" />
                       </button>
@@ -2464,7 +2328,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                             type="button"
                             onClick={() => openEditClass(cls)}
                             title="Edit Class"
-                            className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                            className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
@@ -2483,7 +2347,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
 
                   {/* Class Teacher Badge */}
                   <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center gap-2 text-xs">
-                    <UserCheck className="w-4 h-4 text-[#0e2a82] shrink-0" />
+                    <UserCheck className="w-4 h-4 text-[#e64e24] shrink-0" />
                     <div className="min-w-0">
                       <span className="text-slate-500 font-medium">Class Teacher: </span>
                       {teacherName ? (
@@ -2509,7 +2373,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => openViewClass(cls)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-[#0e2a82] font-bold hover:bg-blue-100 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-[#e64e24] font-bold hover:bg-blue-100 cursor-pointer"
                   >
                     <Users className="w-3.5 h-3.5" />
                     View Students
@@ -2526,7 +2390,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
             {/* Modal Header */}
-            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-[#e64e24] text-white flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-extrabold">{viewingClass.name} — Students &amp; Teacher</h3>
                 <p className="text-xs text-blue-100 mt-0.5">
@@ -2570,7 +2434,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <UserCheck className="w-5 h-5 text-[#0e2a82]" />
+                        <UserCheck className="w-5 h-5 text-[#e64e24]" />
                       )}
                     </div>
                     <div>
@@ -2589,7 +2453,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                           </span>
                         )}
                         {matchedAdmin && (
-                          <span className="font-semibold text-[#0e2a82]">
+                          <span className="font-semibold text-[#e64e24]">
                             Class Admin: @{matchedAdmin.username}
                           </span>
                         )}
@@ -2606,7 +2470,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                         value={modalSearch}
                         onChange={(e) => setModalSearch(e.target.value)}
                         placeholder="Search student or roll..."
-                        className="h-9 pl-8 pr-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0e2a82]"
+                        className="h-9 pl-8 pr-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
                       />
                     </div>
                     <select
@@ -2652,7 +2516,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                       const hasResult = Boolean(findMatchingStudentResult(stu, results));
                       return (
                         <tr key={stu.id} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-4 font-bold text-[#0e2a82] tabular-nums">
+                          <td className="py-2.5 px-4 font-bold text-[#e64e24] tabular-nums">
                             {stu.rollNo}
                           </td>
                           <td className="py-2.5 px-4 font-semibold text-slate-900">
@@ -2690,7 +2554,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                                 type="button"
                                 onClick={() => setViewingClassStudent(stu)}
                                 title="View Student Info"
-                                className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                                className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                               >
                                 <Eye className="w-4 h-4" />
                               </button>
@@ -2704,7 +2568,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                                   hasResult
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-blue-50 text-[#0e2a82] hover:bg-blue-100'
+                                    : 'bg-blue-50 text-[#e64e24] hover:bg-blue-100'
                                 }`}
                               >
                                 {hasResult ? (
@@ -2728,7 +2592,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
             {viewingClassStudent && (
               <div className="px-5 py-3 bg-blue-50 border-t border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="text-slate-800">
-                  <strong className="text-[#0e2a82]">{viewingClassStudent.name}</strong> (Roll{' '}
+                  <strong className="text-[#e64e24]">{viewingClassStudent.name}</strong> (Roll{' '}
                   {viewingClassStudent.rollNo}, Sec {viewingClassStudent.section}) · Father:{' '}
                   <strong>{viewingClassStudent.fatherName || '—'}</strong> · Mother:{' '}
                   <strong>{viewingClassStudent.motherName || '—'}</strong> · Phone:{' '}
@@ -2752,7 +2616,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewingClass(null)}
-                className="px-4 py-1.5 rounded-lg bg-[#0e2a82] text-white font-bold cursor-pointer"
+                className="px-4 py-1.5 rounded-lg bg-[#e64e24] text-white font-bold cursor-pointer"
               >
                 Close
               </button>
@@ -2948,7 +2812,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             onClick={() => setMode('students')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
               mode === 'students'
-                ? 'bg-[#0e2a82] text-white'
+                ? 'bg-[#e64e24] text-white'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -2960,7 +2824,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
             onClick={() => setMode('teachers')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
               mode === 'teachers'
-                ? 'bg-[#0e2a82] text-white'
+                ? 'bg-[#e64e24] text-white'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -3069,7 +2933,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   type="button"
                   disabled={saving || entries.length === 0 || !canModifyNow}
                   onClick={handleSave}
-                  className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer disabled:opacity-50"
                 >
                   <CalendarCheck className="w-4 h-4" />
                   {saving
@@ -3083,7 +2947,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           </div>
 
           {existingSheet && !editUnlocked && (
-            <div className="bg-blue-50 border border-blue-200 text-[#0e2a82] text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center gap-2">
+            <div className="bg-blue-50 border border-blue-200 text-[#e64e24] text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center gap-2">
               <Lock className="w-4 h-4 shrink-0" />
               <span>
                 Attendance for {selectedClass} (Sec {section}) on {date} is already marked
@@ -3124,7 +2988,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {entries.map((entry) => (
                     <tr key={entry.studentId}>
-                      <td className="py-3 px-4 font-bold text-[#0e2a82] tabular-nums">
+                      <td className="py-3 px-4 font-bold text-[#e64e24] tabular-nums">
                         {entry.rollNo}
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-900">
@@ -3213,7 +3077,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                               type="button"
                               onClick={() => setViewingSheet(sheet)}
                               title="View Attendance Sheet"
-                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                             >
                               <Eye className="w-4 h-4" />
                             </button>
@@ -3226,7 +3090,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                                 setTimeout(() => setEditUnlocked(true), 40);
                               }}
                               title="Load & Edit Sheet"
-                              className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                              className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
@@ -3256,7 +3120,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       {viewingSheet && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[86vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
-            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between">
+            <div className="px-5 py-4 bg-[#e64e24] text-white flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold">
                   {viewingSheet.className} (Sec {viewingSheet.section}) — Attendance Sheet
@@ -3286,7 +3150,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {viewingSheet.entries.map((entry) => (
                     <tr key={entry.studentId}>
-                      <td className="py-2.5 px-4 font-bold text-[#0e2a82] tabular-nums">
+                      <td className="py-2.5 px-4 font-bold text-[#e64e24] tabular-nums">
                         {entry.rollNo}
                       </td>
                       <td className="py-2.5 px-4 font-semibold text-slate-900">
@@ -3315,7 +3179,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewingSheet(null)}
-                className="px-4 py-1.5 rounded-lg bg-[#0e2a82] text-white font-bold cursor-pointer"
+                className="px-4 py-1.5 rounded-lg bg-[#e64e24] text-white font-bold cursor-pointer"
               >
                 Close
               </button>
@@ -3431,7 +3295,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
               });
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer"
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Schedule Exam
@@ -3467,7 +3331,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                       onClick={() => setForm({ ...form, name: preset })}
                       className={`px-2 py-0.5 text-[11px] font-semibold rounded border cursor-pointer transition-colors ${
                         form.name.toLowerCase() === preset.toLowerCase()
-                          ? 'bg-[#0e2a82] text-white border-[#0e2a82]'
+                          ? 'bg-[#e64e24] text-white border-[#e64e24]'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
@@ -3525,7 +3389,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+              className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#e64e24] text-white cursor-pointer"
             >
               {saving ? 'Saving...' : 'Save Exam'}
             </button>
@@ -3557,7 +3421,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                       exam.status === 'Completed'
                         ? 'text-emerald-700'
                         : exam.status === 'Ongoing'
-                          ? 'text-[#0e2a82]'
+                          ? 'text-[#e64e24]'
                           : 'text-amber-700'
                     }`}
                   >
@@ -3567,7 +3431,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                     type="button"
                     onClick={() => setViewingExam(exam)}
                     title="View Exam Details"
-                    className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                    className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                   >
                     <Eye className="w-4 h-4" />
                   </button>
@@ -3577,7 +3441,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                         type="button"
                         onClick={() => openEditExam(exam)}
                         title="Edit Exam"
-                        className="p-1.5 rounded-md text-slate-600 hover:text-[#0e2a82] hover:bg-blue-50 cursor-pointer"
+                        className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
@@ -3602,7 +3466,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
       {viewingExam && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 bg-[#0e2a82] text-white flex items-center justify-between">
+            <div className="px-5 py-4 bg-[#e64e24] text-white flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold">{viewingExam.name}</h3>
                 <p className="text-xs text-blue-100">Examination Details</p>
@@ -3627,7 +3491,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                     viewingExam.status === 'Completed'
                       ? 'text-emerald-700'
                       : viewingExam.status === 'Ongoing'
-                        ? 'text-[#0e2a82]'
+                        ? 'text-[#e64e24]'
                         : 'text-amber-700'
                   }`}
                 >
@@ -3678,7 +3542,7 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewingExam(null)}
-                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#0e2a82] text-white cursor-pointer"
+                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-[#e64e24] text-white cursor-pointer"
                 >
                   Close
                 </button>

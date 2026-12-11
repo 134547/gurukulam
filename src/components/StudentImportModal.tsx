@@ -270,7 +270,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
         {/* Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
           {/* Upload Dropzone */}
-          <label className="block border-2 border-dashed border-slate-300 hover:border-[#0e2a82] rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/60">
+          <label className="block border-2 border-dashed border-slate-300 hover:border-[#e64e24] rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/60">
             <input
               type="file"
               accept=".xlsx,.xls,.csv,.tsv,.ods,.pdf,image/png,image/jpeg,image/webp"
@@ -280,14 +280,14 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
             />
             {parsing ? (
               <div className="flex flex-col items-center gap-2 py-2">
-                <Loader2 className="w-8 h-8 text-[#0e2a82] animate-spin" />
+                <Loader2 className="w-8 h-8 text-[#e64e24] animate-spin" />
                 <div className="text-sm font-bold text-slate-800">
                   Analyzing {fileName} &amp; detecting classes...
                 </div>
               </div>
             ) : (
               <div className="flex flex-col items-center gap-2">
-                <div className="flex items-center gap-3 text-[#0e2a82]">
+                <div className="flex items-center gap-3 text-[#e64e24]">
                   <FileSpreadsheet className="w-6 h-6" />
                   <FileText className="w-6 h-6" />
                   <ImageIcon className="w-6 h-6" />
@@ -356,7 +356,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                 {classBreakdown.map(([cls, count]) => (
                   <span
                     key={cls}
-                    className="px-2.5 py-1 rounded-md bg-blue-50 text-[#0e2a82] text-xs font-bold border border-blue-100"
+                    className="px-2.5 py-1 rounded-md bg-blue-50 text-[#e64e24] text-xs font-bold border border-blue-100"
                   >
                     {cls}: {count}
                   </span>
@@ -394,7 +394,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
                             value={row.className}
                             disabled={isClassAdmin}
                             onChange={(e) => updateRow(idx, { className: e.target.value })}
-                            className="h-8 px-1.5 border border-slate-200 rounded text-xs font-bold text-[#0e2a82] bg-white disabled:bg-slate-100"
+                            className="h-8 px-1.5 border border-slate-200 rounded text-xs font-bold text-[#e64e24] bg-white disabled:bg-slate-100"
                           >
                             {!classOptions.includes(row.className) && (
                               <option value={row.className}>{row.className}</option>
@@ -491,7 +491,7 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
             type="button"
             disabled={rows.length === 0 || importing || parsing}
             onClick={handleImport}
-            className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold rounded-lg bg-[#0e2a82] text-white hover:bg-[#0b2166] cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold rounded-lg bg-[#e64e24] text-white hover:bg-[#cf431b] cursor-pointer disabled:opacity-50"
           >
             <Upload className="w-4 h-4" />
             {importing ? 'Importing...' : `Import ${rows.length} Student(s)`}

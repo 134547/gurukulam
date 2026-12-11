@@ -337,8 +337,8 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
       <div
         className={
           embedded
-            ? 'sticky top-[128px] lg:top-[84px] z-10 -mx-3.5 sm:-mx-6 lg:-mx-7 px-3.5 sm:px-6 lg:px-7 py-3 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
-            : 'sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
+            ? 'sticky top-[128px] lg:top-[84px] z-10 -mx-3.5 sm:-mx-6 lg:-mx-7 px-3.5 sm:px-6 lg:px-7 py-3 bg-[#f6f5f2]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
+            : 'sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f6f5f2]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
         }
       >
         {/* Header */}
@@ -358,7 +358,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
               className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 showSavedArchive
                   ? 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                  : 'border-[#0e2a82]/30 bg-blue-50 hover:bg-blue-100 text-[#0e2a82]'
+                  : 'border-[#e64e24]/30 bg-blue-50 hover:bg-blue-100 text-[#e64e24]'
               }`}
             >
               {showSavedArchive ? (
@@ -386,7 +386,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#0e2a82] hover:bg-[#091f63] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#e64e24] hover:bg-[#091f63] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               {uploading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -414,8 +414,8 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
           }}
           className={`rounded-xl border-2 border-dashed px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 transition-colors ${
             dragActive
-              ? 'border-[#0e2a82] bg-blue-50/70'
-              : 'border-slate-300 bg-white hover:border-[#0e2a82]/60'
+              ? 'border-[#e64e24] bg-blue-50/70'
+              : 'border-slate-300 bg-white hover:border-[#e64e24]/60'
           }`}
         >
           <input
@@ -431,7 +431,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
             }}
           />
           <div className="flex items-center gap-3 min-w-0 text-center sm:text-left">
-            <div className="w-10 h-10 rounded-xl bg-[#0e2a82]/10 text-[#0e2a82] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#e64e24]/10 text-[#e64e24] flex items-center justify-center shrink-0">
               {uploading ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
@@ -453,7 +453,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#0e2a82] hover:bg-[#091f63] disabled:opacity-60 text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#e64e24] hover:bg-[#091f63] disabled:opacity-60 text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             <FileText className="w-4 h-4" />
             Choose Result PDF(s)
@@ -488,7 +488,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowBatchProgress((prev) => !prev)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#0e2a82] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#e64e24] hover:underline cursor-pointer"
               >
                 {showBatchProgress ? (
                   <>
@@ -519,7 +519,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
                 <div key={`${item.fileName}-${idx}`} className="py-2.5 flex items-start gap-3">
                   <div className="mt-0.5 shrink-0">
                     {item.state === 'processing' && (
-                      <Loader2 className="w-4 h-4 text-[#0e2a82] animate-spin" />
+                      <Loader2 className="w-4 h-4 text-[#e64e24] animate-spin" />
                     )}
                     {item.state === 'done' && (
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -582,13 +582,13 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search student, roll, file..."
-                    className="w-full sm:w-56 min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#0e2a82]"
+                    className="w-full sm:w-56 min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#e64e24]"
                   />
                 </div>
                 <select
                   value={classFilter}
                   onChange={(e) => setClassFilter(e.target.value)}
-                  className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0e2a82]"
+                  className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#e64e24]"
                 >
                   <option value="ALL">All Classes</option>
                   {availableClasses.map((cls) => (
@@ -605,7 +605,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
               className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 showSavedArchive
                   ? 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-                  : 'border-[#0e2a82] bg-[#0e2a82] hover:bg-[#091f63] text-white'
+                  : 'border-[#e64e24] bg-[#e64e24] hover:bg-[#091f63] text-white'
               }`}
             >
               {showSavedArchive ? (
@@ -625,7 +625,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
 
         {showSavedArchive && (loadingList ? (
           <div className="p-10 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
-            <Loader2 className="w-5 h-5 animate-spin text-[#0e2a82]" />
+            <Loader2 className="w-5 h-5 animate-spin text-[#e64e24]" />
             <span>Loading saved PDF archive...</span>
           </div>
         ) : listError ? (
@@ -634,7 +634,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
             <button
               type="button"
               onClick={loadRecords}
-              className="min-h-[40px] px-4 rounded-xl bg-[#0e2a82] text-white text-xs font-semibold cursor-pointer"
+              className="min-h-[40px] px-4 rounded-xl bg-[#e64e24] text-white text-xs font-semibold cursor-pointer"
             >
               Try Again
             </button>
@@ -722,7 +722,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleOpenSavedResult(rec)}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 rounded-xl bg-[#0e2a82] hover:bg-[#091f63] text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 rounded-xl bg-[#e64e24] hover:bg-[#091f63] text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     Open Result
@@ -765,7 +765,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleDownloadPdf(previewRecord)}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-[#0e2a82] text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-[#e64e24] text-white text-xs font-semibold cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Download</span>
@@ -783,7 +783,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
             <div className="flex-1 bg-slate-100 overflow-auto flex items-center justify-center p-2">
               {previewLoading ? (
                 <div className="flex flex-col items-center gap-2 text-sm text-slate-600">
-                  <Loader2 className="w-6 h-6 animate-spin text-[#0e2a82]" />
+                  <Loader2 className="w-6 h-6 animate-spin text-[#e64e24]" />
                   <span>Loading PDF...</span>
                 </div>
               ) : previewError ? (

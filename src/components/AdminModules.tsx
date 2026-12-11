@@ -132,7 +132,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ results, settings }) =
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer"
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             Print Report
@@ -155,7 +155,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ results, settings }) =
                   axisLine={false}
                 />
                 <Tooltip />
-                <Bar dataKey="count" name="Students" fill="#0e2a82" radius={[5, 5, 0, 0]} maxBarSize={56} />
+                <Bar dataKey="count" name="Students" fill="#e64e24" radius={[5, 5, 0, 0]} maxBarSize={56} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -194,7 +194,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ results, settings }) =
                       <td className="py-3 px-4 text-right font-semibold text-red-600">
                         {row.failed}
                       </td>
-                      <td className="py-3 px-4 text-right font-bold text-[#0e2a82]">
+                      <td className="py-3 px-4 text-right font-bold text-[#e64e24]">
                         {row.passRate}%
                       </td>
                       <td className="py-3 px-4 text-right">{row.avg}%</td>
@@ -358,7 +358,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
       {onOpenUpload && (
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#0e2a82] text-white flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
               <Upload className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -371,7 +371,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
           <button
             type="button"
             onClick={onOpenUpload}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#0e2a82] hover:bg-[#0b2166] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Upload className="w-4 h-4" />
             Open Upload
@@ -396,7 +396,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
         <div className="space-y-3 pb-4 border-b border-slate-100">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#0e2a82]" />
+              <Clock className="w-4 h-4 text-[#e64e24]" />
               <h2 className="text-base font-bold text-slate-900">
                 Attendance Time Window (Auto ON / OFF)
               </h2>
@@ -440,7 +440,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                 type="checkbox"
                 checked={form.attendanceTimeEnabled}
                 onChange={(e) => setForm({ ...form, attendanceTimeEnabled: e.target.checked })}
-                className="w-4 h-4 accent-[#0e2a82]"
+                className="w-4 h-4 accent-[#e64e24]"
               />
               <span className="text-xs font-bold text-slate-800">
                 Enforce Start–End Time Limit
@@ -577,7 +577,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0e2a82] text-white text-sm font-semibold hover:bg-[#0b2166] cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
             {saving ? 'Saving...' : 'Save Settings'}
@@ -601,7 +601,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               onClick={onSeedSampleData}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 cursor-pointer"
             >
-              <Database className="w-4 h-4 text-[#0e2a82]" />
+              <Database className="w-4 h-4 text-[#e64e24]" />
               Load Sample Data
             </button>
           )}
