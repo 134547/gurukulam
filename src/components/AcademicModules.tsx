@@ -49,6 +49,7 @@ import {
 import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { ReportCardPreview } from './ReportCardPreview';
+import { ResultPdfUploadView } from './ResultPdfUploadView';
 
 function resizePhotoToDataUrl(file: File, maxDim = 480): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -168,6 +169,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onEditResult,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
+  const [studentSubTab, setStudentSubTab] = useState<'directory' | 'upload'>('directory');
   const [classFilter, setClassFilter] = useState(isSuperAdmin ? 'ALL' : authUser.assignedClass);
   const [search, setSearch] = useState('');
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
@@ -451,17 +453,50 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="sticky top-14 lg:top-0 z-20 -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 px-5 sm:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-2.5">
+      <div className="sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f4f6fa]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
-            <p className="text-sm text-slate-500">
-              {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
-              {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
-              {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
-            </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
+              <p className="text-sm text-slate-500">
+                {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
+                {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
+                {studentSubTab === 'directory' && filtered.length !== students.length
+                  ? ` · Showing ${filtered.length}`
+                  : ''}
+              </p>
+            </div>
+            {isSuperAdmin && (
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setStudentSubTab('directory')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    studentSubTab === 'directory'
+                      ? 'bg-[#0e2a82] text-white'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  Students List
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudentSubTab('upload')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    studentSubTab === 'upload'
+                      ? 'bg-[#0e2a82] text-white'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Upload Result PDF
+                </button>
+              </div>
+            )}
           </div>
 
+          {studentSubTab === 'directory' && (
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -524,10 +559,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </button>
             )}
           </div>
+          )}
         </div>
 
         {/* Duplicate Student Alert Bar (disappears automatically once duplicates are removed) */}
-        {totalDuplicateRows > 0 && (
+        {studentSubTab === 'directory' && totalDuplicateRows > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-red-50 border border-red-300 text-red-900">
             <div className="flex items-center gap-2 text-xs font-bold">
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
@@ -550,7 +586,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         )}
 
         {/* Sticky Bulk Selection Bar */}
-        {selectedIds.size > 0 && (
+        {studentSubTab === 'directory' && selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-red-50 border border-red-200">
             <div className="flex items-center gap-3 text-xs font-bold text-red-900">
               <span>{selectedIds.size} student(s) selected</span>
@@ -578,6 +614,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
         )}
       </div>
+
+      {isSuperAdmin && studentSubTab === 'upload' ? (
+        <ResultPdfUploadView
+          classes={classes}
+          results={results}
+          onOpenResult={onEditResult}
+          onRefreshData={onRefreshData}
+        />
+      ) : (
+        <>
 
       {actionNotice && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium px-4 py-2.5 rounded-lg flex items-center justify-between gap-2">
@@ -1275,6 +1321,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           onClose={() => setShowImportModal(false)}
           onImported={onRefreshData}
         />
+      )}
+        </>
       )}
     </div>
   );
