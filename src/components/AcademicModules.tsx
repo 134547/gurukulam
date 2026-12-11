@@ -5,7 +5,6 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  ChevronDown,
   Clock,
   Download,
   Eye,
@@ -181,7 +180,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [sortBy, setSortBy] = useState<'class-roll' | 'name-asc' | 'roll-asc'>('class-roll');
   const [search, setSearch] = useState('');
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -359,7 +357,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   }, [filtered, results]);
 
   const handleExportExcel = (mode: 'filtered' | 'classwise' | 'selected' | 'single', singleStu?: StudentRecord) => {
-    setShowExportMenu(false);
     let targetList: StudentRecord[] = filtered;
     let scopeLabel =
       effectiveClassFilter !== 'ALL'
@@ -596,84 +593,31 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
           {studentSubTab === 'directory' && (
             <div className="flex flex-wrap items-center gap-2">
-              {/* Professional Excel Export Dropdown */}
+              {/* Direct 1-Click Separate Excel Export Buttons (no clipped dropdown) */}
               {filtered.length > 0 && (
-                <div className="relative">
+                <>
                   <button
                     type="button"
-                    onClick={() => setShowExportMenu((prev) => !prev)}
-                    className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
+                    onClick={() => handleExportExcel('filtered')}
+                    title="Download current list as Excel (.xlsx) with Summary sheet"
+                    className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
                   >
                     <FileSpreadsheet className="w-4 h-4 text-emerald-100" />
-                    <span>Export Excel</span>
-                    <ChevronDown className="w-3.5 h-3.5 opacity-85" />
+                    <span>Export Excel ({filtered.length})</span>
                   </button>
 
-                  {showExportMenu && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-30"
-                        onClick={() => setShowExportMenu(false)}
-                      />
-                      <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white border border-stone-200 shadow-xl z-40 p-2 space-y-1">
-                        <div className="px-3 py-1.5 text-[11px] font-bold text-stone-400">
-                          Excel Workbook (.xlsx)
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleExportExcel('filtered')}
-                          className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#eef1f6] transition-colors cursor-pointer"
-                        >
-                          <div className="text-xs font-extrabold text-[#0f1b33] flex items-center justify-between gap-2">
-                            <span>Export Current List</span>
-                            <span className="font-mono-num text-[11px] text-emerald-700">
-                              {filtered.length} rows
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-stone-500 mt-0.5">
-                            Student details, SN, phone &amp; latest marks + Summary sheet
-                          </div>
-                        </button>
-
-                        {studentSummary.classCount > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleExportExcel('classwise')}
-                            className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#eef1f6] transition-colors cursor-pointer"
-                          >
-                            <div className="text-xs font-extrabold text-[#0f1b33] flex items-center justify-between gap-2">
-                              <span>Export Class-Wise Sheets</span>
-                              <span className="font-mono-num text-[11px] text-[#0b245b]">
-                                {studentSummary.classCount} tabs
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-stone-500 mt-0.5">
-                              Separate Excel sheet for every class + Summary tab
-                            </div>
-                          </button>
-                        )}
-
-                        {selectedIds.size > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleExportExcel('selected')}
-                            className="w-full text-left px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 transition-colors cursor-pointer"
-                          >
-                            <div className="text-xs font-extrabold text-emerald-900 flex items-center justify-between gap-2">
-                              <span>Export Selected Only</span>
-                              <span className="font-mono-num text-[11px] text-emerald-700">
-                                {selectedIds.size} selected
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-emerald-800/80 mt-0.5">
-                              Only the checked students in Excel format
-                            </div>
-                          </button>
-                        )}
-                      </div>
-                    </>
+                  {studentSummary.classCount > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleExportExcel('classwise')}
+                      title="Download Excel (.xlsx) with a separate sheet tab for every class"
+                      className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full border border-emerald-700/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                      <span>Class-Wise Excel ({studentSummary.classCount})</span>
+                    </button>
                   )}
-                </div>
+                </>
               )}
 
               <button
