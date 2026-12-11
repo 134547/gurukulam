@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Loader2,
   RefreshCw,
@@ -89,6 +90,8 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
   const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [batchItems, setBatchItems] = useState<UploadBatchStatusItem[]>([]);
+  const [showBatchProgress, setShowBatchProgress] = useState(true);
+  const [showSavedArchive, setShowSavedArchive] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
@@ -348,7 +351,28 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
               Upload Report Card PDFs to auto-fill Student details, subject marks, save Result Cards &amp; keep PDFs archived.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSavedArchive((prev) => !prev)}
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                showSavedArchive
+                  ? 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  : 'border-[#0e2a82]/30 bg-blue-50 hover:bg-blue-100 text-[#0e2a82]'
+              }`}
+            >
+              {showSavedArchive ? (
+                <>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  Hide Uploaded ({records.length})
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5" />
+                  Show Uploaded ({records.length})
+                </>
+              )}
+            </button>
             <button
               type="button"
               onClick={loadRecords}
@@ -456,96 +480,150 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
       {/* Live Batch Progress */}
       {batchItems.length > 0 && (
         <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">Recent Upload Progress</h3>
-            {!uploading && (
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              Recent Upload Progress ({batchItems.length})
+            </h3>
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setBatchItems([])}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                onClick={() => setShowBatchProgress((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#0e2a82] hover:underline cursor-pointer"
               >
-                Clear
+                {showBatchProgress ? (
+                  <>
+                    <EyeOff className="w-3.5 h-3.5" />
+                    Hide
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3.5 h-3.5" />
+                    Show
+                  </>
+                )}
               </button>
-            )}
+              {!uploading && (
+                <button
+                  type="button"
+                  onClick={() => setBatchItems([])}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
-          <div className="divide-y divide-slate-100">
-            {batchItems.map((item, idx) => (
-              <div key={`${item.fileName}-${idx}`} className="py-2.5 flex items-start gap-3">
-                <div className="mt-0.5 shrink-0">
-                  {item.state === 'processing' && (
-                    <Loader2 className="w-4 h-4 text-[#0e2a82] animate-spin" />
-                  )}
-                  {item.state === 'done' && (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  )}
-                  {item.state === 'error' && <AlertCircle className="w-4 h-4 text-red-600" />}
-                  {item.state === 'pending' && <FileText className="w-4 h-4 text-slate-400" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                    {item.fileName}
+          {showBatchProgress && (
+            <div className="divide-y divide-slate-100">
+              {batchItems.map((item, idx) => (
+                <div key={`${item.fileName}-${idx}`} className="py-2.5 flex items-start gap-3">
+                  <div className="mt-0.5 shrink-0">
+                    {item.state === 'processing' && (
+                      <Loader2 className="w-4 h-4 text-[#0e2a82] animate-spin" />
+                    )}
+                    {item.state === 'done' && (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    )}
+                    {item.state === 'error' && <AlertCircle className="w-4 h-4 text-red-600" />}
+                    {item.state === 'pending' && <FileText className="w-4 h-4 text-slate-400" />}
                   </div>
-                  <div
-                    className={`text-xs mt-0.5 ${
-                      item.state === 'error'
-                        ? 'text-red-700'
-                        : item.state === 'done'
-                          ? 'text-emerald-700'
-                          : 'text-slate-500'
-                    }`}
-                  >
-                    {item.message || 'Waiting in queue...'}
-                  </div>
-                  {item.state === 'done' && item.studentAction && item.resultAction && (
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      Student {item.studentAction} · Result {item.resultAction} · PDF stored in archive
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      {item.fileName}
                     </div>
-                  )}
+                    <div
+                      className={`text-xs mt-0.5 ${
+                        item.state === 'error'
+                          ? 'text-red-700'
+                          : item.state === 'done'
+                            ? 'text-emerald-700'
+                            : 'text-slate-500'
+                      }`}
+                    >
+                      {item.message || 'Waiting in queue...'}
+                    </div>
+                    {item.state === 'done' && item.studentAction && item.resultAction && (
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Student {item.studentAction} · Result {item.resultAction} · PDF stored in archive
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {/* Saved Uploaded PDFs Archive */}
       <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            showSavedArchive ? 'border-b border-slate-200' : ''
+          }`}
+        >
           <div>
             <h2 className="text-base font-bold text-slate-900">
               Saved Uploaded PDFs ({filteredRecords.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              All uploaded report card PDFs stay safely saved here for viewing, downloading, or opening the linked Result Card.
+              {showSavedArchive
+                ? 'All uploaded report card PDFs stay safely saved here for viewing, downloading, or opening the linked Result Card.'
+                : 'Uploaded PDFs list is hidden. Click "Show" to view all saved PDFs.'}
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search student, roll, file..."
-                className="w-full sm:w-56 min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#0e2a82]"
-              />
-            </div>
-            <select
-              value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
-              className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0e2a82]"
+            {showSavedArchive && (
+              <>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search student, roll, file..."
+                    className="w-full sm:w-56 min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#0e2a82]"
+                  />
+                </div>
+                <select
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value)}
+                  className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0e2a82]"
+                >
+                  <option value="ALL">All Classes</option>
+                  {availableClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSavedArchive((prev) => !prev)}
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                showSavedArchive
+                  ? 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                  : 'border-[#0e2a82] bg-[#0e2a82] hover:bg-[#091f63] text-white'
+              }`}
             >
-              <option value="ALL">All Classes</option>
-              {availableClasses.map((cls) => (
-                <option key={cls} value={cls}>
-                  {cls}
-                </option>
-              ))}
-            </select>
+              {showSavedArchive ? (
+                <>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  Hide
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5" />
+                  Show ({records.length})
+                </>
+              )}
+            </button>
           </div>
         </div>
 
-        {loadingList ? (
+        {showSavedArchive && (loadingList ? (
           <div className="p-10 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
             <Loader2 className="w-5 h-5 animate-spin text-[#0e2a82]" />
             <span>Loading saved PDF archive...</span>
@@ -661,7 +739,7 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
               </div>
             ))}
           </div>
-        )}
+        ))}
       </div>
 
       {/* In-App PDF Preview Modal */}
