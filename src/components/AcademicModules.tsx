@@ -320,6 +320,37 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       });
   }, [students, effectiveClassFilter, search, showDuplicatesOnly, duplicateMap]);
 
+  const studentStats = useMemo(() => {
+    const classCountMap = new Map<string, number>();
+    for (const s of students) {
+      const key = s.className.trim().toLowerCase();
+      classCountMap.set(key, (classCountMap.get(key) ?? 0) + 1);
+    }
+
+    const activeTotal = students.filter((s) => s.status === 'Active').length;
+    const filteredBoys = filtered.filter((s) => s.gender === 'Male').length;
+    const filteredGirls = filtered.filter((s) => s.gender === 'Female').length;
+    const filteredActive = filtered.filter((s) => s.status === 'Active').length;
+
+    const perClass = classOptions
+      .map((c) => ({
+        className: c,
+        count: classCountMap.get(c.trim().toLowerCase()) ?? 0,
+      }))
+      .filter((item) => item.count > 0);
+
+    return {
+      total: students.length,
+      activeTotal,
+      filteredCount: filtered.length,
+      filteredActive,
+      filteredBoys,
+      filteredGirls,
+      classCountMap,
+      perClass,
+    };
+  }, [students, filtered, classOptions]);
+
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((s) => selectedIds.has(s.id));
 
@@ -457,12 +488,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <div>
-              <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
-              <p className="text-sm text-slate-500">
-                {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0e2a82] text-white text-xs font-extrabold tabular-nums shadow-2xs">
+                  <Users className="w-3.5 h-3.5" />
+                  Total: {studentStats.total}
+                </span>
+                {studentSubTab === 'directory' && studentStats.filteredCount !== studentStats.total && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#0e2a82] text-xs font-extrabold tabular-nums">
+                    Showing: {studentStats.filteredCount}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-slate-500 mt-0.5">
+                {studentStats.total} enrolled {studentStats.total === 1 ? 'student' : 'students'}
                 {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
-                {studentSubTab === 'directory' && filtered.length !== students.length
-                  ? ` · Showing ${filtered.length}`
+                {studentSubTab === 'directory' && effectiveClassFilter !== 'ALL'
+                  ? ` · ${effectiveClassFilter}: ${studentStats.filteredCount}`
                   : ''}
               </p>
             </div>
@@ -514,12 +556,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 onChange={(e) => setClassFilter(e.target.value)}
                 className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-[#0e2a82]"
               >
-                <option value="ALL">All Classes</option>
-                {classOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
+                <option value="ALL">All Classes ({studentStats.total})</option>
+                {classOptions.map((c) => {
+                  const count = studentStats.classCountMap.get(c.trim().toLowerCase()) ?? 0;
+                  return (
+                    <option key={c} value={c}>
+                      {c} ({count})
+                    </option>
+                  );
+                })}
               </select>
             )}
             <button
@@ -625,6 +670,123 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         />
       ) : (
         <>
+
+      {/* Numeric Student Count Summary */}
+      <div className="bg-white border border-slate-200/80 rounded-xl p-4 space-y-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3.5 py-2.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+              Total Students
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-extrabold text-[#0e2a82] tabular-nums">
+                {studentStats.total}
+              </span>
+              <span className="text-xs font-semibold text-slate-500">
+                Active: {studentStats.activeTotal}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 truncate">
+              {effectiveClassFilter !== 'ALL'
+                ? `${effectiveClassFilter} Students`
+                : search.trim()
+                  ? 'Search Results'
+                  : 'Showing Now'}
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                {studentStats.filteredCount}
+              </span>
+              <span className="text-xs font-semibold text-slate-500">
+                of {studentStats.total}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-sky-100 bg-sky-50/60 px-3.5 py-2.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+              Boys
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-extrabold text-sky-900 tabular-nums">
+                {studentStats.filteredBoys}
+              </span>
+              <span className="text-xs font-semibold text-slate-500">
+                {effectiveClassFilter !== 'ALL' ? effectiveClassFilter : 'Current list'}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-rose-100 bg-rose-50/60 px-3.5 py-2.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
+              Girls
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-extrabold text-rose-900 tabular-nums">
+                {studentStats.filteredGirls}
+              </span>
+              <span className="text-xs font-semibold text-slate-500">
+                {effectiveClassFilter !== 'ALL' ? effectiveClassFilter : 'Current list'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {isSuperAdmin && studentStats.perClass.length > 0 && (
+          <div className="pt-2.5 border-t border-slate-100">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+              Class-wise Student Count
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setClassFilter('ALL')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+                  classFilter === 'ALL'
+                    ? 'bg-[#0e2a82] border-[#0e2a82] text-white'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span>All</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold tabular-nums ${
+                    classFilter === 'ALL' ? 'bg-white/20 text-white' : 'bg-white text-[#0e2a82]'
+                  }`}
+                >
+                  {studentStats.total}
+                </span>
+              </button>
+              {studentStats.perClass.map((item) => {
+                const isSelected = classFilter.toLowerCase() === item.className.toLowerCase();
+                return (
+                  <button
+                    key={item.className}
+                    type="button"
+                    onClick={() => setClassFilter(item.className)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0e2a82] border-[#0e2a82] text-white'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50/50'
+                    }`}
+                  >
+                    <span>{item.className}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold tabular-nums ${
+                        isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0e2a82]'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
       {actionNotice && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium px-4 py-2.5 rounded-lg flex items-center justify-between gap-2">
@@ -840,6 +1002,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       className="w-4 h-4 accent-[#0e2a82] rounded cursor-pointer"
                     />
                   </th>
+                  <th className="py-3 px-2.5 w-12 text-center">#</th>
                   <th className="py-3 px-3">Roll</th>
                   <th className="py-3 px-3">Name</th>
                   <th className="py-3 px-3">Class / Sec</th>
@@ -850,7 +1013,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((s) => {
+                {filtered.map((s, idx) => {
                   const isChecked = selectedIds.has(s.id);
                   const dupInfo = duplicateMap.get(s.id);
                   const isDup = Boolean(dupInfo);
@@ -871,6 +1034,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           aria-label={`Select ${s.name}`}
                           className="w-4 h-4 accent-[#0e2a82] rounded cursor-pointer"
                         />
+                      </td>
+                      <td
+                        className={`py-3 px-2.5 text-center text-xs font-bold tabular-nums ${
+                          isDup ? 'text-red-700' : 'text-slate-500'
+                        }`}
+                      >
+                        {idx + 1}
                       </td>
                       <td
                         className={`py-3 px-3 font-bold tabular-nums ${
@@ -1008,6 +1178,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 })}
               </tbody>
             </table>
+            <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+              <span>
+                Showing <strong className="text-slate-900 tabular-nums">{filtered.length}</strong> of{' '}
+                <strong className="text-slate-900 tabular-nums">{studentStats.total}</strong> total students
+              </span>
+              <span className="tabular-nums">
+                Boys: <strong className="text-slate-900">{studentStats.filteredBoys}</strong> · Girls:{' '}
+                <strong className="text-slate-900">{studentStats.filteredGirls}</strong>
+              </span>
+            </div>
           </div>
         )}
       </div>
