@@ -5,10 +5,12 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   Eye,
   FilePlus2,
+  FileSpreadsheet,
   GraduationCap,
   Loader2,
   Lock,
@@ -53,6 +55,7 @@ import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { ReportCardPreview } from './ReportCardPreview';
 import { ResultPdfUploadView } from './ResultPdfUploadView';
 import { downloadSingleReportCardPdf } from '../utils/reportCardPdf';
+import { exportStudentsToExcel } from '../utils/studentExcelExport';
 
 function resizePhotoToDataUrl(file: File, maxDim = 480): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -174,8 +177,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const isSuperAdmin = authUser.role === 'super_admin';
   const [studentSubTab, setStudentSubTab] = useState<'directory' | 'upload'>('directory');
   const [classFilter, setClassFilter] = useState(isSuperAdmin ? 'ALL' : authUser.assignedClass);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'Active' | 'Inactive'>('ALL');
+  const [sortBy, setSortBy] = useState<'class-roll' | 'name-asc' | 'roll-asc'>('class-roll');
   const [search, setSearch] = useState('');
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -299,6 +305,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         if (showDuplicatesOnly && !duplicateMap.has(s.id)) {
           return false;
         }
+        if (statusFilter !== 'ALL' && s.status !== statusFilter) {
+          return false;
+        }
         if (
           effectiveClassFilter !== 'ALL' &&
           s.className.toLowerCase() !== effectiveClassFilter.toLowerCase()
@@ -311,6 +320,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             s.name.toLowerCase().includes(q) ||
             s.rollNo.toLowerCase().includes(q) ||
             s.fatherName.toLowerCase().includes(q) ||
+            s.motherName.toLowerCase().includes(q) ||
             s.admissionNo.toLowerCase().includes(q) ||
             s.phone.toLowerCase().includes(q)
           );
@@ -318,11 +328,78 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         return true;
       })
       .sort((a, b) => {
+        if (sortBy === 'name-asc') {
+          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        }
+        if (sortBy === 'roll-asc') {
+          const r = a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
+          if (r !== 0) return r;
+          return a.className.localeCompare(b.className, undefined, { numeric: true });
+        }
         const c = a.className.localeCompare(b.className, undefined, { numeric: true });
         if (c !== 0) return c;
         return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
       });
-  }, [students, effectiveClassFilter, search, showDuplicatesOnly, duplicateMap]);
+  }, [students, effectiveClassFilter, statusFilter, sortBy, search, showDuplicatesOnly, duplicateMap]);
+
+  const studentSummary = useMemo(() => {
+    let activeCount = 0;
+    let withResultsCount = 0;
+    const classesSet = new Set<string>();
+    for (const s of filtered) {
+      if (s.status === 'Active') activeCount += 1;
+      if (findMatchingStudentResult(s, results)) withResultsCount += 1;
+      if (s.className.trim()) classesSet.add(s.className.trim().toLowerCase());
+    }
+    return {
+      activeCount,
+      withResultsCount,
+      classCount: classesSet.size,
+    };
+  }, [filtered, results]);
+
+  const handleExportExcel = (mode: 'filtered' | 'classwise' | 'selected' | 'single', singleStu?: StudentRecord) => {
+    setShowExportMenu(false);
+    let targetList: StudentRecord[] = filtered;
+    let scopeLabel =
+      effectiveClassFilter !== 'ALL'
+        ? effectiveClassFilter
+        : isSuperAdmin
+          ? 'All Classes'
+          : authUser.assignedClass;
+
+    if (mode === 'selected') {
+      targetList = filtered.filter((s) => selectedIds.has(s.id));
+      scopeLabel = `Selected_${targetList.length}`;
+    } else if (mode === 'single' && singleStu) {
+      targetList = [singleStu];
+      scopeLabel = `${singleStu.className}_${singleStu.name}`;
+    } else if (search.trim()) {
+      scopeLabel = `${scopeLabel}_Filtered`;
+    }
+
+    if (targetList.length === 0) {
+      setActionNotice('No students available to export.');
+      return;
+    }
+
+    try {
+      const res = exportStudentsToExcel({
+        students: targetList,
+        results,
+        settings,
+        scopeLabel,
+        separateClassSheets: mode === 'classwise',
+      });
+      setActionNotice(
+        `Exported ${res.count} student${res.count === 1 ? '' : 's'} to Excel (${res.fileName} · ${res.sheetCount} sheet${res.sheetCount === 1 ? '' : 's'}).`
+      );
+    } catch (err) {
+      setActionNotice(
+        err instanceof Error ? err.message : 'Could not export Excel file. Please try again.'
+      );
+    }
+  };
 
   const classCountMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -466,28 +543,36 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 space-y-2.5">
+      <div className="sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-6 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3.5">
             <div>
-              <h1 className="text-2xl font-extrabold text-slate-900">Students</h1>
-              <p className="text-sm text-slate-500">
+              <h1 className="font-display text-2xl font-black text-[#2b2b2b] tracking-tight leading-tight">
+                Students Directory
+              </h1>
+              <p className="text-xs sm:text-sm text-stone-500 mt-0.5 tabular-nums">
                 {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
                 {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
-                {studentSubTab === 'directory' && filtered.length !== students.length
-                  ? ` · Showing ${filtered.length}`
-                  : ''}
+                {studentSubTab === 'directory' && (
+                  <>
+                    {' '}
+                    · <span className="font-semibold text-[#2b2b2b]">{studentSummary.activeCount} Active</span>
+                    {' '}
+                    · <span className="font-semibold text-emerald-700">{studentSummary.withResultsCount} Results Saved</span>
+                    {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
+                  </>
+                )}
               </p>
             </div>
             {isSuperAdmin && (
-              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+              <div className="inline-flex items-center rounded-full border border-stone-200 bg-[#efefef] p-1">
                 <button
                   type="button"
                   onClick={() => setStudentSubTab('directory')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     studentSubTab === 'directory'
-                      ? 'bg-[#e64e24] text-white'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      ? 'bg-[#e64e24] text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-[#2b2b2b]'
                   }`}
                 >
                   <GraduationCap className="w-3.5 h-3.5" />
@@ -496,10 +581,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setStudentSubTab('upload')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     studentSubTab === 'upload'
-                      ? 'bg-[#e64e24] text-white'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      ? 'bg-[#e64e24] text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-[#2b2b2b]'
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5" />
@@ -510,50 +595,165 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
 
           {studentSubTab === 'directory' && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, roll, father..."
-                className="h-10 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
-              />
-            </div>
-            {isSuperAdmin && (
-              <select
-                value={classFilter}
-                onChange={(e) => setClassFilter(e.target.value)}
-                className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-[#e64e24]"
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Professional Excel Export Dropdown */}
+              {filtered.length > 0 && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowExportMenu((prev) => !prev)}
+                    className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-100" />
+                    <span>Export Excel</span>
+                    <ChevronDown className="w-3.5 h-3.5 opacity-85" />
+                  </button>
+
+                  {showExportMenu && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-30"
+                        onClick={() => setShowExportMenu(false)}
+                      />
+                      <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white border border-stone-200 shadow-xl z-40 p-2 space-y-1">
+                        <div className="px-3 py-1.5 text-[11px] font-bold text-stone-400">
+                          Excel Workbook (.xlsx)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleExportExcel('filtered')}
+                          className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#efefef] transition-colors cursor-pointer"
+                        >
+                          <div className="text-xs font-extrabold text-[#2b2b2b] flex items-center justify-between gap-2">
+                            <span>Export Current List</span>
+                            <span className="font-mono-num text-[11px] text-emerald-700">
+                              {filtered.length} rows
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-stone-500 mt-0.5">
+                            Student details, SN, phone &amp; latest marks + Summary sheet
+                          </div>
+                        </button>
+
+                        {studentSummary.classCount > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleExportExcel('classwise')}
+                            className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#efefef] transition-colors cursor-pointer"
+                          >
+                            <div className="text-xs font-extrabold text-[#2b2b2b] flex items-center justify-between gap-2">
+                              <span>Export Class-Wise Sheets</span>
+                              <span className="font-mono-num text-[11px] text-[#e64e24]">
+                                {studentSummary.classCount} tabs
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-stone-500 mt-0.5">
+                              Separate Excel sheet for every class + Summary tab
+                            </div>
+                          </button>
+                        )}
+
+                        {selectedIds.size > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleExportExcel('selected')}
+                            className="w-full text-left px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 transition-colors cursor-pointer"
+                          >
+                            <div className="text-xs font-extrabold text-emerald-900 flex items-center justify-between gap-2">
+                              <span>Export Selected Only</span>
+                              <span className="font-mono-num text-[11px] text-emerald-700">
+                                {selectedIds.size} selected
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-emerald-800/80 mt-0.5">
+                              Only the checked students in Excel format
+                            </div>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-full border border-stone-300 bg-white text-[#2b2b2b] text-xs sm:text-sm font-bold hover:bg-[#efefef] transition-colors cursor-pointer whitespace-nowrap"
               >
-                <option value="ALL">All Classes ({students.length})</option>
-                {classOptions.map((c) => {
-                  const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
-                  return (
-                    <option key={c} value={c}>
-                      {c} ({count})
-                    </option>
-                  );
-                })}
+                <Upload className="w-4 h-4 text-[#e64e24]" />
+                Import
+              </button>
+
+              <button
+                type="button"
+                onClick={openNew}
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-[#e64e24] text-white text-xs sm:text-sm font-extrabold hover:bg-[#cf431b] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Add Student
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Filter & Sort Controls Row */}
+        {studentSubTab === 'directory' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, roll, father, phone..."
+                  className="w-full h-9 pl-9 pr-3 text-xs sm:text-sm bg-[#efefef]/70 border border-stone-200 rounded-full text-[#2b2b2b] focus:bg-white focus:outline-none focus:border-[#e64e24]"
+                />
+              </div>
+
+              {isSuperAdmin && (
+                <select
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value)}
+                  aria-label="Filter by Class"
+                  className="h-9 px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                >
+                  <option value="ALL">All Classes ({students.length})</option>
+                  {classOptions.map((c) => {
+                    const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
+                    return (
+                      <option key={c} value={c}>
+                        {c} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              )}
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'Active' | 'Inactive')}
+                aria-label="Filter by Status"
+                className="h-9 px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+              >
+                <option value="ALL">All Status</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
               </select>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowImportModal(true)}
-              className="inline-flex items-center gap-2 h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-            >
-              <Upload className="w-4 h-4 text-[#e64e24]" />
-              Import Excel / PDF / Image
-            </button>
-            <button
-              type="button"
-              onClick={openNew}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              Add Student
-            </button>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'class-roll' | 'name-asc' | 'roll-asc')}
+                aria-label="Sort Students"
+                className="h-9 px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+              >
+                <option value="class-roll">Sort: Class &amp; Roll</option>
+                <option value="name-asc">Sort: Name (A–Z)</option>
+                <option value="roll-asc">Sort: Roll No.</option>
+              </select>
+            </div>
+
             {filtered.length > 0 && (
               <button
                 type="button"
@@ -562,25 +762,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     type: 'all',
                     count: filtered.length,
                     scopeLabel: deleteAllScopeLabel,
-                    filteredOnly: Boolean(search.trim()),
+                    filteredOnly: Boolean(search.trim() || statusFilter !== 'ALL'),
                   })
                 }
-                className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 cursor-pointer whitespace-nowrap"
                 title="Delete All Students"
               >
-                <Trash2 className="w-4 h-4" />
-                {effectiveClassFilter !== 'ALL' && !search.trim()
+                <Trash2 className="w-3.5 h-3.5" />
+                {effectiveClassFilter !== 'ALL' && !search.trim() && statusFilter === 'ALL'
                   ? `Delete All (${effectiveClassFilter})`
                   : 'Delete All'}
               </button>
             )}
           </div>
-          )}
-        </div>
+        )}
 
         {/* Duplicate Student Alert Bar (disappears automatically once duplicates are removed) */}
         {studentSubTab === 'directory' && totalDuplicateRows > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-red-50 border border-red-300 text-red-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-2xl bg-red-50 border border-red-200 text-red-900">
             <div className="flex items-center gap-2 text-xs font-bold">
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
               <span>
@@ -590,7 +789,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowDuplicatesOnly((prev) => !prev)}
-              className={`px-3 py-1 rounded-md text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                 showDuplicatesOnly
                   ? 'bg-red-600 border-red-600 text-white'
                   : 'bg-white border-red-300 text-red-700 hover:bg-red-100'
@@ -601,32 +800,42 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
         )}
 
-        {/* Sticky Bulk Selection Bar */}
+        {/* Sticky Bulk Selection Bar (with Excel Export & Delete Selected) */}
         {studentSubTab === 'directory' && selectedIds.size > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-red-50 border border-red-200">
-            <div className="flex items-center gap-3 text-xs font-bold text-red-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-2xl bg-[#efefef] border border-stone-300">
+            <div className="flex items-center gap-3 text-xs font-bold text-[#2b2b2b]">
               <span>{selectedIds.size} student(s) selected</span>
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
-                className="text-red-700 underline hover:text-red-900 cursor-pointer font-semibold"
+                className="text-[#e64e24] underline hover:text-[#cf431b] cursor-pointer font-semibold"
               >
                 Clear selection
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setConfirmAction({
-                  type: 'selected',
-                  ids: Array.from(selectedIds),
-                })
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-600 text-white text-xs font-bold hover:bg-red-700 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Delete Selected ({selectedIds.size})
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExportExcel('selected')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Export Excel ({selectedIds.size})
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmAction({
+                    type: 'selected',
+                    ids: Array.from(selectedIds),
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-600 text-white text-xs font-bold hover:bg-red-700 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Selected ({selectedIds.size})
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -837,36 +1046,43 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </form>
       )}
 
-      <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+      <div className="bg-white border border-stone-200/90 rounded-[24px] overflow-hidden shadow-2xs">
         {filtered.length === 0 ? (
-          <div className="py-12 text-center text-sm text-slate-500">
-            No students found. Add a student or import an Excel, PDF, or Image sheet.
+          <div className="py-14 px-6 text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-[#efefef] text-[#e64e24] flex items-center justify-center mx-auto">
+              <GraduationCap className="w-6 h-6" />
+            </div>
+            <div className="text-sm font-bold text-[#2b2b2b]">No matching students found</div>
+            <p className="text-xs text-stone-500">
+              Add a student, clear filters, or import an Excel, PDF, or Image sheet.
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
-                  <th className="py-3 pl-4 pr-2 w-10">
+                <tr className="bg-[#2b2b2b] text-white text-xs font-bold">
+                  <th className="py-3.5 pl-4 pr-2 w-10">
                     <input
                       type="checkbox"
                       checked={allFilteredSelected}
                       onChange={toggleSelectAllFiltered}
                       aria-label="Select all students"
-                      className="w-4 h-4 accent-[#e64e24] rounded cursor-pointer"
+                      className="w-4 h-4 accent-[#f3b91a] rounded cursor-pointer"
                     />
                   </th>
-                  <th className="py-3 px-2.5 w-12 text-center">SN</th>
-                  <th className="py-3 px-3">Roll</th>
-                  <th className="py-3 px-3">Name</th>
-                  <th className="py-3 px-3">Class / Sec</th>
-                  <th className="py-3 px-3">Admission No.</th>
-                  <th className="py-3 px-3">Father&apos;s Name</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th className="py-3.5 px-2.5 w-12 text-center">SN</th>
+                  <th className="py-3.5 px-3">Roll</th>
+                  <th className="py-3.5 px-3">Student Name</th>
+                  <th className="py-3.5 px-3">Class / Sec</th>
+                  <th className="py-3.5 px-3">Admission No.</th>
+                  <th className="py-3.5 px-3">Father&apos;s Name</th>
+                  <th className="py-3.5 px-3">Phone</th>
+                  <th className="py-3.5 px-3">Status</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-stone-100">
                 {filtered.map((s, idx) => {
                   const isChecked = selectedIds.has(s.id);
                   const dupInfo = duplicateMap.get(s.id);
@@ -876,8 +1092,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       key={s.id}
                       className={
                         isDup
-                          ? 'bg-red-50 hover:bg-red-100/80 border-l-4 border-l-red-600 transition-colors'
-                          : `hover:bg-slate-50/70 ${isChecked ? 'bg-blue-50/40' : ''}`
+                          ? 'bg-red-50 hover:bg-red-100/80 transition-colors'
+                          : `hover:bg-orange-50/40 transition-colors ${isChecked ? 'bg-[#fff8e6]' : ''}`
                       }
                     >
                       <td className="py-3 pl-4 pr-2">
@@ -891,28 +1107,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </td>
                       <td
                         className={`py-3 px-2.5 text-center text-xs font-bold tabular-nums ${
-                          isDup ? 'text-red-700' : 'text-slate-500'
+                          isDup ? 'text-red-700' : 'text-stone-400'
                         }`}
                       >
                         {idx + 1}
                       </td>
                       <td
-                        className={`py-3 px-3 font-bold tabular-nums ${
+                        className={`py-3 px-3 font-mono-num text-xs font-extrabold tabular-nums ${
                           isDup ? 'text-red-700' : 'text-[#e64e24]'
                         }`}
                       >
                         {s.rollNo}
                       </td>
                       <td
-                        className={`py-3 px-3 font-semibold ${
-                          isDup ? 'text-red-900' : 'text-slate-900'
+                        className={`py-3 px-3 font-bold ${
+                          isDup ? 'text-red-900' : 'text-[#2b2b2b]'
                         }`}
                       >
                         {(() => {
                           const studentResults = findAllMatchingStudentResults(s, results);
                           const existingRes = studentResults[0];
                           return (
-                            <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span>{s.name}</span>
                               {dupInfo && (
                                 <span
@@ -933,33 +1149,36 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                     })
                                   }
                                   title={`View Result (${existingRes.examName} · ${existingRes.percentage.toFixed(1)}%)`}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold cursor-pointer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer tabular-nums"
                                 >
                                   <CheckCircle2 className="w-3 h-3 shrink-0" />
                                   {existingRes.percentage.toFixed(0)}%
                                 </button>
                               )}
-                            </span>
+                            </div>
                           );
                         })()}
                       </td>
-                      <td className={`py-3 px-3 ${isDup ? 'text-red-800 font-medium' : 'text-slate-700'}`}>
+                      <td className={`py-3 px-3 text-xs font-semibold ${isDup ? 'text-red-800' : 'text-stone-700'}`}>
                         {s.className} · {s.section}
                       </td>
                       <td
                         className={`py-3 px-3 font-mono-num text-xs ${
-                          isDup ? 'text-red-800 font-semibold' : 'text-slate-600'
+                          isDup ? 'text-red-800 font-semibold' : 'text-stone-500'
                         }`}
                       >
                         {s.admissionNo || '—'}
                       </td>
-                      <td className={`py-3 px-3 ${isDup ? 'text-red-800' : 'text-slate-700'}`}>
+                      <td className={`py-3 px-3 text-xs sm:text-sm ${isDup ? 'text-red-800' : 'text-stone-700'}`}>
                         {s.fatherName || '—'}
+                      </td>
+                      <td className={`py-3 px-3 font-mono-num text-xs ${isDup ? 'text-red-800' : 'text-stone-600'}`}>
+                        {s.phone || '—'}
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`text-xs font-semibold ${
-                            s.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
+                          className={`text-xs font-bold ${
+                            s.status === 'Active' ? 'text-emerald-700' : 'text-stone-400'
                           }`}
                         >
                           {s.status}
@@ -971,14 +1190,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             type="button"
                             onClick={() => setViewingStudent(s)}
                             title="View Student Details"
-                            className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
+                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#e64e24] hover:bg-[#e64e24]/10 cursor-pointer"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => openEdit(s)}
-                            className="p-1.5 rounded-md text-slate-600 hover:text-[#e64e24] hover:bg-blue-50 cursor-pointer"
+                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#e64e24] hover:bg-[#e64e24]/10 cursor-pointer"
                             title="Edit Student"
                           >
                             <Pencil className="w-4 h-4" />
@@ -986,7 +1205,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmAction({ type: 'single', student: s })}
-                            className="p-1.5 rounded-md text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                            className="p-1.5 rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
                             title="Delete Student"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1006,9 +1225,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                     })
                                   }
                                   title="View Saved Result Card right here"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-md cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 whitespace-nowrap"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-full cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 whitespace-nowrap"
                                 >
-                                  <Trophy className="w-3.5 h-3.5" />
+                                  <Trophy className="w-3 h-3" />
                                   View Result
                                 </button>
                               );
@@ -1018,9 +1237,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 type="button"
                                 onClick={() => onMakeResultForStudent(s)}
                                 title="Create Result Card"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-semibold rounded-md cursor-pointer bg-blue-50 text-[#e64e24] hover:bg-blue-100 whitespace-nowrap"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-full cursor-pointer bg-[#e64e24]/10 text-[#e64e24] hover:bg-[#e64e24]/20 whitespace-nowrap"
                               >
-                                <FilePlus2 className="w-3.5 h-3.5" />
+                                <FilePlus2 className="w-3 h-3" />
                                 Result
                               </button>
                             );
@@ -1038,16 +1257,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* View Student Details Modal */}
       {viewingStudent && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 bg-[#e64e24] text-white flex items-center justify-between gap-3">
+        <div className="fixed inset-0 z-50 bg-[#1c1917]/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[26px] max-w-lg w-full shadow-2xl border border-stone-200 overflow-hidden">
+            <div className="px-5 py-4 sibaq-hero-pattern text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <GraduationCap className="w-5 h-5 text-white" />
+                <div className="w-10 h-10 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center shrink-0">
+                  <GraduationCap className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base font-extrabold truncate">{viewingStudent.name}</h3>
-                  <p className="text-xs text-blue-100">
+                  <h3 className="font-display text-lg font-black truncate">{viewingStudent.name}</h3>
+                  <p className="text-xs text-[#fff1b8] font-semibold">
                     {viewingStudent.className} · Section {viewingStudent.section} · Roll{' '}
                     {viewingStudent.rollNo}
                   </p>
@@ -1056,7 +1275,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewingStudent(null)}
-                className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-full text-white/85 hover:bg-white/15 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1167,24 +1386,34 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               })()}
             </div>
 
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const target = viewingStudent;
-                  setViewingStudent(null);
-                  setConfirmAction({ type: 'single', student: target });
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete
-              </button>
+            <div className="px-5 py-3.5 bg-[#efefef] border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingStudent;
+                    setViewingStudent(null);
+                    setConfirmAction({ type: 'single', student: target });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportExcel('single', viewingStudent)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full bg-emerald-700 text-white hover:bg-emerald-800 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Excel
+                </button>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => openEdit(viewingStudent)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-full border border-stone-300 bg-white text-[#2b2b2b] hover:bg-stone-100 cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   Edit
@@ -1196,7 +1425,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     setViewingStudent(null);
                     onMakeResultForStudent(target);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-[#e64e24] text-white hover:bg-[#cf431b] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold rounded-full bg-[#e64e24] text-white hover:bg-[#cf431b] cursor-pointer"
                 >
                   <FilePlus2 className="w-3.5 h-3.5" />
                   Create Result
