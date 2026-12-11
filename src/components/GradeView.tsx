@@ -238,7 +238,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
       <div className="sticky top-14 lg:top-0 z-20 -mx-5 sm:-mx-7 px-5 sm:px-7 py-3 bg-white/95 backdrop-blur-xs border-b border-slate-200/80">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
               <Award className="w-5 h-5" />
             </div>
             <div>
@@ -261,7 +261,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, roll, class..."
-                className="pl-8 pr-3 h-9 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#e64e24] w-48"
+                className="pl-8 pr-3 h-9 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0b245b] w-48"
               />
             </div>
 
@@ -270,7 +270,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                 value={classFilter}
                 onChange={(e) => setClassFilter(e.target.value)}
                 aria-label="Filter by class"
-                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#e64e24]"
+                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0b245b]"
               >
                 <option value="ALL">All Classes</option>
                 {orderedClassNames.map((cn) => (
@@ -286,7 +286,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                 value={examFilter}
                 onChange={(e) => setExamFilter(e.target.value)}
                 aria-label="Filter by exam"
-                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#e64e24]"
+                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0b245b]"
               >
                 <option value="ALL">All Exams</option>
                 {availableExams.map((ex) => (
@@ -306,7 +306,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                 }}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
                   viewMode === 'columns'
-                    ? 'bg-[#e64e24] text-white'
+                    ? 'bg-[#0b245b] text-white'
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -318,7 +318,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                 onClick={() => setViewMode('table')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
                   viewMode === 'table'
-                    ? 'bg-[#e64e24] text-white'
+                    ? 'bg-[#0b245b] text-white'
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -333,7 +333,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
               disabled={filteredResults.length === 0}
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
             >
-              <Download className="w-3.5 h-3.5 text-[#e64e24]" />
+              <Download className="w-3.5 h-3.5 text-[#0b245b]" />
               Export CSV
             </button>
           </div>
@@ -441,7 +441,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                         type="button"
                         onClick={() => onOpenResult(row)}
                         title="Open Result Card"
-                        className="w-full text-left bg-white border border-slate-200/80 hover:border-[#e64e24]/45 hover:bg-blue-50/30 rounded-lg p-2.5 transition-colors cursor-pointer space-y-1"
+                        className="w-full text-left bg-white border border-slate-200/80 hover:border-[#0b245b]/45 hover:bg-blue-50/30 rounded-lg p-2.5 transition-colors cursor-pointer space-y-1"
                       >
                         <div className="flex items-start justify-between gap-1.5">
                           <span className="text-xs font-bold text-slate-900 leading-snug line-clamp-1">
@@ -487,7 +487,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                       setFocusedGrade(grade);
                       setViewMode('table');
                     }}
-                    className="w-full py-2 px-3 border-t border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-[#e64e24] text-center cursor-pointer"
+                    className="w-full py-2 px-3 border-t border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-[#0b245b] text-center cursor-pointer"
                   >
                     Open {grade} Table ({list.length})
                   </button>
@@ -505,7 +505,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                 onClick={() => setFocusedGrade('ALL')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
                   focusedGrade === 'ALL'
-                    ? 'bg-[#e64e24] text-white'
+                    ? 'bg-[#0b245b] text-white'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
@@ -604,7 +604,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenResult(row)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-[#e64e24] font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-[#0b245b] font-semibold cursor-pointer"
                           >
                             <ExternalLink className="w-3 h-3" />
                             View

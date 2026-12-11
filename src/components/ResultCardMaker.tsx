@@ -674,7 +674,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
         <button
           type="button"
           onClick={onBackToList}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-xs sm:text-sm font-bold text-[#e64e24] hover:bg-blue-50 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-xs sm:text-sm font-bold text-[#0b245b] hover:bg-blue-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Back
@@ -695,7 +695,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
           {/* Card 1: Student Info */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-extrabold text-[#e64e24]">Result Card Maker</h2>
+              <h2 className="text-base font-extrabold text-[#0b245b]">Result Card Maker</h2>
               <button
                 type="button"
                 onClick={handleResetNew}
@@ -733,7 +733,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                       }
                     }}
                     placeholder="Search student (name, roll, class, father)..."
-                    className="w-full h-9 pl-8 pr-8 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#e64e24]"
+                    className="w-full h-9 pl-8 pr-8 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0b245b]"
                   />
                   {studentSearchQuery && (
                     <button
@@ -799,7 +799,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                 <select
                   value={linkedStudentId}
                   onChange={(e) => handlePickStudent(e.target.value)}
-                  className="w-full h-9 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#0b245b]"
                 >
                   <option value="">
                     {studentSearchQuery.trim()
@@ -846,7 +846,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                 onChange={(e) => updateField('studentName', e.target.value)}
                 placeholder="e.g. TAIBA PARWEEN"
                 maxLength={120}
-                className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0b245b]"
               />
             </div>
 
@@ -859,7 +859,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   value={draft.className}
                   disabled={isClassAdmin}
                   onChange={(e) => handleClassChange(e.target.value)}
-                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#e64e24] disabled:bg-slate-100"
+                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#0b245b] disabled:bg-slate-100"
                 >
                   {classOptions.map((c) => (
                     <option key={c} value={c}>
@@ -875,7 +875,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                 <select
                   value={draft.section}
                   onChange={(e) => updateField('section', e.target.value)}
-                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#0b245b]"
                 >
                   {DEFAULT_SECTIONS.map((sec) => (
                     <option key={sec} value={sec}>
@@ -897,7 +897,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('admissionNo', e.target.value)}
                   placeholder="e.g. SVG-2026-001"
                   maxLength={40}
-                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -910,7 +910,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('rollNo', e.target.value)}
                   placeholder="Auto after save"
                   maxLength={20}
-                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
             </div>
@@ -925,7 +925,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   value={draft.fatherName}
                   onChange={(e) => updateField('fatherName', e.target.value)}
                   maxLength={120}
-                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -937,7 +937,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   value={draft.motherName}
                   onChange={(e) => updateField('motherName', e.target.value)}
                   maxLength={120}
-                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
             </div>
@@ -953,7 +953,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('session', e.target.value)}
                   placeholder="2026-27"
                   maxLength={30}
-                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
 
@@ -977,7 +977,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                         onClick={() => updateField('examName', examLabel)}
                         className={`h-8 px-1.5 text-[11px] font-bold rounded-lg border transition-colors cursor-pointer truncate ${
                           active
-                            ? 'bg-[#e64e24] text-white border-[#e64e24]'
+                            ? 'bg-[#0b245b] text-white border-[#0b245b]'
                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
@@ -999,7 +999,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                       updateField('examName', e.target.value);
                     }
                   }}
-                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg text-slate-900 bg-white focus:outline-none focus:border-[#0b245b]"
                 >
                   <option value="MIDDLE EXAMINATION">MIDDLE EXAMINATION</option>
                   <option value="HALF YEARLY EXAMINATION">HALF YEARLY EXAMINATION</option>
@@ -1028,7 +1028,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                 {isFixedClassSubjects && (
                   <span
                     title="Subjects, Max Marks, and Pass Marks are fixed by Super Admin for this class"
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-bold text-[#e64e24]"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-bold text-[#0b245b]"
                   >
                     <Lock className="w-2.5 h-2.5" />
                     Fixed ({draft.subjects.length})
@@ -1049,7 +1049,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   disabled={uploadingMarks}
                   onClick={() => marksFileInputRef.current?.click()}
                   title="Upload Excel, CSV, PDF, or Image to auto-fill matching subject marks"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {uploadingMarks ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1156,7 +1156,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                         onChange={(e) => handleSubjectChange(idx, 'name', e.target.value)}
                         placeholder="Subject"
                         maxLength={80}
-                        className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                        className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-[#0b245b]"
                       />
                     )}
 
@@ -1182,7 +1182,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                             Math.max(0, Number(e.target.value) || 0)
                           )
                         }
-                        className="h-8 px-1.5 text-xs text-center border border-slate-200 rounded-md text-slate-900 tabular-nums focus:outline-none focus:border-[#e64e24]"
+                        className="h-8 px-1.5 text-xs text-center border border-slate-200 rounded-md text-slate-900 tabular-nums focus:outline-none focus:border-[#0b245b]"
                       />
                     )}
 
@@ -1203,7 +1203,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                       className={`h-8 px-1.5 text-xs text-center border rounded-md font-semibold tabular-nums focus:outline-none ${
                         subPassFail === 'Fail'
                           ? 'border-red-300 bg-red-50/40 text-red-700 focus:border-red-500'
-                          : 'border-slate-200 text-slate-900 focus:border-[#e64e24]'
+                          : 'border-slate-200 text-slate-900 focus:border-[#0b245b]'
                       }`}
                     />
                     <input
@@ -1212,7 +1212,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                       onChange={(e) => handleSubjectChange(idx, 'remarks', e.target.value)}
                       placeholder={subPassFail || 'Pass/Fail'}
                       maxLength={120}
-                      className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-[#e64e24]"
+                      className="h-8 px-2 text-xs border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:border-[#0b245b]"
                     />
                     {!isFixedClassSubjects && (
                       <button
@@ -1258,7 +1258,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   Percentage: {totals.percentage.toFixed(2)}%
                 </div>
                 <div className="font-bold text-slate-800">
-                  Grade: <span className="text-[#e64e24]">{totals.grade}</span> ·{' '}
+                  Grade: <span className="text-[#0b245b]">{totals.grade}</span> ·{' '}
                   <span className={totals.status === 'Pass' ? 'text-emerald-700' : 'text-red-600'}>
                     {totals.status}
                   </span>
@@ -1285,7 +1285,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('heightFeet', e.target.value)}
                   placeholder="e.g. 4.3"
                   maxLength={20}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -1298,7 +1298,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('weightKg', e.target.value)}
                   placeholder="e.g. 28"
                   maxLength={20}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -1311,7 +1311,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('uniform', e.target.value)}
                   placeholder="e.g. Neat"
                   maxLength={40}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -1324,7 +1324,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('hair', e.target.value)}
                   placeholder="e.g. Tidy"
                   maxLength={40}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -1337,7 +1337,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('nail', e.target.value)}
                   placeholder="e.g. Clean"
                   maxLength={40}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -1350,7 +1350,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('shoes', e.target.value)}
                   placeholder="e.g. Polished"
                   maxLength={40}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -1363,7 +1363,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('attendance', e.target.value)}
                   placeholder="e.g. 92%"
                   maxLength={40}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div>
@@ -1376,7 +1376,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('homeWork', e.target.value)}
                   placeholder="e.g. Regular"
                   maxLength={40}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
               <div className="col-span-2">
@@ -1389,7 +1389,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                   onChange={(e) => updateField('handWriting', e.target.value)}
                   placeholder="e.g. Very Good"
                   maxLength={40}
-                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+                  className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
             </div>
@@ -1413,7 +1413,7 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={handleSave}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#e64e24] text-white text-xs font-bold hover:bg-[#cf431b] transition-colors cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
                 {saving ? 'Saving...' : 'Save'}

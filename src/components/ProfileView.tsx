@@ -57,7 +57,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
 
       <div className="bg-white border border-slate-200/80 rounded-xl p-5">
         <div className="flex items-start gap-4">
-          <div className="w-14 h-14 rounded-xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
+          <div className="w-14 h-14 rounded-xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
             <UserCircle2 className="w-8 h-8" />
           </div>
           <div className="flex-1 min-w-0">
@@ -69,7 +69,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
                 className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
                   user.role === 'super_admin'
                     ? 'bg-amber-100 text-amber-900'
-                    : 'bg-blue-100 text-[#e64e24]'
+                    : 'bg-blue-100 text-[#0b245b]'
                 }`}
               >
                 {user.role === 'super_admin' ? 'Super Admin' : 'Class Admin'}
@@ -83,7 +83,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
               </div>
               <div>
                 <div className="text-xs font-semibold text-slate-500">Assigned Class</div>
-                <div className="font-bold text-[#e64e24] mt-0.5">
+                <div className="font-bold text-[#0b245b] mt-0.5">
                   {user.role === 'super_admin' ? 'All Classes (Full Control)' : user.assignedClass}
                 </div>
               </div>
@@ -105,7 +105,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
         className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4"
       >
         <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#e64e24]" />
+          <KeyRound className="w-4 h-4 text-[#0b245b]" />
           <h2 className="text-base font-bold text-slate-900">Change Password</h2>
         </div>
 
@@ -120,7 +120,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
               autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+              className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
             />
           </div>
           <div>
@@ -134,7 +134,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
               autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+              className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
             />
           </div>
           <div>
@@ -148,7 +148,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+              className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
             />
           </div>
         </div>
@@ -174,7 +174,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded-lg bg-[#e64e24] text-white text-sm font-semibold hover:bg-[#cf431b] cursor-pointer disabled:opacity-60"
+            className="px-4 py-2 rounded-lg bg-[#0b245b] text-white text-sm font-semibold hover:bg-[#081b45] cursor-pointer disabled:opacity-60"
           >
             {saving ? 'Updating...' : 'Update Password'}
           </button>

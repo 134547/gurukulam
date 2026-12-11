@@ -203,7 +203,7 @@ export const UsernameControlSection: React.FC<UsernameControlSectionProps> = ({
     <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-[#e64e24]/10 text-[#e64e24] flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-9 h-9 rounded-lg bg-[#0b245b]/10 text-[#0b245b] flex items-center justify-center shrink-0 mt-0.5">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
@@ -218,7 +218,7 @@ export const UsernameControlSection: React.FC<UsernameControlSectionProps> = ({
 
         {/* Super Admin Primary Username Summary */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="px-3 py-1.5 rounded-lg bg-[#e64e24]/5 border border-[#e64e24]/20 text-[#e64e24] font-semibold">
+          <div className="px-3 py-1.5 rounded-lg bg-[#0b245b]/5 border border-[#0b245b]/20 text-[#0b245b] font-semibold">
             Super Admin: <span className="font-mono-num font-bold">@{authUser.username}</span> ({authUser.name})
           </div>
           <div className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold tabular-nums">
@@ -294,7 +294,7 @@ export const UsernameControlSection: React.FC<UsernameControlSectionProps> = ({
           <button
             type="submit"
             disabled={creatingAdmin}
-            className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#e64e24] text-white text-xs font-bold hover:bg-[#cf431b] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] cursor-pointer disabled:opacity-60 whitespace-nowrap"
           >
             <UserPlus className="w-4 h-4" />
             {creatingAdmin ? 'Creating...' : 'Add Username'}
@@ -323,7 +323,7 @@ export const UsernameControlSection: React.FC<UsernameControlSectionProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search username, teacher, class..."
-            className="w-full h-9 pl-9 pr-3 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e64e24]"
+            className="w-full h-9 pl-9 pr-3 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b245b]"
           />
         </div>
       )}
@@ -360,7 +360,7 @@ export const UsernameControlSection: React.FC<UsernameControlSectionProps> = ({
                           className="h-8 px-2 text-xs font-mono-num border border-slate-300 rounded w-36 bg-white"
                         />
                       ) : (
-                        <span className="font-mono-num text-xs font-bold text-[#e64e24]">
+                        <span className="font-mono-num text-xs font-bold text-[#0b245b]">
                           @{adm.username}
                         </span>
                       )}
@@ -421,7 +421,7 @@ export const UsernameControlSection: React.FC<UsernameControlSectionProps> = ({
                             type="button"
                             disabled={savingEdit}
                             onClick={() => handleSaveEdit(adm.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold bg-[#e64e24] text-white rounded cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold bg-[#0b245b] text-white rounded cursor-pointer disabled:opacity-60"
                           >
                             <Check className="w-3.5 h-3.5" />
                             Save
@@ -447,7 +447,7 @@ export const UsernameControlSection: React.FC<UsernameControlSectionProps> = ({
                           <button
                             type="button"
                             onClick={() => handleResetAdminPassword(adm.id)}
-                            className="px-2.5 py-1 text-xs font-bold bg-[#e64e24] text-white rounded cursor-pointer"
+                            className="px-2.5 py-1 text-xs font-bold bg-[#0b245b] text-white rounded cursor-pointer"
                           >
                             Save
                           </button>

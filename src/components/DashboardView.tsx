@@ -302,11 +302,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Sibaq Concave-Tabbed Grey Overview Panel with Alternating Vermilion & Golden KPI Cards */}
       <section>
         <div className="flex justify-center">
-          <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b]">
+          <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33]">
             {isSuperAdmin ? 'School Overview' : `${authUser.assignedClass} Overview`}
           </div>
         </div>
-        <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] p-5 sm:p-7 space-y-5">
+        <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-7 space-y-5">
           {/* Quick Actions Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs sm:text-sm font-semibold text-stone-600">
@@ -318,34 +318,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   type="button"
                   disabled={seeding}
                   onClick={onSeedSampleData}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#2b2b2b] border border-stone-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
                 >
-                  <Database className="w-3.5 h-3.5 text-[#e64e24]" />
+                  <Database className="w-3.5 h-3.5 text-[#0b245b]" />
                   {seeding ? 'Loading Sample Data...' : 'Load Sample Data'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => onNavigate('result-view')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#2b2b2b] border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Trophy className="w-3.5 h-3.5 text-[#e64e24]" />
+                <Trophy className="w-3.5 h-3.5 text-[#0b245b]" />
                 Result View (Bulk A4 PDF)
               </button>
               {isSuperAdmin && (
                 <button
                   type="button"
                   onClick={() => onNavigate('upload')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#2b2b2b] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0f1b33] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#f3b91a]" />
+                  <Upload className="w-3.5 h-3.5 text-[#e5a91f]" />
                   Upload PDF
                 </button>
               )}
               <button
                 type="button"
                 onClick={onCreateResult}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Create Result
@@ -358,9 +358,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('students')}
-              className="sibaq-card-lift rounded-[24px] bg-[#e64e24] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[24px] bg-[#0b245b] p-4 text-white flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+              <div className="w-full h-14 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
                 <GraduationCap className="w-6 h-6" />
               </div>
               <div className="mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-2xl font-black text-white tabular-nums leading-tight">
@@ -372,23 +372,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('teachers')}
-              className="sibaq-card-lift rounded-[24px] bg-[#f3b91a] p-4 text-[#2b2b2b] flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[24px] bg-[#e5a91f] p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center">
+              <div className="w-full h-14 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
                 <Users className="w-6 h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
                 {teachers.length}
               </div>
-              <div className="mt-2 text-xs font-extrabold text-[#2b2b2b]">Total Teachers</div>
+              <div className="mt-2 text-xs font-extrabold text-[#0f1b33]">Total Teachers</div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('classes')}
-              className="sibaq-card-lift rounded-[24px] bg-[#e64e24] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[24px] bg-[#0b245b] p-4 text-white flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+              <div className="w-full h-14 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
                 <BookOpen className="w-6 h-6" />
               </div>
               <div className="mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-2xl font-black text-white tabular-nums leading-tight">
@@ -400,15 +400,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('results')}
-              className="sibaq-card-lift rounded-[24px] bg-[#f3b91a] p-4 text-[#2b2b2b] flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[24px] bg-[#e5a91f] p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
             >
               <div className="w-full h-14 rounded-2xl bg-[#5cbf7b] text-white flex items-center justify-center">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
                 {passCount}
               </div>
-              <div className="mt-2 text-xs font-extrabold text-[#2b2b2b]">
+              <div className="mt-2 text-xs font-extrabold text-[#0f1b33]">
                 Pass (&ge;{settings.passPercentage}%)
               </div>
             </button>
@@ -416,12 +416,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="col-span-2 sm:col-span-1 sibaq-card-lift rounded-[24px] bg-[#2b2b2b] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+              className="col-span-2 sm:col-span-1 sibaq-card-lift rounded-[24px] bg-[#0f1b33] p-4 text-white flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#e64e24] text-[#f3b91a] flex items-center justify-center">
+              <div className="w-full h-14 rounded-2xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center">
                 <Percent className="w-6 h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/15 font-display text-2xl font-black text-[#f3b91a] tabular-nums leading-tight">
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/15 font-display text-2xl font-black text-[#e5a91f] tabular-nums leading-tight">
                 {schoolAverage}%
               </div>
               <div className="mt-2 text-xs font-extrabold text-white">School Average</div>
@@ -432,11 +432,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {isSuperAdmin && (
             <div className="bg-white border border-stone-200/90 rounded-[22px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
                   <Upload className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-base font-extrabold text-[#2b2b2b] leading-tight">
+                  <h2 className="text-base font-extrabold text-[#0f1b33] leading-tight">
                     Upload — Report Card PDF Auto-Import
                   </h2>
                   <p className="text-xs sm:text-sm text-stone-600 mt-1">
@@ -448,7 +448,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('upload')}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-5 rounded-full bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-5 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FileText className="w-4 h-4" />
                   Open Upload Section
@@ -465,15 +465,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-white border border-stone-200/90 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#e64e24]" />
-              <h2 className="text-sm font-extrabold text-[#2b2b2b]">
+              <Calendar className="w-4 h-4 text-[#0b245b]" />
+              <h2 className="text-sm font-extrabold text-[#0f1b33]">
                 Today&apos;s Attendance (Students &amp; Teachers)
               </h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('attendance')}
-              className="text-xs font-bold text-[#e64e24] hover:underline cursor-pointer"
+              className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
             >
               Open Register
             </button>
@@ -550,13 +550,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-white border border-stone-200/90 rounded-2xl p-5">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#e64e24]" />
-              <h2 className="text-sm font-extrabold text-[#2b2b2b]">Upcoming Exams</h2>
+              <Calendar className="w-4 h-4 text-[#0b245b]" />
+              <h2 className="text-sm font-extrabold text-[#0f1b33]">Upcoming Exams</h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('examinations')}
-              className="text-xs font-bold text-[#e64e24] hover:underline cursor-pointer"
+              className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
             >
               Manage Exams
             </button>
@@ -588,7 +588,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Students Per Class Bar Chart */}
       <div className="bg-white border border-stone-200/90 rounded-[24px] p-5 sm:p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-display text-lg font-black text-[#2b2b2b]">Students Per Class</h2>
+          <h2 className="font-display text-lg font-black text-[#0f1b33]">Students Per Class</h2>
           <span className="text-xs font-bold text-stone-500 tabular-nums">
             {orderedClassNames.length} Classes
           </span>
@@ -618,7 +618,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   boxShadow: '0 6px 18px rgba(43,43,43,0.10)',
                 }}
               />
-              <Bar dataKey="students" name="Students" fill="#e64e24" radius={[6, 6, 0, 0]} maxBarSize={52} />
+              <Bar dataKey="students" name="Students" fill="#0b245b" radius={[6, 6, 0, 0]} maxBarSize={52} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -628,11 +628,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="bg-white border border-stone-200/90 rounded-[24px] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#e64e24]/12 text-[#e64e24] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-2xl bg-[#0b245b]/12 text-[#0b245b] flex items-center justify-center shrink-0">
               <Award className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-display text-lg font-black text-[#2b2b2b] leading-tight">Grade</h2>
+              <h2 className="font-display text-lg font-black text-[#0f1b33] leading-tight">Grade</h2>
               <p className="text-xs text-slate-500">
                 {isSuperAdmin
                   ? `All students grouped by grade (A+ to D) · ${gradeBuckets.totalMatched} results`
@@ -649,7 +649,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 value={gradeSearch}
                 onChange={(e) => setGradeSearch(e.target.value)}
                 placeholder="Search student or roll..."
-                className="pl-8 pr-3 py-1.5 rounded-full border border-stone-200 text-xs text-stone-700 bg-white focus:outline-none focus:border-[#e64e24] w-44"
+                className="pl-8 pr-3 py-1.5 rounded-full border border-stone-200 text-xs text-stone-700 bg-white focus:outline-none focus:border-[#0b245b] w-44"
               />
             </div>
 
@@ -658,7 +658,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 value={gradeClassFilter}
                 onChange={(e) => setGradeClassFilter(e.target.value)}
                 aria-label="Filter Grade by Class"
-                className="px-3 py-1.5 rounded-full border border-stone-200 text-xs font-medium text-stone-700 bg-white focus:outline-none focus:border-[#e64e24]"
+                className="px-3 py-1.5 rounded-full border border-stone-200 text-xs font-medium text-stone-700 bg-white focus:outline-none focus:border-[#0b245b]"
               >
                 <option value="ALL">All Classes</option>
                 {orderedClassNames.map((cn) => (
@@ -674,7 +674,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 value={gradeExamFilter}
                 onChange={(e) => setGradeExamFilter(e.target.value)}
                 aria-label="Filter Grade by Exam"
-                className="px-3 py-1.5 rounded-full border border-stone-200 text-xs font-medium text-stone-700 bg-white focus:outline-none focus:border-[#e64e24]"
+                className="px-3 py-1.5 rounded-full border border-stone-200 text-xs font-medium text-stone-700 bg-white focus:outline-none focus:border-[#0b245b]"
               >
                 <option value="ALL">All Exams</option>
                 {availableExamNames.map((ex) => (
@@ -688,7 +688,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('grade')}
-              className="px-3 py-1.5 rounded-full bg-[#e64e24]/10 hover:bg-[#e64e24]/18 text-[#e64e24] text-xs font-bold cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 rounded-full bg-[#0b245b]/10 hover:bg-[#0b245b]/18 text-[#0b245b] text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               Open Full Grade
             </button>
@@ -743,7 +743,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         type="button"
                         onClick={() => onOpenResult?.(row)}
                         title="Open Result Card"
-                        className="w-full text-left bg-white border border-stone-200/80 hover:border-[#e64e24]/45 hover:bg-[#e64e24]/5 rounded-xl px-2.5 py-2 transition-colors cursor-pointer"
+                        className="w-full text-left bg-white border border-stone-200/80 hover:border-[#0b245b]/45 hover:bg-[#0b245b]/5 rounded-xl px-2.5 py-2 transition-colors cursor-pointer"
                       >
                         <div className="flex items-start justify-between gap-1.5">
                           <span className="text-xs font-bold text-slate-800 leading-snug line-clamp-1">
@@ -773,7 +773,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setExpandedGrade(grade)}
-                    className="w-full py-2 px-3 border-t border-stone-200 bg-white hover:bg-stone-50 text-[11px] font-bold text-[#e64e24] text-center cursor-pointer"
+                    className="w-full py-2 px-3 border-t border-stone-200 bg-white hover:bg-stone-50 text-[11px] font-bold text-[#0b245b] text-center cursor-pointer"
                   >
                     View all {list.length} ({hiddenCount} more)
                   </button>
@@ -857,7 +857,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           setExpandedGrade(null);
                           onOpenResult(row);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-stone-200 bg-white hover:bg-[#e64e24]/10 text-xs font-bold text-[#e64e24] cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-stone-200 bg-white hover:bg-[#0b245b]/10 text-xs font-bold text-[#0b245b] cursor-pointer"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         Result
@@ -874,12 +874,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Class Toppers Grid in Sibaq Concave-Tabbed Grey Panel */}
       <section>
         <div className="flex justify-center">
-          <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b] inline-flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-[#e64e24]" />
+          <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33] inline-flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[#0b245b]" />
             Class Toppers
           </div>
         </div>
-        <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] p-5 sm:p-6">
+        <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {classToppers.slice(0, 9).map((group) => (
               <div
@@ -887,7 +887,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="sibaq-card-lift bg-white border border-stone-200/80 rounded-[22px] p-4"
               >
                 <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-stone-100">
-                  <h3 className="text-sm font-extrabold text-[#2b2b2b]">{group.className}</h3>
+                  <h3 className="text-sm font-extrabold text-[#0f1b33]">{group.className}</h3>
                   <span className="text-xs font-semibold text-stone-500 tabular-nums">
                     {group.studentCount} {group.studentCount === 1 ? 'student' : 'students'}
                   </span>
@@ -905,20 +905,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <span
                             className={`w-5 h-5 rounded-full flex items-center justify-center font-bold tabular-nums shrink-0 ${
                               idx === 0
-                                ? 'bg-[#f3b91a] text-[#2b2b2b]'
+                                ? 'bg-[#e5a91f] text-[#0f1b33]'
                                 : idx === 1
-                                  ? 'bg-[#e64e24] text-white'
-                                  : 'bg-[#2b2b2b] text-[#f3b91a]'
+                                  ? 'bg-[#0b245b] text-white'
+                                  : 'bg-[#0f1b33] text-[#e5a91f]'
                             }`}
                           >
                             {idx + 1}
                           </span>
-                          <span className="font-semibold text-[#2b2b2b] truncate">
+                          <span className="font-semibold text-[#0f1b33] truncate">
                             {topper.studentName}
                           </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                          <span className="font-bold text-[#e64e24]">
+                          <span className="font-bold text-[#0b245b]">
                             {topper.percentage.toFixed(1)}%
                           </span>
                           <span className="font-bold text-emerald-700">{topper.grade}</span>

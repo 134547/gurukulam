@@ -239,7 +239,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 tabular-nums">
-            <Lock className="w-3.5 h-3.5 text-[#e64e24]" />
+            <Lock className="w-3.5 h-3.5 text-[#0b245b]" />
             {configuredClasses.length}/{allClassNames.length} Classes Fixed
           </span>
         </div>
@@ -277,7 +277,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                   onClick={() => setSelectedClass(clsName)}
                   className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                     isActive
-                      ? 'bg-[#e64e24] border-[#e64e24] text-white'
+                      ? 'bg-[#0b245b] border-[#0b245b] text-white'
                       : 'bg-slate-50/70 border-slate-200/80 text-slate-800 hover:bg-slate-100'
                   }`}
                 >
@@ -308,7 +308,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
         <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
                 <BookMarked className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -343,7 +343,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                     e.target.value = '';
                   }}
                   aria-label="Copy subjects from another class"
-                  className="h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#e64e24] cursor-pointer"
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0b245b] cursor-pointer"
                 >
                   <option value="">Copy from class...</option>
                   {configuredClasses
@@ -413,7 +413,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                   key={idx}
                   className="grid grid-cols-1 sm:grid-cols-[44px_1fr_110px_110px_96px] gap-2.5 items-center p-2.5 sm:p-2 rounded-xl border border-slate-200/80 bg-slate-50/50"
                 >
-                  <div className="hidden sm:flex items-center justify-center w-7 h-7 rounded-lg bg-white border border-slate-200 text-xs font-extrabold text-[#e64e24] tabular-nums">
+                  <div className="hidden sm:flex items-center justify-center w-7 h-7 rounded-lg bg-white border border-slate-200 text-xs font-extrabold text-[#0b245b] tabular-nums">
                     {idx + 1}
                   </div>
 
@@ -428,7 +428,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                       onChange={(e) => handleUpdateRow(idx, { name: e.target.value })}
                       placeholder="e.g. English, Maths, P.T, Art..."
                       maxLength={80}
-                      className="w-full h-9 px-3 text-sm font-semibold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#e64e24]"
+                      className="w-full h-9 px-3 text-sm font-semibold bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-[#0b245b]"
                     />
                   </div>
 
@@ -447,7 +447,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                             maxMarks: Math.max(1, Math.min(1000, Number(e.target.value) || 0)),
                           })
                         }
-                        className="w-full h-9 px-2.5 text-sm font-bold text-center bg-white border border-slate-200 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:border-[#e64e24]"
+                        className="w-full h-9 px-2.5 text-sm font-bold text-center bg-white border border-slate-200 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:border-[#0b245b]"
                       />
                     </div>
 
@@ -512,7 +512,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                 type="button"
                 onClick={handleAddRow}
                 disabled={rows.length >= 25}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-[#e64e24] cursor-pointer disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-[#0b245b] cursor-pointer disabled:opacity-40"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Another Subject ({rows.length}/25)
@@ -533,7 +533,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
             {/* Optional Multi-Class Apply Panel */}
             {showCopyPanel && (
               <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2.5">
-                <div className="text-xs font-bold text-[#e64e24]">
+                <div className="text-xs font-bold text-[#0b245b]">
                   Select additional classes to receive the exact same subjects &amp; marks:
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -548,7 +548,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                           onClick={() => toggleCopyTarget(clsName)}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                             checked
-                              ? 'bg-[#e64e24] border-[#e64e24] text-white'
+                              ? 'bg-[#0b245b] border-[#0b245b] text-white'
                               : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                           }`}
                         >
@@ -571,7 +571,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
               type="button"
               disabled={saving}
               onClick={() => void handleSave()}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-5 rounded-xl bg-[#e64e24] hover:bg-[#cf431b] disabled:opacity-60 text-sm font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-5 rounded-xl bg-[#0b245b] hover:bg-[#081b45] disabled:opacity-60 text-sm font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {saving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

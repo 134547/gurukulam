@@ -161,27 +161,27 @@ function SchoolPortalApp() {
   if (loadingData || !data) {
     return (
       <div className="min-h-screen sibaq-page-canvas flex items-center justify-center p-6">
-        <div className="bg-white border border-stone-200 rounded-[28px] p-7 text-center max-w-sm w-full space-y-3 shadow-sm">
+        <div className="bg-white border border-slate-200 rounded-[28px] p-7 text-center max-w-sm w-full space-y-3 shadow-sm">
           {loadError ? (
             <>
               <div className="text-sm font-bold text-red-700">{loadError}</div>
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="px-5 py-2 rounded-full bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs font-bold cursor-pointer"
+                className="px-5 py-2 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
               >
                 Back to Sign In
               </button>
             </>
           ) : (
             <div className="space-y-3">
-              <div className="font-display text-xl font-black text-[#2b2b2b]">
+              <div className="font-display text-xl font-black text-[#0b245b]">
                 SV Gurukulam Portal
               </div>
-              <div className="h-1.5 w-full rounded-full bg-[#efefef] overflow-hidden">
-                <div className="h-full w-2/3 rounded-full bg-[#e64e24] animate-pulse" />
+              <div className="h-1.5 w-full rounded-full bg-[#eef1f6] overflow-hidden">
+                <div className="h-full w-2/3 rounded-full bg-[#0b245b] animate-pulse" />
               </div>
-              <div className="text-xs font-semibold text-stone-500">Loading school portal...</div>
+              <div className="text-xs font-semibold text-slate-500">Loading school portal...</div>
             </div>
           )}
         </div>
@@ -266,152 +266,42 @@ function SchoolPortalApp() {
   } = data;
 
   return (
-    <div className="min-h-screen sibaq-page-canvas text-[#2b2b2b] flex flex-col">
-      {/* Mobile Sticky Compact Header (Sibaq White + Vermilion + 4-Diamond Trigger) */}
-      <header className="no-print lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/90 pt-safe">
-        <div className="h-[52px] px-3.5 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => handleSelectTab('dashboard')}
-            className="flex items-center gap-2.5 min-w-0 cursor-pointer"
-          >
-            <div className="w-8 h-8 rounded-full bg-white border-2 border-[#f3b91a] p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
-              {!logoErr ? (
-                <img
-                  src={SCHOOL_EMBLEM_URL}
-                  alt="SV Gurukulam Logo"
-                  referrerPolicy="no-referrer"
-                  onError={() => setLogoErr(true)}
-                  className="w-full h-full object-contain rounded-full"
-                />
-              ) : (
-                <BookOpen className="w-4 h-4 text-[#e64e24]" />
-              )}
-            </div>
-            <div className="text-left min-w-0">
-              <div className="font-display text-sm font-black text-[#e64e24] leading-tight truncate">
-                {activeScreenTitle}
-              </div>
-              <div className="text-[10px] font-semibold text-stone-500 leading-tight truncate">
-                {settings.shortName || 'SV Gurukulam'} ·{' '}
-                {isSuperAdmin ? 'Super Admin' : authUser.assignedClass}
-              </div>
-            </div>
-          </button>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <PWAInstallButton variant="mobile-bar" />
+    <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex">
+      {/* Desktop Framed Sibaq-Style Royal Navy + Flame Gold Left Sidebar */}
+      <aside className="no-print hidden lg:flex lg:sticky top-0 left-0 z-40 h-screen w-[258px] shrink-0 p-3">
+        <div className="w-full h-full rounded-[28px] sibaq-hero-pattern text-white flex flex-col justify-between overflow-hidden shadow-lg border border-white/15">
+          <div className="flex flex-col min-h-0 flex-1">
+            {/* School Crest & Identity Header */}
             <button
               type="button"
-              onClick={handleCreateResult}
-              className="inline-flex items-center justify-center gap-1 min-h-[34px] px-3 rounded-full bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => handleSelectTab('dashboard')}
+              className="px-4 py-4 border-b border-white/15 flex items-center gap-3 text-left cursor-pointer hover:bg-white/5 transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Result
-            </button>
-            <button
-              type="button"
-              onClick={() => setSibaqMenuOpen(true)}
-              aria-label="Open Sibaq Portal Menu"
-              className="w-9 h-9 rounded-full bg-[#e64e24] border-2 border-[#f3b91a] flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <span className="grid grid-cols-2 gap-0.5 rotate-45">
-                <span className="w-1.5 h-1.5 bg-white block" />
-                <span className="w-1.5 h-1.5 bg-white block" />
-                <span className="w-1.5 h-1.5 bg-white block" />
-                <span className="w-1.5 h-1.5 bg-[#f3b91a] block" />
-              </span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Authentic Sibaq.in Framed Vermilion Top Header + Concave Page Title Notch (Desktop & Tablet) */}
-      <div className="no-print hidden lg:block px-5 sm:px-7 pt-4">
-        <div className="max-w-[1320px] mx-auto">
-          <div className="relative rounded-[28px] sibaq-hero-pattern text-white overflow-hidden px-7 pt-12 pb-6">
-            {/* Concave Top-Center White Cutout Notch with Active Page Name */}
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10">
-              <div className="sibaq-header-notch px-9 h-10 flex items-center justify-center font-display text-base font-black tracking-tight whitespace-nowrap">
-                {activeScreenTitle}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-6">
-              {/* Left: Official School Crest + Brand Title */}
-              <button
-                type="button"
-                onClick={() => handleSelectTab('dashboard')}
-                className="flex items-center gap-3.5 text-left min-w-0 cursor-pointer group"
-              >
-                <div className="w-13 h-13 rounded-full bg-white p-1 border-2 border-[#f3b91a] flex items-center justify-center shrink-0 overflow-hidden shadow-xs group-hover:scale-105 transition-transform">
-                  {!logoErr ? (
-                    <img
-                      src={SCHOOL_EMBLEM_URL}
-                      alt="SV Gurukulam Logo"
-                      referrerPolicy="no-referrer"
-                      onError={() => setLogoErr(true)}
-                      className="w-full h-full object-contain rounded-full"
-                    />
-                  ) : (
-                    <BookOpen className="w-6 h-6 text-[#e64e24]" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="font-display text-xl font-black text-white leading-tight truncate">
-                    {settings.shortName || 'SV Gurukulam'}
-                  </div>
-                  <div className="text-xs text-[#fff1b8] font-semibold mt-0.5 truncate">
-                    {isSuperAdmin ? 'Super Admin Portal' : `${authUser.assignedClass} Admin Portal`} ·{' '}
-                    {authUser.classTeacherName || authUser.name} · Session{' '}
-                    {settings.defaultSession || '2026-27'}
-                  </div>
-                </div>
-              </button>
-
-              {/* Right: Quick Action CTA + Sign Out + Signature 4-Diamond Amber Ring Menu Orb */}
-              <div className="flex items-center gap-2.5 shrink-0">
-                <PWAInstallButton variant="hero" />
-                {activeTab !== 'result-maker' && (
-                  <button
-                    type="button"
-                    onClick={handleCreateResult}
-                    className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#f3b91a] hover:bg-[#ffca36] text-[#2b2b2b] text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Create Result
-                  </button>
+              <div className="w-11 h-11 rounded-full bg-white p-0.5 border-2 border-[#e5a91f] flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                {!logoErr ? (
+                  <img
+                    src={SCHOOL_EMBLEM_URL}
+                    alt="SV Gurukulam Logo"
+                    referrerPolicy="no-referrer"
+                    onError={() => setLogoErr(true)}
+                    className="w-full h-full object-contain rounded-full"
+                  />
+                ) : (
+                  <BookOpen className="w-5 h-5 text-[#0b245b]" />
                 )}
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Sign Out
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSibaqMenuOpen(true)}
-                  aria-label="Open All Portal Menus"
-                  title="All Sections Menu"
-                  className="w-11 h-11 rounded-full border-2 border-[#f7931e] hover:bg-[#f7931e]/25 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer shrink-0"
-                >
-                  <span className="grid grid-cols-2 gap-1 rotate-45">
-                    <span className="w-2 h-2 bg-white block" />
-                    <span className="w-2 h-2 bg-white block" />
-                    <span className="w-2 h-2 bg-white block" />
-                    <span className="w-2 h-2 bg-[#f3b91a] block" />
-                  </span>
-                </button>
               </div>
-            </div>
+              <div className="min-w-0">
+                <div className="font-display text-base font-black text-white truncate leading-tight">
+                  {settings.shortName || 'SV Gurukulam'}
+                </div>
+                <div className="text-[11px] text-[#fff1b8] font-semibold truncate mt-0.5">
+                  {isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`}
+                </div>
+              </div>
+            </button>
 
-            {/* Integrated Sibaq Editorial Navigation Bar inside Framed Header */}
-            <nav
-              aria-label="Portal sections"
-              className="mt-5 pt-4 border-t border-white/20 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-            >
+            {/* Vertical Side Navigation Links (Sibaq Circular Golden Arrow Active Motif) */}
+            <nav aria-label="Portal navigation" className="p-2.5 space-y-1 overflow-y-auto flex-1 no-scrollbar">
               {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const isActive =
@@ -422,324 +312,467 @@ function SchoolPortalApp() {
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectTab(item.id)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-full text-[13px] transition-all cursor-pointer whitespace-nowrap ${
                       isActive
-                        ? 'bg-white text-[#e64e24] shadow-xs'
-                        : 'text-white/90 hover:bg-white/15 hover:text-white'
+                        ? 'bg-white text-[#0b245b] font-extrabold shadow-xs'
+                        : 'text-white/90 font-semibold hover:bg-white/12 hover:text-white'
                     }`}
                   >
-                    <Icon
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? 'text-[#e64e24]' : 'text-[#fff1b8]'
-                      }`}
-                    />
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-[#0b245b]' : 'text-[#e5a91f]'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {isActive && (
+                      <span className="w-5 h-5 rounded-full bg-[#e5a91f] text-[#0b245b] flex items-center justify-center shrink-0">
+                        <ArrowRight className="w-3 h-3" />
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </nav>
           </div>
-        </div>
-      </div>
 
-      {/* Main Content Area */}
-      <main className="flex-1 px-3.5 py-4 pb-24 sm:px-6 sm:py-6 lg:px-7 lg:py-6 lg:pb-10 max-w-[1320px] w-full mx-auto min-w-0">
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            authUser={authUser}
-            students={students}
-            teachers={teachers}
-            classes={classes}
-            results={results}
-            attendance={attendance}
-            teacherAttendance={teacherAttendance}
-            exams={exams}
-            settings={settings}
-            seeding={seeding}
-            onNavigate={setActiveTab}
-            onCreateResult={handleCreateResult}
-            onOpenResult={handleEditResult}
-            onSeedSampleData={handleSeedSampleData}
-          />
-        )}
-
-        {activeTab === 'results' && (
-          <ResultsListView
-            authUser={authUser}
-            results={results}
-            classes={classes}
-            settings={settings}
-            onCreateResult={handleCreateResult}
-            onEditResult={handleEditResult}
-            onDeleteResult={async (id) => {
-              await deleteResultCardApi(id);
-              await refreshData();
-            }}
-            onRecalculateRolls={async (className) => {
-              const res = await recalculateRollNumbersApi(className);
-              await refreshData();
-              return res;
-            }}
-          />
-        )}
-
-        {activeTab === 'result-view' && (
-          <ClasswiseResultView
-            authUser={authUser}
-            results={results}
-            classes={classes}
-            settings={settings}
-            onEditResult={handleEditResult}
-          />
-        )}
-
-        {activeTab === 'grade' && (
-          <GradeView
-            authUser={authUser}
-            results={results}
-            classes={classes}
-            onOpenResult={handleEditResult}
-          />
-        )}
-
-        {activeTab === 'result-maker' && (
-          <ResultCardMaker
-            authUser={authUser}
-            editingResult={editingResult}
-            prefillStudent={prefillStudent}
-            students={students}
-            results={results}
-            classes={classes}
-            exams={exams}
-            settings={settings}
-            onSave={async (existingId, payload) => {
-              const { result } = await saveResultCardApi(existingId, payload);
-              setEditingResult(result);
-              await refreshData();
-              return result;
-            }}
-            onDelete={async (id) => {
-              await deleteResultCardApi(id);
-              await refreshData();
-            }}
-            onNew={() => {
-              setEditingResult(null);
-              setPrefillStudent(null);
-            }}
-            onBackToList={() => setActiveTab('results')}
-          />
-        )}
-
-        {activeTab === 'students' && (
-          <StudentsView
-            authUser={authUser}
-            students={students}
-            results={results}
-            classes={classes}
-            settings={settings}
-            onSaveStudent={async (id, form) => {
-              await saveStudentApi(id, form);
-              await refreshData();
-            }}
-            onDeleteStudent={async (id) => {
-              await deleteStudentApi(id);
-              await refreshData();
-            }}
-            onBulkDeleteStudents={async (payload) => {
-              const res = await bulkDeleteStudentsApi(payload);
-              await refreshData();
-              return res;
-            }}
-            onRefreshData={refreshData}
-            onMakeResultForStudent={handleMakeResultForStudent}
-            onEditResult={handleEditResult}
-          />
-        )}
-
-        {activeTab === 'teachers' && (
-          <TeachersView
-            authUser={authUser}
-            teachers={teachers}
-            teacherAttendance={teacherAttendance}
-            classes={classes}
-            settings={settings}
-            onSaveTeacher={async (id, form) => {
-              await saveTeacherApi(id, form);
-              await refreshData();
-            }}
-            onDeleteTeacher={async (id) => {
-              await deleteTeacherApi(id);
-              await refreshData();
-            }}
-            onRefreshData={refreshData}
-          />
-        )}
-
-        {activeTab === 'classes' && (
-          <ClassesView
-            authUser={authUser}
-            classes={classes}
-            students={students}
-            teachers={teachers}
-            classAdmins={classAdmins}
-            results={results}
-            onSaveClass={async (id, form) => {
-              await saveClassApi(id, form);
-              await refreshData();
-            }}
-            onDeleteClass={async (id) => {
-              await deleteClassApi(id);
-              await refreshData();
-            }}
-            onMakeResultForStudent={handleMakeResultForStudent}
-          />
-        )}
-
-        {activeTab === 'subjects' && isSuperAdmin && (
-          <SubjectsView
-            classes={classes}
-            settings={settings}
-            onRefreshData={refreshData}
-          />
-        )}
-
-        {activeTab === 'attendance' && (
-          <AttendanceView
-            authUser={authUser}
-            attendanceRoster={attendanceRoster}
-            classes={classes}
-            attendance={attendance}
-            teachers={teachers}
-            teacherAttendance={teacherAttendance}
-            settings={settings}
-            onSaveAttendance={async (form) => {
-              await saveAttendanceApi(form);
-              await refreshData();
-            }}
-            onDeleteAttendance={async (id) => {
-              await deleteAttendanceApi(id);
-              await refreshData();
-            }}
-            onRefreshData={refreshData}
-          />
-        )}
-
-        {activeTab === 'examinations' && (
-          <ExaminationsView
-            authUser={authUser}
-            exams={exams}
-            settings={settings}
-            onSaveExam={async (id, form) => {
-              await saveExamApi(id, form);
-              await refreshData();
-            }}
-            onDeleteExam={async (id) => {
-              await deleteExamApi(id);
-              await refreshData();
-            }}
-          />
-        )}
-
-        {activeTab === 'reports' && <ReportsView results={results} settings={settings} />}
-
-        {activeTab === 'activity-logs' && <ActivityLogsView logs={logs} />}
-
-        {activeTab === 'profile' && <ProfileView user={authUser} />}
-
-        {activeTab === 'upload' && isSuperAdmin && (
-          <ResultPdfUploadView
-            classes={classes}
-            results={results}
-            onOpenResult={handleEditResult}
-            onRefreshData={refreshData}
-          />
-        )}
-
-        {activeTab === 'super-admin' && isSuperAdmin && (
-          <SuperAdminView
-            authUser={authUser}
-            settings={settings}
-            classes={classes}
-            classAdmins={classAdmins}
-            onSaveSettings={async (form) => {
-              await saveSchoolSettingsApi(form);
-              await refreshData();
-            }}
-            onSeedSampleData={handleSeedSampleData}
-            onResetAllData={async () => {
-              await resetAllDataApi();
-              setEditingResult(null);
-              setPrefillStudent(null);
-              await refreshData();
-            }}
-            onRefreshData={refreshData}
-            onOpenUpload={() => setActiveTab('upload')}
-          />
-        )}
-      </main>
-
-      {/* Sibaq Rounded Charcoal Institutional Portal Footer (Desktop) */}
-      <footer className="no-print hidden lg:block px-5 sm:px-7 pb-6 mt-auto">
-        <div className="max-w-[1320px] mx-auto rounded-[24px] bg-[#2b2b2b] text-stone-300 px-7 py-5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-white p-0.5 border-2 border-[#f3b91a] flex items-center justify-center shrink-0 overflow-hidden">
-              {!logoErr ? (
-                <img
-                  src={SCHOOL_EMBLEM_URL}
-                  alt="SV Gurukulam Logo"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain rounded-full"
-                />
-              ) : (
-                <BookOpen className="w-4 h-4 text-[#e64e24]" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="font-display text-sm font-bold text-white truncate">
-                {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+          {/* Logged-in User, Install App & Sign Out Footer */}
+          <div className="p-3 border-t border-white/15 space-y-2 bg-[#071940]/75">
+            <div className="px-1.5">
+              <div className="text-xs font-bold text-white truncate">
+                {authUser.classTeacherName || authUser.name}
               </div>
-              <div className="text-[11px] text-stone-400 truncate">
-                {settings.address} · Session {settings.defaultSession || '2026-27'}
+              <div className="text-[11px] text-blue-200/80 truncate">
+                @{authUser.username} · {settings.defaultSession || '2026-27'}
               </div>
             </div>
-          </div>
-          <div className="flex items-center gap-4 text-xs font-semibold shrink-0">
-            <button
-              type="button"
-              onClick={() => handleSelectTab('dashboard')}
-              className="hover:text-white transition-colors cursor-pointer"
-            >
-              Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectTab('result-view')}
-              className="hover:text-white transition-colors cursor-pointer"
-            >
-              Result View
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectTab('profile')}
-              className="hover:text-white transition-colors cursor-pointer"
-            >
-              My Profile
-            </button>
+            <PWAInstallButton variant="sidebar" />
             <button
               type="button"
               onClick={handleSignOut}
-              className="text-[#f3b91a] font-bold hover:text-amber-200 transition-colors cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full bg-white/12 hover:bg-[#e5a91f] hover:text-[#0b245b] text-xs font-bold text-white transition-colors cursor-pointer"
             >
+              <LogOut className="w-3.5 h-3.5" />
               Sign Out
             </button>
           </div>
         </div>
-      </footer>
+      </aside>
 
-      {/* Mobile Bottom Tab Bar (Crisp White + Vermilion Sibaq Theme) */}
+      {/* Right Main Workspace Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Mobile Sticky Compact Header (Logo Royal Navy + Flame Gold + 4-Diamond Trigger) */}
+        <header className="no-print lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 pt-safe">
+          <div className="h-[52px] px-3.5 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => handleSelectTab('dashboard')}
+              className="flex items-center gap-2.5 min-w-0 cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-full bg-white border-2 border-[#e5a91f] p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+                {!logoErr ? (
+                  <img
+                    src={SCHOOL_EMBLEM_URL}
+                    alt="SV Gurukulam Logo"
+                    referrerPolicy="no-referrer"
+                    onError={() => setLogoErr(true)}
+                    className="w-full h-full object-contain rounded-full"
+                  />
+                ) : (
+                  <BookOpen className="w-4 h-4 text-[#0b245b]" />
+                )}
+              </div>
+              <div className="text-left min-w-0">
+                <div className="font-display text-sm font-black text-[#0b245b] leading-tight truncate">
+                  {activeScreenTitle}
+                </div>
+                <div className="text-[10px] font-semibold text-slate-500 leading-tight truncate">
+                  {settings.shortName || 'SV Gurukulam'} ·{' '}
+                  {isSuperAdmin ? 'Super Admin' : authUser.assignedClass}
+                </div>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <PWAInstallButton variant="mobile-bar" />
+              <button
+                type="button"
+                onClick={handleCreateResult}
+                className="inline-flex items-center justify-center gap-1 min-h-[34px] px-3 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Result
+              </button>
+              <button
+                type="button"
+                onClick={() => setSibaqMenuOpen(true)}
+                aria-label="Open Portal Menu"
+                className="w-9 h-9 rounded-full bg-[#0b245b] border-2 border-[#e5a91f] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <span className="grid grid-cols-2 gap-0.5 rotate-45">
+                  <span className="w-1.5 h-1.5 bg-white block" />
+                  <span className="w-1.5 h-1.5 bg-white block" />
+                  <span className="w-1.5 h-1.5 bg-white block" />
+                  <span className="w-1.5 h-1.5 bg-[#e5a91f] block" />
+                </span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Compact Sibaq-Style Royal Navy Notched Top Banner (Desktop — No Horizontal Nav Bar!) */}
+        <div className="no-print hidden lg:block px-6 pt-3">
+          <div className="max-w-[1280px] mx-auto">
+            <div className="relative rounded-[26px] sibaq-hero-pattern text-white overflow-hidden px-6 pt-11 pb-4">
+              {/* Signature Sibaq Concave Top-Center White Cutout Notch */}
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10">
+                <div className="sibaq-header-notch px-9 h-9 flex items-center justify-center font-display text-sm font-black tracking-tight whitespace-nowrap">
+                  {activeScreenTitle}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="font-display text-lg font-black text-white truncate">
+                    {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+                  </div>
+                  <div className="text-xs text-[#fff1b8] font-semibold truncate">
+                    {isSuperAdmin ? 'Super Admin Portal' : `${authUser.assignedClass} Admin Portal`} ·{' '}
+                    Session {settings.defaultSession || '2026-27'}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {activeTab !== 'result-maker' && (
+                    <button
+                      type="button"
+                      onClick={handleCreateResult}
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Create Result
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSibaqMenuOpen(true)}
+                    aria-label="Open Quick Sections Menu"
+                    title="All Sections"
+                    className="w-10 h-10 rounded-full border-2 border-[#e5a91f] hover:bg-[#e5a91f]/20 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer shrink-0"
+                  >
+                    <span className="grid grid-cols-2 gap-1 rotate-45">
+                      <span className="w-1.5 h-1.5 bg-white block" />
+                      <span className="w-1.5 h-1.5 bg-white block" />
+                      <span className="w-1.5 h-1.5 bg-white block" />
+                      <span className="w-1.5 h-1.5 bg-[#e5a91f] block" />
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Workspace Viewport */}
+        <main className="flex-1 px-3.5 py-4 pb-24 sm:px-6 sm:py-5 lg:px-6 lg:py-5 lg:pb-8 max-w-[1280px] w-full mx-auto min-w-0">
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              authUser={authUser}
+              students={students}
+              teachers={teachers}
+              classes={classes}
+              results={results}
+              attendance={attendance}
+              teacherAttendance={teacherAttendance}
+              exams={exams}
+              settings={settings}
+              seeding={seeding}
+              onNavigate={setActiveTab}
+              onCreateResult={handleCreateResult}
+              onOpenResult={handleEditResult}
+              onSeedSampleData={handleSeedSampleData}
+            />
+          )}
+
+          {activeTab === 'results' && (
+            <ResultsListView
+              authUser={authUser}
+              results={results}
+              classes={classes}
+              settings={settings}
+              onCreateResult={handleCreateResult}
+              onEditResult={handleEditResult}
+              onDeleteResult={async (id) => {
+                await deleteResultCardApi(id);
+                await refreshData();
+              }}
+              onRecalculateRolls={async (className) => {
+                const res = await recalculateRollNumbersApi(className);
+                await refreshData();
+                return res;
+              }}
+            />
+          )}
+
+          {activeTab === 'result-view' && (
+            <ClasswiseResultView
+              authUser={authUser}
+              results={results}
+              classes={classes}
+              settings={settings}
+              onEditResult={handleEditResult}
+            />
+          )}
+
+          {activeTab === 'grade' && (
+            <GradeView
+              authUser={authUser}
+              results={results}
+              classes={classes}
+              onOpenResult={handleEditResult}
+            />
+          )}
+
+          {activeTab === 'result-maker' && (
+            <ResultCardMaker
+              authUser={authUser}
+              editingResult={editingResult}
+              prefillStudent={prefillStudent}
+              students={students}
+              results={results}
+              classes={classes}
+              exams={exams}
+              settings={settings}
+              onSave={async (existingId, payload) => {
+                const { result } = await saveResultCardApi(existingId, payload);
+                setEditingResult(result);
+                await refreshData();
+                return result;
+              }}
+              onDelete={async (id) => {
+                await deleteResultCardApi(id);
+                await refreshData();
+              }}
+              onNew={() => {
+                setEditingResult(null);
+                setPrefillStudent(null);
+              }}
+              onBackToList={() => setActiveTab('results')}
+            />
+          )}
+
+          {activeTab === 'students' && (
+            <StudentsView
+              authUser={authUser}
+              students={students}
+              results={results}
+              classes={classes}
+              settings={settings}
+              onSaveStudent={async (id, form) => {
+                await saveStudentApi(id, form);
+                await refreshData();
+              }}
+              onDeleteStudent={async (id) => {
+                await deleteStudentApi(id);
+                await refreshData();
+              }}
+              onBulkDeleteStudents={async (payload) => {
+                const res = await bulkDeleteStudentsApi(payload);
+                await refreshData();
+                return res;
+              }}
+              onRefreshData={refreshData}
+              onMakeResultForStudent={handleMakeResultForStudent}
+              onEditResult={handleEditResult}
+            />
+          )}
+
+          {activeTab === 'teachers' && (
+            <TeachersView
+              authUser={authUser}
+              teachers={teachers}
+              teacherAttendance={teacherAttendance}
+              classes={classes}
+              settings={settings}
+              onSaveTeacher={async (id, form) => {
+                await saveTeacherApi(id, form);
+                await refreshData();
+              }}
+              onDeleteTeacher={async (id) => {
+                await deleteTeacherApi(id);
+                await refreshData();
+              }}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'classes' && (
+            <ClassesView
+              authUser={authUser}
+              classes={classes}
+              students={students}
+              teachers={teachers}
+              classAdmins={classAdmins}
+              results={results}
+              onSaveClass={async (id, form) => {
+                await saveClassApi(id, form);
+                await refreshData();
+              }}
+              onDeleteClass={async (id) => {
+                await deleteClassApi(id);
+                await refreshData();
+              }}
+              onMakeResultForStudent={handleMakeResultForStudent}
+            />
+          )}
+
+          {activeTab === 'subjects' && isSuperAdmin && (
+            <SubjectsView
+              classes={classes}
+              settings={settings}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'attendance' && (
+            <AttendanceView
+              authUser={authUser}
+              attendanceRoster={attendanceRoster}
+              classes={classes}
+              attendance={attendance}
+              teachers={teachers}
+              teacherAttendance={teacherAttendance}
+              settings={settings}
+              onSaveAttendance={async (form) => {
+                await saveAttendanceApi(form);
+                await refreshData();
+              }}
+              onDeleteAttendance={async (id) => {
+                await deleteAttendanceApi(id);
+                await refreshData();
+              }}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'examinations' && (
+            <ExaminationsView
+              authUser={authUser}
+              exams={exams}
+              settings={settings}
+              onSaveExam={async (id, form) => {
+                await saveExamApi(id, form);
+                await refreshData();
+              }}
+              onDeleteExam={async (id) => {
+                await deleteExamApi(id);
+                await refreshData();
+              }}
+            />
+          )}
+
+          {activeTab === 'reports' && <ReportsView results={results} settings={settings} />}
+
+          {activeTab === 'activity-logs' && <ActivityLogsView logs={logs} />}
+
+          {activeTab === 'profile' && <ProfileView user={authUser} />}
+
+          {activeTab === 'upload' && isSuperAdmin && (
+            <ResultPdfUploadView
+              classes={classes}
+              results={results}
+              onOpenResult={handleEditResult}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'super-admin' && isSuperAdmin && (
+            <SuperAdminView
+              authUser={authUser}
+              settings={settings}
+              classes={classes}
+              classAdmins={classAdmins}
+              onSaveSettings={async (form) => {
+                await saveSchoolSettingsApi(form);
+                await refreshData();
+              }}
+              onSeedSampleData={handleSeedSampleData}
+              onResetAllData={async () => {
+                await resetAllDataApi();
+                setEditingResult(null);
+                setPrefillStudent(null);
+                await refreshData();
+              }}
+              onRefreshData={refreshData}
+              onOpenUpload={() => setActiveTab('upload')}
+            />
+          )}
+        </main>
+
+        {/* Sibaq Rounded Midnight Navy Institutional Footer (Desktop) */}
+        <footer className="no-print hidden lg:block px-6 pb-5 mt-auto">
+          <div className="max-w-[1280px] mx-auto rounded-[22px] bg-[#071940] text-blue-100/80 px-6 py-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-white p-0.5 border-2 border-[#e5a91f] flex items-center justify-center shrink-0 overflow-hidden">
+                {!logoErr ? (
+                  <img
+                    src={SCHOOL_EMBLEM_URL}
+                    alt="SV Gurukulam Logo"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain rounded-full"
+                  />
+                ) : (
+                  <BookOpen className="w-4 h-4 text-[#0b245b]" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-sm font-bold text-white truncate">
+                  {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+                </div>
+                <div className="text-[11px] text-blue-200/70 truncate">
+                  {settings.address} · Session {settings.defaultSession || '2026-27'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 text-xs font-semibold shrink-0">
+              <button
+                type="button"
+                onClick={() => handleSelectTab('dashboard')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectTab('result-view')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                Result View
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectTab('profile')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                My Profile
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="text-[#e5a91f] font-bold hover:text-amber-200 transition-colors cursor-pointer"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </footer>
+      </div>
+
+      {/* Mobile Bottom Tab Bar (Crisp White + Logo Royal Navy Theme) */}
       <nav
         aria-label="Mobile navigation"
-        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 pb-safe shadow-[0_-4px_20px_rgba(43,43,43,0.06)]"
+        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-4px_20px_rgba(11,36,91,0.06)]"
       >
         <div className="grid grid-cols-5 h-[58px] items-center">
           {mobilePrimaryTabs.map((tab) => {
@@ -753,19 +786,19 @@ function SchoolPortalApp() {
                 type="button"
                 onClick={() => handleSelectTab(tab.id)}
                 className={`flex flex-col items-center justify-center min-h-[48px] transition-colors cursor-pointer ${
-                  isActive ? 'text-[#e64e24]' : 'text-stone-500 hover:text-[#2b2b2b]'
+                  isActive ? 'text-[#0b245b]' : 'text-slate-500 hover:text-[#0b245b]'
                 }`}
               >
                 <span
                   className={`flex items-center justify-center w-9 h-7 rounded-full transition-colors ${
-                    isActive ? 'bg-[#e64e24]/12' : ''
+                    isActive ? 'bg-[#0b245b]/12' : ''
                   }`}
                 >
                   <Icon className="w-[20px] h-[20px]" />
                 </span>
                 <span
                   className={`text-[10px] leading-none mt-1 tracking-tight ${
-                    isActive ? 'font-bold text-[#e64e24]' : 'font-medium'
+                    isActive ? 'font-bold text-[#0b245b]' : 'font-medium'
                   }`}
                 >
                   {tab.label}
@@ -778,19 +811,19 @@ function SchoolPortalApp() {
             type="button"
             onClick={() => setSibaqMenuOpen((prev) => !prev)}
             className={`flex flex-col items-center justify-center min-h-[48px] transition-colors cursor-pointer ${
-              sibaqMenuOpen ? 'text-[#e64e24]' : 'text-stone-500 hover:text-[#2b2b2b]'
+              sibaqMenuOpen ? 'text-[#0b245b]' : 'text-slate-500 hover:text-[#0b245b]'
             }`}
           >
             <span
               className={`flex items-center justify-center w-9 h-7 rounded-full transition-colors ${
-                sibaqMenuOpen ? 'bg-[#e64e24]/12' : ''
+                sibaqMenuOpen ? 'bg-[#0b245b]/12' : ''
               }`}
             >
               <LayoutGrid className="w-[20px] h-[20px]" />
             </span>
             <span
               className={`text-[10px] leading-none mt-1 tracking-tight ${
-                sibaqMenuOpen ? 'font-bold text-[#e64e24]' : 'font-medium'
+                sibaqMenuOpen ? 'font-bold text-[#0b245b]' : 'font-medium'
               }`}
             >
               Menu
@@ -799,17 +832,16 @@ function SchoolPortalApp() {
         </div>
       </nav>
 
-      {/* Signature Sibaq Full-Portal Editorial Overlay Menu (Desktop & Mobile) */}
+      {/* Signature Sibaq Full-Portal Overlay Menu in Logo Royal Navy & Flame Gold */}
       {sibaqMenuOpen && (
         <div
-          className="no-print fixed inset-0 z-50 bg-[#1c1917]/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="no-print fixed inset-0 z-50 bg-[#071940]/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setSibaqMenuOpen(false)}
         >
           <div
             className="relative w-full max-w-2xl max-h-[86vh] rounded-[30px] sibaq-hero-pattern text-white shadow-2xl border border-white/25 flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header inside Sibaq Menu Overlay */}
             <div className="px-6 sm:px-8 pt-6 pb-4 flex items-center justify-between gap-4 border-b border-white/15">
               <div className="min-w-0">
                 <div className="font-display text-xl font-black text-white truncate">
@@ -824,13 +856,12 @@ function SchoolPortalApp() {
                 type="button"
                 onClick={() => setSibaqMenuOpen(false)}
                 aria-label="Close portal menu"
-                className="w-10 h-10 rounded-full bg-[#f3b91a] text-[#2b2b2b] hover:bg-[#ffca36] flex items-center justify-center transition-transform hover:rotate-90 cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-full bg-[#e5a91f] text-[#0b245b] hover:bg-[#f2ba34] flex items-center justify-center transition-transform hover:rotate-90 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Numbered Sibaq Editorial Nav Grid */}
             <div className="p-5 sm:p-7 overflow-y-auto flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {visibleNavItems.map((item, idx) => {
@@ -845,21 +876,21 @@ function SchoolPortalApp() {
                       onClick={() => handleSelectTab(item.id)}
                       className={`group flex items-center justify-between gap-3 px-4 py-3 rounded-2xl transition-all cursor-pointer text-left ${
                         isActive
-                          ? 'bg-[#f3b91a] text-[#2b2b2b] shadow-sm'
+                          ? 'bg-[#e5a91f] text-[#0b245b] shadow-sm'
                           : 'bg-white/10 hover:bg-white/20 text-white'
                       }`}
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         <span
                           className={`font-mono-num text-[11px] font-extrabold shrink-0 ${
-                            isActive ? 'text-[#e64e24]' : 'text-[#f3b91a]'
+                            isActive ? 'text-[#0b245b]' : 'text-[#e5a91f]'
                           }`}
                         >
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
-                            isActive ? 'text-[#2b2b2b]' : 'text-white/90'
+                            isActive ? 'text-[#0b245b]' : 'text-white/90'
                           }`}
                         />
                         <span className="font-display text-base font-extrabold truncate">
@@ -869,8 +900,8 @@ function SchoolPortalApp() {
                       <span
                         className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-transform group-hover:translate-x-0.5 ${
                           isActive
-                            ? 'bg-[#e64e24] text-white'
-                            : 'bg-[#f3b91a] text-[#2b2b2b]'
+                            ? 'bg-[#0b245b] text-white'
+                            : 'bg-[#e5a91f] text-[#0b245b]'
                         }`}
                       >
                         <ArrowRight className="w-3 h-3" />
@@ -881,8 +912,7 @@ function SchoolPortalApp() {
               </div>
             </div>
 
-            {/* Footer Actions inside Sibaq Menu */}
-            <div className="px-6 sm:px-8 py-4 border-t border-white/15 bg-black/15 flex flex-wrap items-center justify-between gap-3">
+            <div className="px-6 sm:px-8 py-4 border-t border-white/15 bg-[#071940]/60 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <PWAInstallButton variant="sheet" />
               </div>
@@ -890,7 +920,7 @@ function SchoolPortalApp() {
                 <button
                   type="button"
                   onClick={handleCreateResult}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#f3b91a] hover:bg-[#ffca36] text-[#2b2b2b] text-xs font-extrabold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Create Result

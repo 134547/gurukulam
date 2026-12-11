@@ -64,16 +64,16 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
   };
 
   return (
-    <div className="min-h-screen sibaq-page-canvas text-[#2b2b2b] flex flex-col">
+    <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex flex-col">
       {/* Top Bar — Strict 3-Zone Contract in Sibaq Editorial Aesthetic */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/70">
         <div className="max-w-[1200px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Official Crest + Single-Line Wordmark */}
           <a
             href="#campus"
-            className="inline-flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight text-[#2b2b2b] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight text-[#0f1b33] whitespace-nowrap shrink-0"
           >
-            <span className="w-9 h-9 rounded-full overflow-hidden border-2 border-[#f3b91a] bg-white flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-full overflow-hidden border-2 border-[#e5a91f] bg-white flex items-center justify-center shrink-0">
               {!logoErr ? (
                 <img
                   src={SCHOOL_EMBLEM_URL}
@@ -83,7 +83,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   className="w-full h-full object-contain"
                 />
               ) : (
-                <BookOpen className="w-5 h-5 text-[#e64e24]" />
+                <BookOpen className="w-5 h-5 text-[#0b245b]" />
               )}
             </span>
             <span>{shortName}</span>
@@ -93,25 +93,25 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
           <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-stone-600">
             <a
               href="#campus"
-              className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
             >
               Campus
             </a>
             <a
               href="#highlights"
-              className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
             >
               Highlights
             </a>
             <a
               href="#about"
-              className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
             >
               About
             </a>
             <a
               href="#examinations"
-              className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
             >
               Examinations
             </a>
@@ -122,10 +122,10 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
             <button
               type="button"
               onClick={onOpenLogin}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#e64e24] text-white text-sm font-bold hover:bg-[#cf431b] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#0b245b] text-white text-sm font-bold hover:bg-[#081b45] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Portal Login</span>
-              <span className="w-5 h-5 rounded-full bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+              <span className="w-5 h-5 rounded-full bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
                 <ArrowRight className="w-3 h-3" />
               </span>
             </button>
@@ -149,13 +149,13 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="Open Quick Navigation Menu"
-              className="absolute top-4 right-5 z-10 w-11 h-11 rounded-full border-2 border-[#f7931e] hover:bg-[#f7931e]/20 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+              className="absolute top-4 right-5 z-10 w-11 h-11 rounded-full border-2 border-[#e5a91f] hover:bg-[#e5a91f]/20 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
             >
               <span className="grid grid-cols-2 gap-1 rotate-45">
                 <span className="w-2 h-2 bg-white block" />
                 <span className="w-2 h-2 bg-white block" />
                 <span className="w-2 h-2 bg-white block" />
-                <span className="w-2 h-2 bg-[#f3b91a] block" />
+                <span className="w-2 h-2 bg-[#e5a91f] block" />
               </span>
             </button>
 
@@ -163,7 +163,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               {/* Left Column: Crest, School Title, Mission & Login CTA */}
               <div className="lg:col-span-5 flex flex-col justify-center space-y-5">
                 <div className="flex items-center gap-3.5">
-                  <div className="w-16 h-16 rounded-full overflow-hidden bg-white p-1 border-2 border-[#f3b91a] shrink-0">
+                  <div className="w-16 h-16 rounded-full overflow-hidden bg-white p-1 border-2 border-[#e5a91f] shrink-0">
                     {!logoErr ? (
                       <img
                         src={SCHOOL_EMBLEM_URL}
@@ -173,7 +173,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                         className="w-full h-full object-contain rounded-full"
                       />
                     ) : (
-                      <BookOpen className="w-8 h-8 text-[#e64e24] m-auto mt-3" />
+                      <BookOpen className="w-8 h-8 text-[#0b245b] m-auto mt-3" />
                     )}
                   </div>
                   <div className="text-xs leading-relaxed">
@@ -206,7 +206,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                 </p>
 
                 <div className="flex items-start gap-2 text-xs text-white/90 font-medium">
-                  <MapPin className="w-4 h-4 text-[#f3b91a] shrink-0 mt-0.5" />
+                  <MapPin className="w-4 h-4 text-[#e5a91f] shrink-0 mt-0.5" />
                   <span>{address}</span>
                 </div>
 
@@ -214,7 +214,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   <button
                     type="button"
                     onClick={onOpenLogin}
-                    className="inline-flex items-center justify-center gap-2.5 min-h-[46px] px-6 py-2.5 rounded-full bg-[#f3b91a] text-[#2b2b2b] text-sm font-extrabold hover:bg-[#ffca36] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-2.5 min-h-[46px] px-6 py-2.5 rounded-full bg-[#e5a91f] text-[#0f1b33] text-sm font-extrabold hover:bg-[#f2ba34] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <LogIn className="w-4 h-4" />
                     Admin &amp; Teacher Portal Login
@@ -226,7 +226,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
 
               {/* Right Column: School Campus Photo */}
               <div className="lg:col-span-7 flex">
-                <div className="relative w-full min-h-[280px] lg:min-h-[390px] rounded-[24px] overflow-hidden border-2 border-white/25 bg-[#b83612]">
+                <div className="relative w-full min-h-[280px] lg:min-h-[390px] rounded-[24px] overflow-hidden border-2 border-white/25 bg-[#071940]">
                   {!campusImgErr ? (
                     <img
                       src={SCHOOL_CAMPUS_HERO_URL}
@@ -236,8 +236,8 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-br from-[#e64e24] to-[#a82d0c]">
-                      <BookOpen className="w-12 h-12 text-[#f3b91a] mb-3" />
+                    <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-br from-[#0b245b] to-[#071940]">
+                      <BookOpen className="w-12 h-12 text-[#e5a91f] mb-3" />
                       <div className="font-display text-lg font-bold text-white">{schoolName}</div>
                       <div className="text-xs text-white/85 mt-1">Chainpur, Palamu, Jharkhand</div>
                     </div>
@@ -259,14 +259,14 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
       <section id="highlights" className="px-4 sm:px-6 lg:px-8 py-6">
         <div className="max-w-[1200px] mx-auto">
           <div className="flex justify-center">
-            <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b]">
+            <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33]">
               School At a Glance
             </div>
           </div>
-          <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] p-5 sm:p-8">
+          <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-8">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-              <div className="sibaq-card-lift rounded-[26px] bg-[#e64e24] p-4 sm:p-5 text-white flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+              <div className="sibaq-card-lift rounded-[26px] bg-[#0b245b] p-4 sm:p-5 text-white flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
                   <BookOpen className="w-8 h-8" />
                 </div>
                 <div className="mt-3 w-full py-1 rounded-md bg-white/30 font-display text-2xl sm:text-3xl font-black text-white tabular-nums leading-tight">
@@ -278,21 +278,21 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                 <div className="text-[11px] text-white/85 mt-0.5">Nursery to Class 10</div>
               </div>
 
-              <div className="sibaq-card-lift rounded-[26px] bg-[#f3b91a] p-4 sm:p-5 text-[#2b2b2b] flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center">
+              <div className="sibaq-card-lift rounded-[26px] bg-[#e5a91f] p-4 sm:p-5 text-[#0f1b33] flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
                   <GraduationCap className="w-8 h-8" />
                 </div>
-                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tabular-nums leading-tight">
                   {stats.totalStudents > 0 ? stats.totalStudents : 'Nursery–10'}
                 </div>
-                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#2b2b2b]">
+                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#0f1b33]">
                   {stats.totalStudents > 0 ? 'Active Students' : 'Residential & Day'}
                 </div>
-                <div className="text-[11px] text-[#2b2b2b]/80 mt-0.5">Verified School Roster</div>
+                <div className="text-[11px] text-[#0f1b33]/80 mt-0.5">Verified School Roster</div>
               </div>
 
-              <div className="sibaq-card-lift rounded-[26px] bg-[#e64e24] p-4 sm:p-5 text-white flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+              <div className="sibaq-card-lift rounded-[26px] bg-[#0b245b] p-4 sm:p-5 text-white flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
                   <Trophy className="w-8 h-8" />
                 </div>
                 <div className="mt-3 w-full py-1 rounded-md bg-white/30 font-display text-2xl sm:text-3xl font-black text-white tabular-nums leading-tight">
@@ -304,17 +304,17 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                 <div className="text-[11px] text-white/85 mt-0.5">Middle, Half Yearly &amp; Final</div>
               </div>
 
-              <div className="sibaq-card-lift rounded-[26px] bg-[#f3b91a] p-4 sm:p-5 text-[#2b2b2b] flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center">
+              <div className="sibaq-card-lift rounded-[26px] bg-[#e5a91f] p-4 sm:p-5 text-[#0f1b33] flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
                   <ShieldCheck className="w-8 h-8" />
                 </div>
-                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tabular-nums leading-tight">
                   {passPercentage}%+
                 </div>
-                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#2b2b2b]">
+                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#0f1b33]">
                   Passing Standard
                 </div>
-                <div className="text-[11px] text-[#2b2b2b]/80 mt-0.5">Official A4 Report Cards</div>
+                <div className="text-[11px] text-[#0f1b33]/80 mt-0.5">Official A4 Report Cards</div>
               </div>
             </div>
           </div>
@@ -325,15 +325,15 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
       <section id="about" className="px-4 sm:px-6 lg:px-8 py-6">
         <div className="max-w-[1200px] mx-auto">
           <div className="flex justify-center">
-            <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b]">
+            <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33]">
               About Our Gurukulam
             </div>
           </div>
-          <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] px-6 sm:px-10 py-10">
+          <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] px-6 sm:px-10 py-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
               <div className="lg:col-span-5 space-y-3">
-                <div className="text-xs font-extrabold text-[#e64e24]">Institution Profile</div>
-                <h2 className="font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tracking-tight leading-tight">
+                <div className="text-xs font-extrabold text-[#0b245b]">Institution Profile</div>
+                <h2 className="font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tracking-tight leading-tight">
                   Disciplined Education Rooted in Character
                 </h2>
                 <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
@@ -345,7 +345,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
 
               <div className="lg:col-span-7 divide-y divide-stone-300/80 border-t border-b border-stone-300/80">
                 <div className="py-5 space-y-1">
-                  <h3 className="text-base font-extrabold text-[#2b2b2b]">
+                  <h3 className="text-base font-extrabold text-[#0f1b33]">
                     01. Complete Nursery to Class 10 Progression
                   </h3>
                   <p className="text-sm text-stone-600 leading-relaxed">
@@ -354,7 +354,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   </p>
                 </div>
                 <div className="py-5 space-y-1">
-                  <h3 className="text-base font-extrabold text-[#2b2b2b]">
+                  <h3 className="text-base font-extrabold text-[#0f1b33]">
                     02. Three-Term Evaluation &amp; {passPercentage}-Mark Standard
                   </h3>
                   <p className="text-sm text-stone-600 leading-relaxed">
@@ -363,7 +363,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   </p>
                 </div>
                 <div className="py-5 space-y-1">
-                  <h3 className="text-base font-extrabold text-[#2b2b2b]">
+                  <h3 className="text-base font-extrabold text-[#0f1b33]">
                     03. Verified Class Teachers &amp; Secure Administration
                   </h3>
                   <p className="text-sm text-stone-600 leading-relaxed">
@@ -382,15 +382,15 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
         <div className="max-w-[1200px] mx-auto space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="text-xs font-extrabold text-[#e64e24]">Academic Calendar</div>
-              <h2 className="font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tracking-tight mt-0.5">
+              <div className="text-xs font-extrabold text-[#0b245b]">Academic Calendar</div>
+              <h2 className="font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tracking-tight mt-0.5">
                 Examination Schedule ({defaultSession})
               </h2>
             </div>
             <button
               type="button"
               onClick={onOpenLogin}
-              className="text-sm font-bold text-[#e64e24] hover:underline cursor-pointer whitespace-nowrap"
+              className="text-sm font-bold text-[#0b245b] hover:underline cursor-pointer whitespace-nowrap"
             >
               Staff Portal Sign In
             </button>
@@ -399,7 +399,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
           <div className="overflow-x-auto border border-stone-200 rounded-[24px] bg-white">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-[#2b2b2b] text-white text-xs font-bold">
+                <tr className="bg-[#0f1b33] text-white text-xs font-bold">
                   <th className="py-3.5 px-5">Examination Term</th>
                   <th className="py-3.5 px-5">Session</th>
                   <th className="py-3.5 px-5">Classes Scope</th>
@@ -437,13 +437,13 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                       },
                     ]
                 ).map((exam) => (
-                  <tr key={exam.id} className="hover:bg-orange-50/40 transition-colors">
-                    <td className="py-4 px-5 font-bold text-[#2b2b2b]">{exam.name}</td>
+                  <tr key={exam.id} className="hover:bg-blue-50/45 transition-colors">
+                    <td className="py-4 px-5 font-bold text-[#0f1b33]">{exam.name}</td>
                     <td className="py-4 px-5 text-stone-600 tabular-nums">{exam.session}</td>
                     <td className="py-4 px-5 text-stone-600">{exam.classesScope}</td>
                     <td className="py-4 px-5 font-mono-num text-xs text-stone-700">
                       <span className="inline-flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-[#e64e24]" />
+                        <Calendar className="w-3.5 h-3.5 text-[#0b245b]" />
                         {exam.examDate}
                       </span>
                     </td>
@@ -453,7 +453,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                           exam.status === 'Completed'
                             ? 'text-emerald-700'
                             : exam.status === 'Ongoing'
-                              ? 'text-[#e64e24]'
+                              ? 'text-[#0b245b]'
                               : 'text-amber-700'
                         }`}
                       >
@@ -470,9 +470,9 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
 
       {/* Quiet Institutional Footer in Sibaq Charcoal + Gold */}
       <footer id="contact" className="mt-auto px-4 sm:px-6 lg:px-8 pb-6 pt-4">
-        <div className="max-w-[1200px] mx-auto rounded-[28px] bg-[#2b2b2b] text-stone-300 px-6 sm:px-10 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="max-w-[1200px] mx-auto rounded-[28px] bg-[#0f1b33] text-stone-300 px-6 sm:px-10 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-full overflow-hidden bg-white p-0.5 border-2 border-[#f3b91a] shrink-0">
+            <div className="w-11 h-11 rounded-full overflow-hidden bg-white p-0.5 border-2 border-[#e5a91f] shrink-0">
               {!logoErr ? (
                 <img
                   src={SCHOOL_EMBLEM_URL}
@@ -481,7 +481,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   className="w-full h-full object-contain rounded-full"
                 />
               ) : (
-                <BookOpen className="w-6 h-6 text-[#e64e24] m-auto mt-2" />
+                <BookOpen className="w-6 h-6 text-[#0b245b] m-auto mt-2" />
               )}
             </div>
             <div>
@@ -508,7 +508,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
             <button
               type="button"
               onClick={onOpenLogin}
-              className="text-[#f3b91a] font-bold hover:text-amber-200 transition-colors cursor-pointer"
+              className="text-[#e5a91f] font-bold hover:text-amber-200 transition-colors cursor-pointer"
             >
               Portal Login
             </button>
@@ -519,7 +519,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
       {/* Signature Sibaq Overlay Navigation Menu */}
       {menuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#1c1917]/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#071940]/55 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setMenuOpen(false)}
         >
           <div
@@ -530,7 +530,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               type="button"
               onClick={() => setMenuOpen(false)}
               aria-label="Close navigation menu"
-              className="absolute top-5 right-5 w-10 h-10 rounded-full bg-[#f3b91a] text-[#2b2b2b] hover:bg-[#ffca36] flex items-center justify-center transition-transform hover:rotate-90 cursor-pointer"
+              className="absolute top-5 right-5 w-10 h-10 rounded-full bg-[#e5a91f] text-[#0f1b33] hover:bg-[#f2ba34] flex items-center justify-center transition-transform hover:rotate-90 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -551,14 +551,14 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   className="group flex items-center justify-between py-2.5 px-3 rounded-2xl hover:bg-white/12 transition-colors"
                 >
                   <span className="flex items-baseline gap-3">
-                    <span className="font-mono-num text-xs font-bold text-[#f3b91a]">
+                    <span className="font-mono-num text-xs font-bold text-[#e5a91f]">
                       {link.num}
                     </span>
                     <span className="font-display text-2xl font-black text-white group-hover:translate-x-1 transition-transform">
                       {link.label}
                     </span>
                   </span>
-                  <span className="w-7 h-7 rounded-full bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                  <span className="w-7 h-7 rounded-full bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
                     <ArrowRight className="w-3.5 h-3.5" />
                   </span>
                 </a>
@@ -570,13 +570,13 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   setMenuOpen(false);
                   onOpenLogin();
                 }}
-                className="mt-4 w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] hover:bg-[#ffca36] transition-colors cursor-pointer"
+                className="mt-4 w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-[#e5a91f] text-[#0f1b33] hover:bg-[#f2ba34] transition-colors cursor-pointer"
               >
                 <span className="flex items-baseline gap-3">
                   <span className="font-mono-num text-xs font-extrabold">05</span>
                   <span className="font-display text-xl font-black">Portal Login</span>
                 </span>
-                <span className="w-7 h-7 rounded-full bg-[#e64e24] text-white flex items-center justify-center">
+                <span className="w-7 h-7 rounded-full bg-[#0b245b] text-white flex items-center justify-center">
                   <ArrowRight className="w-3.5 h-3.5" />
                 </span>
               </button>

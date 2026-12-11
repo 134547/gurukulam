@@ -191,7 +191,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
       <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold text-[#2b2b2b] tracking-tight">Results</h1>
+            <h1 className="text-2xl font-extrabold text-[#0f1b33] tracking-tight">Results</h1>
             <p className="text-xs font-medium text-stone-500 mt-0.5">
               {!isSuperAdmin
                 ? `${authUser.assignedClass} · Roll Nos auto-ranked by total marks (highest = Roll 01)`
@@ -207,7 +207,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search student, roll, grade..."
-                className="h-10 pl-9 pr-3 w-44 sm:w-52 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                className="h-10 pl-9 pr-3 w-44 sm:w-52 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
               />
             </div>
 
@@ -215,7 +215,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               value={selectedExam}
               onChange={(e) => setSelectedExam(e.target.value)}
               aria-label="Filter by Examination"
-              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] font-medium focus:outline-none focus:border-[#e64e24] cursor-pointer"
+              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-medium focus:outline-none focus:border-[#0b245b] cursor-pointer"
             >
               <option value="ALL">All Exams</option>
               {examOptions.map((ex) => (
@@ -234,7 +234,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                 value={selectedClass}
                 onChange={(e) => setSelectedClass(e.target.value)}
                 aria-label="Filter by Class"
-                className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] font-medium focus:outline-none focus:border-[#e64e24] cursor-pointer"
+                className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-medium focus:outline-none focus:border-[#0b245b] cursor-pointer"
               >
                 <option value="ALL">All Classes</option>
                 {classOptions.map((c) => (
@@ -249,7 +249,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value as 'ALL' | 'Pass' | 'Fail')}
               aria-label="Filter by Pass/Fail"
-              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#2b2b2b] font-medium focus:outline-none focus:border-[#e64e24] cursor-pointer"
+              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-medium focus:outline-none focus:border-[#0b245b] cursor-pointer"
             >
               <option value="ALL">All Status</option>
               <option value="Pass">Pass Only (&ge;{settings.passPercentage})</option>
@@ -259,7 +259,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
             <button
               type="button"
               onClick={onCreateResult}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#e64e24] text-white text-sm font-bold hover:bg-[#cf431b] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#0b245b] text-white text-sm font-bold hover:bg-[#081b45] transition-colors cursor-pointer whitespace-nowrap"
             >
               <FilePlus2 className="w-4 h-4" />
               Create Result
@@ -270,7 +270,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => void handleDownloadAllPdf()}
-                className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl bg-[#f3b91a] text-[#2b2b2b] text-sm font-extrabold hover:bg-[#e5ad12] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl bg-[#e5a91f] text-[#0f1b33] text-sm font-extrabold hover:bg-[#e5ad12] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
                 {exportState?.scope === 'all' ? (
                   <>
@@ -292,12 +292,12 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                 disabled={recalculating}
                 onClick={() => void handleAutoRankRolls()}
                 title="Re-assign Roll Nos per class based on total marks"
-                className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl border border-stone-200 bg-white text-[#2b2b2b] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl border border-stone-200 bg-white text-[#0f1b33] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
                 {recalculating ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  <ArrowUpDown className="w-4 h-4 text-[#e64e24]" />
+                  <ArrowUpDown className="w-4 h-4 text-[#0b245b]" />
                 )}
                 {recalculating ? 'Ranking...' : 'Auto-Rank Roll Nos'}
               </button>
@@ -306,7 +306,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
             <button
               type="button"
               onClick={handlePrintList}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-stone-200 bg-white text-[#2b2b2b] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-stone-200 bg-white text-[#0f1b33] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-4 h-4" />
               Print List
@@ -315,11 +315,11 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
         </div>
 
         {exportState && (
-          <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#fff8e6] border border-[#f3b91a] text-xs font-bold text-[#2b2b2b]">
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#fff8e6] border border-[#e5a91f] text-xs font-bold text-[#0f1b33]">
             <span className="inline-flex items-center gap-2 min-w-0 truncate">
-              <Loader2 className="w-4 h-4 text-[#e64e24] animate-spin shrink-0" />
+              <Loader2 className="w-4 h-4 text-[#0b245b] animate-spin shrink-0" />
               Preparing Full A4 PDF ({exportState.current}/{exportState.total}):{' '}
-              <span className="text-[#e64e24] truncate">{exportState.studentName}</span>
+              <span className="text-[#0b245b] truncate">{exportState.studentName}</span>
             </span>
             <span className="tabular-nums shrink-0 text-stone-600">Full A4 per student</span>
           </div>
@@ -345,7 +345,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           previewResult ? 'no-print' : 'print-only-container'
         }`}
       >
-        <h2 className="text-center text-base font-extrabold text-[#2b2b2b] mb-4">
+        <h2 className="text-center text-base font-extrabold text-[#0f1b33] mb-4">
           {settings.schoolName} — {effectiveClass === 'ALL' ? 'All Classes' : effectiveClass}
           {selectedExam !== 'ALL'
             ? ` · ${
@@ -368,7 +368,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
             <button
               type="button"
               onClick={onCreateResult}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#e64e24] text-white text-sm font-bold hover:bg-[#cf431b] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0b245b] text-white text-sm font-bold hover:bg-[#081b45] transition-colors cursor-pointer"
             >
               <FilePlus2 className="w-4 h-4" />
               Create Result Card
@@ -378,7 +378,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#2b2b2b] text-white text-xs font-bold">
+                <tr className="bg-[#0f1b33] text-white text-xs font-bold">
                   <th className="py-3 px-4 rounded-tl-xl">Roll</th>
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Class</th>
@@ -396,10 +396,10 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   const isExportingRow = exportState?.scope === `single:${row.id}`;
                   return (
                     <tr key={row.id} className="hover:bg-orange-50/30 transition-colors">
-                      <td className="py-3 px-4 font-bold text-[#e64e24] tabular-nums">
+                      <td className="py-3 px-4 font-bold text-[#0b245b] tabular-nums">
                         {row.rollNo}
                       </td>
-                      <td className="py-3 px-4 font-bold text-[#2b2b2b]">{row.studentName}</td>
+                      <td className="py-3 px-4 font-bold text-[#0f1b33]">{row.studentName}</td>
                       <td className="py-3 px-4 text-stone-700 font-medium">{row.className}</td>
                       <td className="py-3 px-4 text-stone-700">{row.section}</td>
                       <td className="py-3 px-4 text-xs font-medium text-stone-600">
@@ -409,7 +409,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                             ? 'Final Year'
                             : row.examName}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-[#2b2b2b] tabular-nums">
+                      <td className="py-3 px-4 font-semibold text-[#0f1b33] tabular-nums">
                         {row.totalObtained}/{row.totalMax}
                       </td>
                       <td className="py-2 px-4 text-center">
@@ -420,7 +420,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                           fontSize={9}
                         />
                       </td>
-                      <td className="py-3 px-4 font-extrabold text-[#2b2b2b]">{row.grade}</td>
+                      <td className="py-3 px-4 font-extrabold text-[#0f1b33]">{row.grade}</td>
                       <td className="py-3 px-4">
                         <span
                           className={`font-bold ${
@@ -437,7 +437,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                             disabled={isBusy}
                             onClick={() => void handleSingleDownloadPdf(row)}
                             title="Download Full A4 PDF"
-                            className="p-1.5 rounded-lg text-[#e64e24] hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-50"
+                            className="p-1.5 rounded-lg text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-50"
                           >
                             {isExportingRow ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -449,7 +449,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                             type="button"
                             onClick={() => setPreviewResult(row)}
                             title="View Report Card"
-                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#e64e24] hover:bg-orange-50 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
@@ -457,7 +457,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                             type="button"
                             onClick={() => onEditResult(row)}
                             title="Edit Result"
-                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#e64e24] hover:bg-orange-50 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
@@ -497,7 +497,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
       {previewResult && (
         <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
           <div className="bg-white rounded-2xl max-w-[740px] w-full max-h-[94vh] flex flex-col overflow-hidden shadow-2xl print:max-h-none print:shadow-none print:rounded-none">
-            <div className="no-print px-5 py-3.5 bg-[#e64e24] sibaq-hero-pattern text-white flex items-center justify-between gap-3">
+            <div className="no-print px-5 py-3.5 bg-[#0b245b] sibaq-hero-pattern text-white flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold">
                   {previewResult.studentName} — Report Card
@@ -524,7 +524,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handleSingleDownloadPdf(previewResult)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold bg-[#f3b91a] text-[#2b2b2b] rounded-xl hover:bg-[#e5ad12] cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold bg-[#e5a91f] text-[#0f1b33] rounded-xl hover:bg-[#e5ad12] cursor-pointer disabled:opacity-50"
                 >
                   {exportState?.scope === `single:${previewResult.id}` ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -536,7 +536,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#2b2b2b] text-white rounded-xl hover:bg-[#1a1a1a] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#0f1b33] text-white rounded-xl hover:bg-[#1a1a1a] cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print
@@ -552,7 +552,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 overflow-y-auto bg-[#efefef] print-only-container">
+            <div className="p-4 overflow-y-auto bg-[#eef1f6] print-only-container">
               <ReportCardPreview
                 draft={previewResult}
                 settings={settings}

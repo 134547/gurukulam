@@ -106,9 +106,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           <button
             type="button"
             onClick={onBackToHome}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#efefef] hover:bg-stone-200 text-xs font-bold text-[#2b2b2b] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#eef1f6] hover:bg-stone-200 text-xs font-bold text-[#0f1b33] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#e64e24]" />
+            <ArrowLeft className="w-3.5 h-3.5 text-[#0b245b]" />
             Back to School Home
           </button>
         </div>
@@ -123,7 +123,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
             </div>
           </div>
 
-          <div className="w-20 h-20 mx-auto mb-3 rounded-full bg-white p-1 border-2 border-[#f3b91a] flex items-center justify-center overflow-hidden shadow-md">
+          <div className="w-20 h-20 mx-auto mb-3 rounded-full bg-white p-1 border-2 border-[#e5a91f] flex items-center justify-center overflow-hidden shadow-md">
             {!emblemErr ? (
               <img
                 src={SCHOOL_EMBLEM_URL}
@@ -133,7 +133,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                 className="w-full h-full object-contain rounded-full"
               />
             ) : (
-              <BookOpen className="w-8 h-8 text-[#e64e24]" />
+              <BookOpen className="w-8 h-8 text-[#0b245b]" />
             )}
           </div>
           <h1 className="font-display text-xl font-black tracking-tight leading-snug">
@@ -146,7 +146,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           </p>
         </div>
 
-        <div className="p-6 sm:p-7 bg-[#efefef]/55">
+        <div className="p-6 sm:p-7 bg-[#eef1f6]/55">
           {loadingStatus ? (
             <div className="py-10 text-center text-sm text-stone-500">Connecting to portal...</div>
           ) : statusError ? (
@@ -155,7 +155,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
               <button
                 type="button"
                 onClick={loadAuthStatus}
-                className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-[#e64e24] text-white text-xs font-bold hover:bg-[#cf431b] cursor-pointer"
+                className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] cursor-pointer"
               >
                 Retry Connection
               </button>
@@ -163,9 +163,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {isSetupMode && (
-                <div className="p-3.5 rounded-2xl bg-[#fff8e6] border border-[#f3b91a] text-xs text-[#2b2b2b] space-y-1">
+                <div className="p-3.5 rounded-2xl bg-[#fff8e6] border border-[#e5a91f] text-xs text-[#0f1b33] space-y-1">
                   <div className="font-bold flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#e64e24]" />
+                    <ShieldCheck className="w-4 h-4 text-[#0b245b]" />
                     First-Time Super Admin Activation
                   </div>
                   <p className="text-stone-700 leading-relaxed">
@@ -187,7 +187,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                     maxLength={100}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full h-11 px-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                    className="w-full h-11 px-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
                   />
                 </div>
               )}
@@ -204,7 +204,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Enter username"
-                    className="w-full h-11 pl-10 pr-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                    className="w-full h-11 pl-10 pr-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
                   />
                 </div>
               </div>
@@ -223,7 +223,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={isSetupMode ? 'Minimum 6 characters' : 'Enter your password'}
-                    className="w-full h-11 pl-10 pr-10 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                    className="w-full h-11 pl-10 pr-10 text-sm bg-white border border-stone-300 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
                   />
                   <button
                     type="button"
@@ -251,7 +251,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full h-11 pl-10 pr-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                      className="w-full h-11 pl-10 pr-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
                     />
                   </div>
                 </div>
@@ -266,7 +266,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-12 px-5 rounded-full bg-[#e64e24] text-white text-sm font-extrabold hover:bg-[#cf431b] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2.5"
+                className="w-full h-12 px-5 rounded-full bg-[#0b245b] text-white text-sm font-extrabold hover:bg-[#081b45] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2.5"
               >
                 <span>
                   {submitting
@@ -278,7 +278,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                       : 'Sign In to Portal'}
                 </span>
                 {!submitting && (
-                  <span className="w-6 h-6 rounded-full bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                  <span className="w-6 h-6 rounded-full bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
                     <ArrowRight className="w-3.5 h-3.5" />
                   </span>
                 )}
