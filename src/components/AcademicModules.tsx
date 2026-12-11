@@ -621,6 +621,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           results={results}
           onOpenResult={onEditResult}
           onRefreshData={onRefreshData}
+          embedded
         />
       ) : (
         <>
