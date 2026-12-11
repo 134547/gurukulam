@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, BookOpen, Calendar, LogIn, MapPin } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  Calendar,
+  GraduationCap,
+  LogIn,
+  MapPin,
+  ShieldCheck,
+  Trophy,
+  X,
+} from 'lucide-react';
 import {
   DEFAULT_SCHOOL_SETTINGS,
   SCHOOL_EMBLEM_URL,
@@ -20,6 +30,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
   const [overview, setOverview] = useState<PublicOverviewResponse | null>(null);
   const [logoErr, setLogoErr] = useState(false);
   const [campusImgErr, setCampusImgErr] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -53,9 +64,9 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#ffffff] text-[#2b2b2b] flex flex-col">
+    <div className="min-h-screen sibaq-page-canvas text-[#2b2b2b] flex flex-col">
       {/* Top Bar — Strict 3-Zone Contract in Sibaq Editorial Aesthetic */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/80">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/70">
         <div className="max-w-[1200px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Official Crest + Single-Line Wordmark */}
           <a
@@ -87,6 +98,12 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               Campus
             </a>
             <a
+              href="#highlights"
+              className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
+            >
+              Highlights
+            </a>
+            <a
               href="#about"
               className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
             >
@@ -97,12 +114,6 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
             >
               Examinations
-            </a>
-            <a
-              href="#contact"
-              className="hover:text-[#e64e24] transition-colors whitespace-nowrap shrink-0"
-            >
-              Contact
             </a>
           </nav>
 
@@ -122,24 +133,33 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
         </div>
       </header>
 
-      {/* Sibaq-Style Framed Vermilion Hero Canvas */}
+      {/* Sibaq-Style Framed Vermilion Hero with Top-Center Concave White Notch & 4-Diamond Menu Ring */}
       <section id="campus" className="px-4 sm:px-6 lg:px-8 pt-6 pb-8">
         <div className="max-w-[1200px] mx-auto">
-          <div className="relative rounded-[28px] sm:rounded-[34px] bg-[#e64e24] sibaq-hero-pattern text-white overflow-hidden px-6 sm:px-10 py-10 lg:py-14">
-            {/* Signature Sibaq Diamond Ring Ornament (top-right subtle geometric mark) */}
-            <div
-              aria-hidden="true"
-              className="hidden lg:flex items-center justify-center w-12 h-12 rounded-full border-2 border-[#f3b91a]/80 absolute top-7 right-8"
+          <div className="relative rounded-[28px] sm:rounded-[34px] sibaq-hero-pattern text-white overflow-hidden px-6 sm:px-10 pt-14 pb-10 lg:pt-16 lg:pb-12">
+            {/* Concave Top-Center White Page Notch (Signature Sibaq.in Cutout) */}
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10">
+              <div className="sibaq-header-notch px-7 sm:px-10 h-10 sm:h-11 flex items-center justify-center font-display text-sm sm:text-base font-black tracking-tight whitespace-nowrap">
+                Session {defaultSession}
+              </div>
+            </div>
+
+            {/* Signature Sibaq Circular Amber-Ring 4-Diamond Menu Button */}
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open Quick Navigation Menu"
+              className="absolute top-4 right-5 z-10 w-11 h-11 rounded-full border-2 border-[#f7931e] hover:bg-[#f7931e]/20 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
             >
-              <div className="grid grid-cols-2 gap-1 rotate-45">
+              <span className="grid grid-cols-2 gap-1 rotate-45">
                 <span className="w-2 h-2 bg-white block" />
                 <span className="w-2 h-2 bg-white block" />
                 <span className="w-2 h-2 bg-white block" />
                 <span className="w-2 h-2 bg-[#f3b91a] block" />
-              </div>
-            </div>
+              </span>
+            </button>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch mt-2">
               {/* Left Column: Crest, School Title, Mission & Login CTA */}
               <div className="lg:col-span-5 flex flex-col justify-center space-y-5">
                 <div className="flex items-center gap-3.5">
@@ -164,13 +184,13 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                       {motto}
                     </div>
                     <div className="text-white/90 font-medium">
-                      Affiliation No. {affiliationNo} · Session {defaultSession}
+                      Affiliation No. {affiliationNo}
                     </div>
                   </div>
                 </div>
 
                 <h1
-                  className="font-display font-black tracking-tight text-white leading-[1.1]"
+                  className="font-display font-black tracking-tight text-white leading-[1.08]"
                   style={{
                     fontSize: 'clamp(2.1rem, 3.5vw, 3.15rem)',
                     textWrap: 'balance',
@@ -232,88 +252,125 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               </div>
             </div>
           </div>
+        </div>
+      </section>
 
-          {/* Sibaq-Style Bold Alternating Editorial Metrics Row */}
-          <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="sibaq-card-lift rounded-[24px] bg-[#efefef] px-5 py-5">
-              <div className="font-display text-3xl sm:text-4xl font-black text-[#e64e24] tabular-nums leading-none">
-                {stats.totalClasses}
-              </div>
-              <div className="text-xs font-bold text-[#2b2b2b] mt-2">
-                Academic Classes (Nursery – Class 10)
-              </div>
+      {/* Section 1: Signature Sibaq Concave-Tabbed Grey Panel with Alternating Red & Yellow Cards */}
+      <section id="highlights" className="px-4 sm:px-6 lg:px-8 py-6">
+        <div className="max-w-[1200px] mx-auto">
+          <div className="flex justify-center">
+            <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b]">
+              School At a Glance
             </div>
-            <div className="sibaq-card-lift rounded-[24px] bg-[#f3b91a] px-5 py-5">
-              <div className="font-display text-3xl sm:text-4xl font-black text-[#2b2b2b] tabular-nums leading-none">
-                {stats.totalStudents > 0 ? stats.totalStudents : 'Nursery–10'}
+          </div>
+          <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] p-5 sm:p-8">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+              <div className="sibaq-card-lift rounded-[26px] bg-[#e64e24] p-4 sm:p-5 text-white flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                  <BookOpen className="w-8 h-8" />
+                </div>
+                <div className="mt-3 w-full py-1 rounded-md bg-white/30 font-display text-2xl sm:text-3xl font-black text-white tabular-nums leading-tight">
+                  {stats.totalClasses}
+                </div>
+                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-white">
+                  Academic Classes
+                </div>
+                <div className="text-[11px] text-white/85 mt-0.5">Nursery to Class 10</div>
               </div>
-              <div className="text-xs font-bold text-[#2b2b2b]/85 mt-2">
-                {stats.totalStudents > 0 ? 'Active Student Records' : 'Residential & Day Scholars'}
+
+              <div className="sibaq-card-lift rounded-[26px] bg-[#f3b91a] p-4 sm:p-5 text-[#2b2b2b] flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center">
+                  <GraduationCap className="w-8 h-8" />
+                </div>
+                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+                  {stats.totalStudents > 0 ? stats.totalStudents : 'Nursery–10'}
+                </div>
+                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#2b2b2b]">
+                  {stats.totalStudents > 0 ? 'Active Students' : 'Residential & Day'}
+                </div>
+                <div className="text-[11px] text-[#2b2b2b]/80 mt-0.5">Verified School Roster</div>
               </div>
-            </div>
-            <div className="sibaq-card-lift rounded-[24px] bg-[#2b2b2b] px-5 py-5">
-              <div className="font-display text-3xl sm:text-4xl font-black text-[#f3b91a] tabular-nums leading-none">
-                3 Terms
+
+              <div className="sibaq-card-lift rounded-[26px] bg-[#e64e24] p-4 sm:p-5 text-white flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                  <Trophy className="w-8 h-8" />
+                </div>
+                <div className="mt-3 w-full py-1 rounded-md bg-white/30 font-display text-2xl sm:text-3xl font-black text-white tabular-nums leading-tight">
+                  3 Terms
+                </div>
+                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-white">
+                  Annual Evaluations
+                </div>
+                <div className="text-[11px] text-white/85 mt-0.5">Middle, Half Yearly &amp; Final</div>
               </div>
-              <div className="text-xs font-semibold text-white/85 mt-2">
-                Middle, Half Yearly &amp; Final Exams
-              </div>
-            </div>
-            <div className="sibaq-card-lift rounded-[24px] bg-[#5cbf7b] px-5 py-5">
-              <div className="font-display text-3xl sm:text-4xl font-black text-white tabular-nums leading-none">
-                {passPercentage}%+
-              </div>
-              <div className="text-xs font-bold text-white/95 mt-2">
-                Passing Marks Standard per Subject
+
+              <div className="sibaq-card-lift rounded-[26px] bg-[#f3b91a] p-4 sm:p-5 text-[#2b2b2b] flex flex-col items-center text-center">
+                <div className="w-full h-20 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center">
+                  <ShieldCheck className="w-8 h-8" />
+                </div>
+                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+                  {passPercentage}%+
+                </div>
+                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#2b2b2b]">
+                  Passing Standard
+                </div>
+                <div className="text-[11px] text-[#2b2b2b]/80 mt-0.5">Official A4 Report Cards</div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Section 2: About the School (Sibaq Soft-Grey Rounded Editorial Panel) */}
-      <section id="about" className="px-4 sm:px-6 lg:px-8 py-8">
-        <div className="max-w-[1200px] mx-auto rounded-[30px] bg-[#efefef] px-6 sm:px-10 py-12">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-            <div className="lg:col-span-5 space-y-3">
-              <div className="text-xs font-extrabold text-[#e64e24]">About the School</div>
-              <h2 className="font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tracking-tight leading-tight">
-                Disciplined Education Rooted in Character
-              </h2>
-              <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
-                Guided by the motto <em>{motto}</em>, {schoolName} in Chainpur, Palamu nurtures
-                academic clarity, everyday discipline, and personal responsibility across primary,
-                middle, and secondary classes.
-              </p>
+      {/* Section 2: About the School (Sibaq Concave-Tabbed Grey Editorial Panel) */}
+      <section id="about" className="px-4 sm:px-6 lg:px-8 py-6">
+        <div className="max-w-[1200px] mx-auto">
+          <div className="flex justify-center">
+            <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b]">
+              About Our Gurukulam
             </div>
+          </div>
+          <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] px-6 sm:px-10 py-10">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+              <div className="lg:col-span-5 space-y-3">
+                <div className="text-xs font-extrabold text-[#e64e24]">Institution Profile</div>
+                <h2 className="font-display text-2xl sm:text-3xl font-black text-[#2b2b2b] tracking-tight leading-tight">
+                  Disciplined Education Rooted in Character
+                </h2>
+                <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
+                  Guided by the motto <em>{motto}</em>, {schoolName} in Chainpur, Palamu nurtures
+                  academic clarity, everyday discipline, and personal responsibility across primary,
+                  middle, and secondary classes.
+                </p>
+              </div>
 
-            <div className="lg:col-span-7 divide-y divide-stone-300/80 border-t border-b border-stone-300/80">
-              <div className="py-5 space-y-1">
-                <h3 className="text-base font-extrabold text-[#2b2b2b]">
-                  01. Complete Nursery to Class 10 Progression
-                </h3>
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  Structured classrooms covering English, Hindi, Mathematics, Sanskrit, Science,
-                  Social Science, Computer, G.K, E.V.S, Art, and Physical Training.
-                </p>
-              </div>
-              <div className="py-5 space-y-1">
-                <h3 className="text-base font-extrabold text-[#2b2b2b]">
-                  02. Three-Term Evaluation &amp; {passPercentage}-Mark Standard
-                </h3>
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  Regular assessment through Middle Examination, Half Yearly Examination, and Final
-                  Year Examination with subject-wise Pass/Fail remarks and official A4 report cards.
-                </p>
-              </div>
-              <div className="py-5 space-y-1">
-                <h3 className="text-base font-extrabold text-[#2b2b2b]">
-                  03. Verified Class Teachers &amp; Secure Administration
-                </h3>
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  Authorized Class Admins and Super Admin manage student records, attendance, and
-                  official report cards inside the secure staff portal.
-                </p>
+              <div className="lg:col-span-7 divide-y divide-stone-300/80 border-t border-b border-stone-300/80">
+                <div className="py-5 space-y-1">
+                  <h3 className="text-base font-extrabold text-[#2b2b2b]">
+                    01. Complete Nursery to Class 10 Progression
+                  </h3>
+                  <p className="text-sm text-stone-600 leading-relaxed">
+                    Structured classrooms covering English, Hindi, Mathematics, Sanskrit, Science,
+                    Social Science, Computer, G.K, E.V.S, Art, and Physical Training.
+                  </p>
+                </div>
+                <div className="py-5 space-y-1">
+                  <h3 className="text-base font-extrabold text-[#2b2b2b]">
+                    02. Three-Term Evaluation &amp; {passPercentage}-Mark Standard
+                  </h3>
+                  <p className="text-sm text-stone-600 leading-relaxed">
+                    Regular assessment through Middle Examination, Half Yearly Examination, and Final
+                    Year Examination with subject-wise Pass/Fail remarks and official A4 report cards.
+                  </p>
+                </div>
+                <div className="py-5 space-y-1">
+                  <h3 className="text-base font-extrabold text-[#2b2b2b]">
+                    03. Verified Class Teachers &amp; Secure Administration
+                  </h3>
+                  <p className="text-sm text-stone-600 leading-relaxed">
+                    Authorized Class Admins and Super Admin manage student records, attendance, and
+                    official report cards inside the secure staff portal.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -321,7 +378,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
       </section>
 
       {/* Section 3: Examination Schedule */}
-      <section id="examinations" className="px-4 sm:px-6 lg:px-8 py-10">
+      <section id="examinations" className="px-4 sm:px-6 lg:px-8 py-8">
         <div className="max-w-[1200px] mx-auto space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -412,8 +469,8 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
       </section>
 
       {/* Quiet Institutional Footer in Sibaq Charcoal + Gold */}
-      <footer id="contact" className="mt-auto bg-[#1c1917] text-stone-300 border-t border-stone-800">
-        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <footer id="contact" className="mt-auto px-4 sm:px-6 lg:px-8 pb-6 pt-4">
+        <div className="max-w-[1200px] mx-auto rounded-[28px] bg-[#2b2b2b] text-stone-300 px-6 sm:px-10 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-full overflow-hidden bg-white p-0.5 border-2 border-[#f3b91a] shrink-0">
               {!logoErr ? (
@@ -439,6 +496,9 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
             <a href="#campus" className="hover:text-white transition-colors">
               Campus
             </a>
+            <a href="#highlights" className="hover:text-white transition-colors">
+              Highlights
+            </a>
             <a href="#about" className="hover:text-white transition-colors">
               About
             </a>
@@ -455,6 +515,75 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
           </div>
         </div>
       </footer>
+
+      {/* Signature Sibaq Overlay Navigation Menu */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1c1917]/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setMenuOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-md rounded-[30px] sibaq-hero-pattern text-white p-7 sm:p-8 shadow-2xl border border-white/25"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setMenuOpen(false)}
+              aria-label="Close navigation menu"
+              className="absolute top-5 right-5 w-10 h-10 rounded-full bg-[#f3b91a] text-[#2b2b2b] hover:bg-[#ffca36] flex items-center justify-center transition-transform hover:rotate-90 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="text-xs font-bold text-[#fff1b8] mb-5">{shortName} · Navigation</div>
+
+            <nav className="space-y-2">
+              {[
+                { num: '01', label: 'Campus', href: '#campus' },
+                { num: '02', label: 'Highlights', href: '#highlights' },
+                { num: '03', label: 'About School', href: '#about' },
+                { num: '04', label: 'Examinations', href: '#examinations' },
+              ].map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMenuOpen(false)}
+                  className="group flex items-center justify-between py-2.5 px-3 rounded-2xl hover:bg-white/12 transition-colors"
+                >
+                  <span className="flex items-baseline gap-3">
+                    <span className="font-mono-num text-xs font-bold text-[#f3b91a]">
+                      {link.num}
+                    </span>
+                    <span className="font-display text-2xl font-black text-white group-hover:translate-x-1 transition-transform">
+                      {link.label}
+                    </span>
+                  </span>
+                  <span className="w-7 h-7 rounded-full bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </a>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenLogin();
+                }}
+                className="mt-4 w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] hover:bg-[#ffca36] transition-colors cursor-pointer"
+              >
+                <span className="flex items-baseline gap-3">
+                  <span className="font-mono-num text-xs font-extrabold">05</span>
+                  <span className="font-display text-xl font-black">Portal Login</span>
+                </span>
+                <span className="w-7 h-7 rounded-full bg-[#e64e24] text-white flex items-center justify-center">
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </button>
+            </nav>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

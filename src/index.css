@@ -7,14 +7,15 @@
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     --font-devanagari: 'Noto Sans Devanagari', sans-serif;
 
-    /* Sibaq-inspired editorial design tokens */
+    /* Authentic Sibaq.in visual design tokens */
     --sibaq-red: #e64e24;
+    --sibaq-red-deep: #e8501f;
     --sibaq-red-hover: #cf431b;
     --sibaq-yellow: #f3b91a;
     --sibaq-amber: #f7931e;
     --sibaq-green: #5cbf7b;
     --sibaq-grey: #efefef;
-    --sibaq-canvas: #f6f5f2;
+    --sibaq-canvas: #ffffff;
     --sibaq-ink: #2b2b2b;
   }
 
@@ -51,22 +52,106 @@
   }
 }
 
-/* Sibaq-inspired geometric organic contour backdrop for vermilion hero & section headers */
-.sibaq-hero-pattern {
+/* Crisp white Sibaq page backdrop with faint organic contour tint fading to pure white */
+.sibaq-page-canvas {
+  background-color: #ffffff;
   background-image:
-    radial-gradient(circle at 12% 18%, rgba(243, 185, 26, 0.22) 0%, transparent 42%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.94) 55%, #ffffff 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360' viewBox='0 0 360 360'%3E%3Cg fill='none' stroke='%23e64e24' stroke-opacity='0.065' stroke-width='1.3'%3E%3Ccircle cx='180' cy='180' r='34'/%3E%3Ccircle cx='180' cy='180' r='68'/%3E%3Ccircle cx='180' cy='180' r='102'/%3E%3Ccircle cx='180' cy='180' r='136'/%3E%3Ccircle cx='180' cy='180' r='170'/%3E%3Ccircle cx='180' cy='180' r='204'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 360px 360px;
+}
+
+/* Signature Sibaq vermilion header/hero pattern with subtle concentric contour lines */
+.sibaq-hero-pattern {
+  background-color: #e8501f;
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(243, 185, 26, 0.24) 0%, transparent 42%),
     radial-gradient(circle at 88% 82%, rgba(255, 255, 255, 0.14) 0%, transparent 46%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.11' stroke-width='1.4'%3E%3Ccircle cx='160' cy='160' r='36'/%3E%3Ccircle cx='160' cy='160' r='68'/%3E%3Ccircle cx='160' cy='160' r='100'/%3E%3Ccircle cx='160' cy='160' r='132'/%3E%3Ccircle cx='160' cy='160' r='164'/%3E%3Ccircle cx='160' cy='160' r='196'/%3E%3C/g%3E%3C/svg%3E");
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.12' stroke-width='1.4'%3E%3Ccircle cx='160' cy='160' r='34'/%3E%3Ccircle cx='160' cy='160' r='66'/%3E%3Ccircle cx='160' cy='160' r='98'/%3E%3Ccircle cx='160' cy='160' r='130'/%3E%3Ccircle cx='160' cy='160' r='162'/%3E%3Ccircle cx='160' cy='160' r='194'/%3E%3C/g%3E%3C/svg%3E");
   background-size: auto, auto, 320px 320px;
 }
 
+/* Signature Sibaq top-center white concave notch cut into the vermilion header */
+.sibaq-header-notch {
+  position: relative;
+  background: #ffffff;
+  color: #e64e24;
+  border-radius: 0 0 22px 22px;
+}
+
+.sibaq-header-notch::before,
+.sibaq-header-notch::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.sibaq-header-notch::before {
+  left: -20px;
+  background: radial-gradient(circle at 0 100%, transparent 20px, #ffffff 20.5px);
+}
+
+.sibaq-header-notch::after {
+  right: -20px;
+  background: radial-gradient(circle at 100% 100%, transparent 20px, #ffffff 20.5px);
+}
+
+/* Signature Sibaq soft-grey concave top tab sitting flush above #efefef section panels */
+.sibaq-sec-tab {
+  position: relative;
+  background: #efefef;
+  color: #2b2b2b;
+  border-radius: 22px 22px 0 0;
+}
+
+.sibaq-sec-tab::before,
+.sibaq-sec-tab::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.sibaq-sec-tab::before {
+  left: -20px;
+  background: radial-gradient(circle at 0 0, transparent 20px, #efefef 20.5px);
+}
+
+.sibaq-sec-tab::after {
+  right: -20px;
+  background: radial-gradient(circle at 100% 0, transparent 20px, #efefef 20.5px);
+}
+
+@media (max-width: 640px) {
+  .sibaq-header-notch::before,
+  .sibaq-header-notch::after,
+  .sibaq-sec-tab::before,
+  .sibaq-sec-tab::after {
+    display: none;
+  }
+}
+
+/* Sibaq signature card lift */
 .sibaq-card-lift {
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .sibaq-card-lift:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 24px -10px rgba(43, 43, 43, 0.14);
+  transform: translateY(-4px);
+  box-shadow: 0 14px 26px -10px rgba(43, 43, 43, 0.16);
+}
+
+/* Hide scrollbars cleanly for horizontal editorial nav strip */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

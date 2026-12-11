@@ -235,7 +235,7 @@ export const GradeView: React.FC<GradeViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Sticky Header Bar */}
-      <div className="sticky top-14 lg:top-0 z-20 -mx-5 sm:-mx-7 px-5 sm:px-7 py-3 bg-[#f6f5f2]/95 backdrop-blur-xs border-b border-slate-200/80">
+      <div className="sticky top-14 lg:top-0 z-20 -mx-5 sm:-mx-7 px-5 sm:px-7 py-3 bg-white/95 backdrop-blur-xs border-b border-slate-200/80">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">

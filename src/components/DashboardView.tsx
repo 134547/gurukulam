@@ -298,174 +298,166 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isEmptySchool = students.length === 0 && results.length === 0;
 
   return (
-    <div className="space-y-6">
-      {/* Sibaq-Style Editorial Vermilion Dashboard Hero Header */}
-      <div className="rounded-[24px] bg-[#e64e24] sibaq-hero-pattern text-white px-5 sm:px-7 py-5 sm:py-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="text-xs font-bold text-[#fff1b8]">
-            {settings.shortName || 'SV Gurukulam'} · Session {settings.defaultSession || '2026-27'}
+    <div className="space-y-8">
+      {/* Sibaq Concave-Tabbed Grey Overview Panel with Alternating Vermilion & Golden KPI Cards */}
+      <section>
+        <div className="flex justify-center">
+          <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b]">
+            {isSuperAdmin ? 'School Overview' : `${authUser.assignedClass} Overview`}
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-black text-white tracking-tight mt-0.5">
-            Dashboard
-          </h1>
-          <p className="text-xs sm:text-sm text-white/85 mt-0.5">
-            {isSuperAdmin ? 'Super Admin Overview' : `${authUser.assignedClass} Overview`}
-          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isEmptySchool && !settings.seeded && (
+        <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] p-5 sm:p-7 space-y-5">
+          {/* Quick Actions Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm font-semibold text-stone-600">
+              {settings.shortName || 'SV Gurukulam'} · Session {settings.defaultSession || '2026-27'}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {isEmptySchool && !settings.seeded && (
+                <button
+                  type="button"
+                  disabled={seeding}
+                  onClick={onSeedSampleData}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#2b2b2b] border border-stone-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Database className="w-3.5 h-3.5 text-[#e64e24]" />
+                  {seeding ? 'Loading Sample Data...' : 'Load Sample Data'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('result-view')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#2b2b2b] border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Trophy className="w-3.5 h-3.5 text-[#e64e24]" />
+                Result View (Bulk A4 PDF)
+              </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('upload')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#2b2b2b] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#f3b91a]" />
+                  Upload PDF
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onCreateResult}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Create Result
+              </button>
+            </div>
+          </div>
+
+          {/* Alternating Sibaq Vermilion & Golden Editorial Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             <button
               type="button"
-              disabled={seeding}
-              onClick={onSeedSampleData}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              onClick={() => onNavigate('students')}
+              className="sibaq-card-lift rounded-[24px] bg-[#e64e24] p-4 text-white flex flex-col items-center text-center cursor-pointer"
             >
-              <Database className="w-4 h-4 text-[#f3b91a]" />
-              {seeding ? 'Loading Sample Data...' : 'Load Sample Data'}
+              <div className="w-full h-14 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-2xl font-black text-white tabular-nums leading-tight">
+                {totalStudentsCount}
+              </div>
+              <div className="mt-2 text-xs font-extrabold text-white">Total Students</div>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('result-view')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Trophy className="w-4 h-4 text-[#f3b91a]" />
-            Result View
-          </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('teachers')}
+              className="sibaq-card-lift rounded-[24px] bg-[#f3b91a] p-4 text-[#2b2b2b] flex flex-col items-center text-center cursor-pointer"
+            >
+              <div className="w-full h-14 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center">
+                <Users className="w-6 h-6" />
+              </div>
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+                {teachers.length}
+              </div>
+              <div className="mt-2 text-xs font-extrabold text-[#2b2b2b]">Total Teachers</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('classes')}
+              className="sibaq-card-lift rounded-[24px] bg-[#e64e24] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+            >
+              <div className="w-full h-14 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                <BookOpen className="w-6 h-6" />
+              </div>
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-2xl font-black text-white tabular-nums leading-tight">
+                {totalClassesCount}
+              </div>
+              <div className="mt-2 text-xs font-extrabold text-white">Total Classes</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('results')}
+              className="sibaq-card-lift rounded-[24px] bg-[#f3b91a] p-4 text-[#2b2b2b] flex flex-col items-center text-center cursor-pointer"
+            >
+              <div className="w-full h-14 rounded-2xl bg-[#5cbf7b] text-white flex items-center justify-center">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
+                {passCount}
+              </div>
+              <div className="mt-2 text-xs font-extrabold text-[#2b2b2b]">
+                Pass (&ge;{settings.passPercentage}%)
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('reports')}
+              className="col-span-2 sm:col-span-1 sibaq-card-lift rounded-[24px] bg-[#2b2b2b] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+            >
+              <div className="w-full h-14 rounded-2xl bg-[#e64e24] text-[#f3b91a] flex items-center justify-center">
+                <Percent className="w-6 h-6" />
+              </div>
+              <div className="mt-2.5 w-full py-1 rounded-md bg-white/15 font-display text-2xl font-black text-[#f3b91a] tabular-nums leading-tight">
+                {schoolAverage}%
+              </div>
+              <div className="mt-2 text-xs font-extrabold text-white">School Average</div>
+            </button>
+          </div>
+
+          {/* Super Admin Dedicated Upload Highlight inside Sibaq Panel */}
           {isSuperAdmin && (
-            <button
-              type="button"
-              onClick={() => onNavigate('upload')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-[#2b2b2b] hover:bg-[#efefef] text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Upload className="w-4 h-4 text-[#e64e24]" />
-              Upload PDF
-            </button>
+            <div className="bg-white border border-stone-200/90 rounded-[22px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
+                  <Upload className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-extrabold text-[#2b2b2b] leading-tight">
+                    Upload — Report Card PDF Auto-Import
+                  </h2>
+                  <p className="text-xs sm:text-sm text-stone-600 mt-1">
+                    Upload student Result PDFs to automatically fill Student details, subject-wise marks, physical &amp; discipline grades, save the Result Card, and keep all uploaded PDFs archived safely.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('upload')}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-5 rounded-full bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <FileText className="w-4 h-4" />
+                  Open Upload Section
+                </button>
+              </div>
+            </div>
           )}
-          <button
-            type="button"
-            onClick={onCreateResult}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#f3b91a] text-[#2b2b2b] text-xs sm:text-sm font-extrabold hover:bg-[#ffca36] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            Create Result
-          </button>
         </div>
-      </div>
-
-      {/* Sibaq-Style KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('students')}
-          className="sibaq-card-lift bg-white border border-stone-200/90 rounded-2xl p-5 flex items-center gap-4 text-left hover:border-[#e64e24]/40 cursor-pointer"
-        >
-          <div className="w-12 h-12 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
-            <GraduationCap className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
-              {totalStudentsCount}
-            </div>
-            <div className="text-xs font-semibold text-stone-500 mt-0.5">Total Students</div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('teachers')}
-          className="sibaq-card-lift bg-white border border-stone-200/90 rounded-2xl p-5 flex items-center gap-4 text-left hover:border-[#f3b91a] cursor-pointer"
-        >
-          <div className="w-12 h-12 rounded-2xl bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center shrink-0">
-            <Users className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
-              {teachers.length}
-            </div>
-            <div className="text-xs font-semibold text-stone-500 mt-0.5">Total Teachers</div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('classes')}
-          className="sibaq-card-lift bg-white border border-stone-200/90 rounded-2xl p-5 flex items-center gap-4 text-left hover:border-stone-400 cursor-pointer"
-        >
-          <div className="w-12 h-12 rounded-2xl bg-[#2b2b2b] text-[#f3b91a] flex items-center justify-center shrink-0">
-            <BookOpen className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
-              {totalClassesCount}
-            </div>
-            <div className="text-xs font-semibold text-stone-500 mt-0.5">Total Classes</div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('results')}
-          className="sibaq-card-lift bg-white border border-stone-200/90 rounded-2xl p-5 flex items-center gap-4 text-left hover:border-[#5cbf7b] cursor-pointer"
-        >
-          <div className="w-12 h-12 rounded-2xl bg-[#5cbf7b] text-white flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
-              {passCount}
-            </div>
-            <div className="text-xs font-semibold text-stone-500 mt-0.5">
-              Pass (&ge;{settings.passPercentage}%)
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('reports')}
-          className="sibaq-card-lift bg-[#efefef] border border-stone-200/90 rounded-2xl p-5 flex items-center gap-4 text-left hover:border-[#e64e24]/40 cursor-pointer"
-        >
-          <div className="w-12 h-12 rounded-2xl bg-[#e64e24] text-[#f3b91a] flex items-center justify-center shrink-0">
-            <Percent className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="font-display text-2xl font-black text-[#2b2b2b] tabular-nums leading-tight">
-              {schoolAverage}%
-            </div>
-            <div className="text-xs font-semibold text-stone-600 mt-0.5">School Average</div>
-          </div>
-        </button>
-      </div>
-
-      {/* Super Admin Dedicated Upload Section */}
-      {isSuperAdmin && (
-        <section className="bg-[#efefef] border border-stone-200/90 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-[#e64e24] text-white flex items-center justify-center shrink-0">
-              <Upload className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-[#2b2b2b] leading-tight">
-                Upload — Report Card PDF Auto-Import
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 mt-1">
-                Upload student Result PDFs to automatically fill Student details, subject-wise marks, physical &amp; discipline grades, save the Result Card, and keep all uploaded PDFs archived safely.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('upload')}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-full bg-[#e64e24] hover:bg-[#cf431b] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <FileText className="w-4 h-4" />
-              Open Upload Section
-            </button>
-          </div>
-        </section>
-      )}
+      </section>
 
       {/* Middle Row: Today's Attendance (Students & Teachers) & Upcoming Exams */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -594,10 +586,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Students Per Class Bar Chart */}
-      <div className="bg-white border border-slate-200/80 rounded-xl p-5">
+      <div className="bg-white border border-stone-200/90 rounded-[24px] p-5 sm:p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-bold text-slate-900">Students Per Class</h2>
-          <span className="text-xs text-slate-500 tabular-nums">
+          <h2 className="font-display text-lg font-black text-[#2b2b2b]">Students Per Class</h2>
+          <span className="text-xs font-bold text-stone-500 tabular-nums">
             {orderedClassNames.length} Classes
           </span>
         </div>
@@ -633,14 +625,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Grade Section (A+ to D Columns) for Super Admin & Class Admin */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-5 space-y-4">
+      <div className="bg-white border border-stone-200/90 rounded-[24px] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#e64e24]/12 text-[#e64e24] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-2xl bg-[#e64e24]/12 text-[#e64e24] flex items-center justify-center shrink-0">
               <Award className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-[#2b2b2b] leading-tight">Grade</h2>
+              <h2 className="font-display text-lg font-black text-[#2b2b2b] leading-tight">Grade</h2>
               <p className="text-xs text-slate-500">
                 {isSuperAdmin
                   ? `All students grouped by grade (A+ to D) · ${gradeBuckets.totalMatched} results`
@@ -879,63 +871,67 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Class Toppers Grid */}
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <Trophy className="w-4 h-4 text-[#e64e24]" />
-          <h2 className="font-display text-lg font-black text-[#2b2b2b]">Class Toppers</h2>
+      {/* Class Toppers Grid in Sibaq Concave-Tabbed Grey Panel */}
+      <section>
+        <div className="flex justify-center">
+          <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#2b2b2b] inline-flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[#e64e24]" />
+            Class Toppers
+          </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {classToppers.slice(0, 9).map((group) => (
-            <div
-              key={group.className}
-              className="bg-white border border-stone-200/90 rounded-2xl p-4"
-            >
-              <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-stone-100">
-                <h3 className="text-sm font-extrabold text-[#2b2b2b]">{group.className}</h3>
-                <span className="text-xs text-stone-500 tabular-nums">
-                  {group.studentCount} {group.studentCount === 1 ? 'student' : 'students'}
-                </span>
-              </div>
-              {group.toppers.length === 0 ? (
-                <p className="text-xs text-slate-400 py-3">Koi result record nahi hai.</p>
-              ) : (
-                <div className="space-y-2">
-                  {group.toppers.map((topper, idx) => (
-                    <div
-                      key={topper.id}
-                      className="flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-5 h-5 rounded-md flex items-center justify-center font-bold tabular-nums shrink-0 ${
-                            idx === 0
-                              ? 'bg-[#f3b91a]/30 text-[#2b2b2b]'
-                              : idx === 1
-                                ? 'bg-stone-200 text-stone-700'
-                                : 'bg-orange-100 text-orange-800'
-                          }`}
-                        >
-                          {idx + 1}
-                        </span>
-                        <span className="font-semibold text-[#2b2b2b] truncate">
-                          {topper.studentName}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                        <span className="font-bold text-[#e64e24]">
-                          {topper.percentage.toFixed(1)}%
-                        </span>
-                        <span className="font-bold text-emerald-700">{topper.grade}</span>
-                      </div>
-                    </div>
-                  ))}
+        <div className="rounded-[28px] sm:rounded-[32px] bg-[#efefef] p-5 sm:p-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {classToppers.slice(0, 9).map((group) => (
+              <div
+                key={group.className}
+                className="sibaq-card-lift bg-white border border-stone-200/80 rounded-[22px] p-4"
+              >
+                <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-stone-100">
+                  <h3 className="text-sm font-extrabold text-[#2b2b2b]">{group.className}</h3>
+                  <span className="text-xs font-semibold text-stone-500 tabular-nums">
+                    {group.studentCount} {group.studentCount === 1 ? 'student' : 'students'}
+                  </span>
                 </div>
-              )}
-            </div>
-          ))}
+                {group.toppers.length === 0 ? (
+                  <p className="text-xs text-stone-400 py-3">Koi result record nahi hai.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {group.toppers.map((topper, idx) => (
+                      <div
+                        key={topper.id}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center font-bold tabular-nums shrink-0 ${
+                              idx === 0
+                                ? 'bg-[#f3b91a] text-[#2b2b2b]'
+                                : idx === 1
+                                  ? 'bg-[#e64e24] text-white'
+                                  : 'bg-[#2b2b2b] text-[#f3b91a]'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <span className="font-semibold text-[#2b2b2b] truncate">
+                            {topper.studentName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                          <span className="font-bold text-[#e64e24]">
+                            {topper.percentage.toFixed(1)}%
+                          </span>
+                          <span className="font-bold text-emerald-700">{topper.grade}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 };

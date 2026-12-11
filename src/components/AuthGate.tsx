@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
 import { AuthUser, SCHOOL_EMBLEM_URL } from '../types/school';
 import {
   AuthStatusResponse,
@@ -100,21 +100,29 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
   const isSetupMode = Boolean(status?.needsSuperAdminSetup);
 
   return (
-    <div className="min-h-screen bg-[#f6f5f2] flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen sibaq-page-canvas flex flex-col items-center justify-center p-4 sm:p-6">
       {onBackToHome && (
-        <div className="w-full max-w-[440px] mb-3">
+        <div className="w-full max-w-[460px] mb-4">
           <button
             type="button"
             onClick={onBackToHome}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-600 hover:text-[#e64e24] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#efefef] hover:bg-stone-200 text-xs font-bold text-[#2b2b2b] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5 text-[#e64e24]" />
             Back to School Home
           </button>
         </div>
       )}
-      <div className="w-full max-w-[440px] bg-white border border-stone-200 rounded-[28px] shadow-xl overflow-hidden">
-        <div className="bg-[#e64e24] sibaq-hero-pattern px-6 py-7 text-center text-white">
+
+      <div className="w-full max-w-[460px] rounded-[30px] overflow-hidden shadow-xl border border-stone-200 bg-white">
+        {/* Sibaq Vermilion Notched Top Card Header */}
+        <div className="relative sibaq-hero-pattern px-6 pt-12 pb-7 text-center text-white">
+          <div className="absolute top-0 left-1/2 -translate-x-1/2">
+            <div className="sibaq-header-notch px-6 h-9 flex items-center justify-center font-display text-xs font-black tracking-tight whitespace-nowrap">
+              {isSetupMode ? 'Admin Setup' : 'Portal Login'}
+            </div>
+          </div>
+
           <div className="w-20 h-20 mx-auto mb-3 rounded-full bg-white p-1 border-2 border-[#f3b91a] flex items-center justify-center overflow-hidden shadow-md">
             {!emblemErr ? (
               <img
@@ -138,7 +146,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           </p>
         </div>
 
-        <div className="p-6">
+        <div className="p-6 sm:p-7 bg-[#efefef]/55">
           {loadingStatus ? (
             <div className="py-10 text-center text-sm text-stone-500">Connecting to portal...</div>
           ) : statusError ? (
@@ -147,7 +155,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
               <button
                 type="button"
                 onClick={loadAuthStatus}
-                className="inline-flex items-center justify-center px-4 py-1.5 rounded-xl bg-[#e64e24] text-white text-xs font-bold hover:bg-[#cf431b] cursor-pointer"
+                className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-[#e64e24] text-white text-xs font-bold hover:bg-[#cf431b] cursor-pointer"
               >
                 Retry Connection
               </button>
@@ -179,7 +187,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                     maxLength={100}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full h-10 px-3 text-sm border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                    className="w-full h-11 px-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
                   />
                 </div>
               )}
@@ -187,7 +195,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1.5">Username</label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     required
@@ -196,7 +204,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Enter username"
-                    className="w-full h-10 pl-9 pr-3 text-sm border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                    className="w-full h-11 pl-10 pr-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
                   />
                 </div>
               </div>
@@ -206,7 +214,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                   {isSetupMode ? 'Create Super Admin Password' : 'Password'}
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type={showPass ? 'text' : 'password'}
                     required
@@ -215,7 +223,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={isSetupMode ? 'Minimum 6 characters' : 'Enter your password'}
-                    className="w-full h-10 pl-9 pr-10 text-sm border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                    className="w-full h-11 pl-10 pr-10 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
                   />
                   <button
                     type="button"
@@ -234,7 +242,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                     Confirm Super Admin Password
                   </label>
                   <div className="relative">
-                    <KeyRound className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <KeyRound className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type={showPass ? 'text' : 'password'}
                       required
@@ -243,7 +251,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full h-10 pl-9 pr-3 text-sm border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
+                      className="w-full h-11 pl-10 pr-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#2b2b2b] focus:outline-none focus:border-[#e64e24]"
                     />
                   </div>
                 </div>
@@ -258,15 +266,22 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-11 rounded-full bg-[#e64e24] text-white text-sm font-extrabold hover:bg-[#cf431b] transition-colors cursor-pointer disabled:opacity-60"
+                className="w-full h-12 px-5 rounded-full bg-[#e64e24] text-white text-sm font-extrabold hover:bg-[#cf431b] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2.5"
               >
-                {submitting
-                  ? isSetupMode
-                    ? 'Activating Super Admin...'
-                    : 'Signing in...'
-                  : isSetupMode
-                    ? 'Activate Super Admin & Enter Portal'
-                    : 'Sign In'}
+                <span>
+                  {submitting
+                    ? isSetupMode
+                      ? 'Activating Super Admin...'
+                      : 'Signing in...'
+                    : isSetupMode
+                      ? 'Activate Super Admin & Enter Portal'
+                      : 'Sign In to Portal'}
+                </span>
+                {!submitting && (
+                  <span className="w-6 h-6 rounded-full bg-[#f3b91a] text-[#2b2b2b] flex items-center justify-center">
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                )}
               </button>
 
               {!isSetupMode && (

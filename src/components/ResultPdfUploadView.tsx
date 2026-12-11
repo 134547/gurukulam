@@ -337,8 +337,8 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
       <div
         className={
           embedded
-            ? 'sticky top-[128px] lg:top-[84px] z-10 -mx-3.5 sm:-mx-6 lg:-mx-7 px-3.5 sm:px-6 lg:px-7 py-3 bg-[#f6f5f2]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
-            : 'sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-[#f6f5f2]/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
+            ? 'sticky top-[128px] lg:top-[84px] z-10 -mx-3.5 sm:-mx-6 lg:-mx-7 px-3.5 sm:px-6 lg:px-7 py-3 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
+            : 'sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 space-y-3'
         }
       >
         {/* Header */}
