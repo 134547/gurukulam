@@ -17,7 +17,6 @@ import {
   ExternalLink,
   FileText,
   GraduationCap,
-  IndianRupee,
   Percent,
   Plus,
   Search,
@@ -30,7 +29,6 @@ import {
   ALL_GRADES,
   AttendanceRecord,
   AuthUser,
-  ClassFeeConfig,
   DEFAULT_CLASS_NAMES,
   ExaminationRecord,
   GradeValue,
@@ -38,13 +36,11 @@ import {
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
-  StudentFeeRecord,
   StudentRecord,
   TeacherAttendanceRecord,
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
-import { FeesManagementSection } from './FeesManagementSection';
 
 const GRADE_COLUMN_META: Record<
   GradeValue,
@@ -117,14 +113,11 @@ interface DashboardViewProps {
   teacherAttendance: TeacherAttendanceRecord[];
   exams: ExaminationRecord[];
   settings: SchoolSettings;
-  classFees?: ClassFeeConfig[];
-  studentFees?: StudentFeeRecord[];
   seeding: boolean;
   onNavigate: (tab: NavTab) => void;
   onCreateResult: () => void;
   onOpenResult?: (res: ResultCardRecord) => void;
   onSeedSampleData: () => void;
-  onRefreshData: () => Promise<void>;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -137,14 +130,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   teacherAttendance,
   exams,
   settings,
-  classFees = [],
-  studentFees = [],
   seeding,
   onNavigate,
   onCreateResult,
   onOpenResult,
   onSeedSampleData,
-  onRefreshData,
 }) => {
   const today = todayIsoDate();
   const isSuperAdmin = authUser.role === 'super_admin';
@@ -345,20 +335,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {isSuperAdmin && (
                 <button
                   type="button"
-                  onClick={() => {
-                    document
-                      .getElementById('super-admin-fees')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <IndianRupee className="w-3.5 h-3.5" />
-                  Fees
-                </button>
-              )}
-              {isSuperAdmin && (
-                <button
-                  type="button"
                   onClick={() => onNavigate('upload')}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0f1b33] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
@@ -482,18 +458,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </section>
-
-      {/* Super Admin Exclusive Fees Management (Class-Wise Fees & Student-Wise Payments) */}
-      {isSuperAdmin && (
-        <FeesManagementSection
-          students={students}
-          classes={classes}
-          classFees={classFees}
-          studentFees={studentFees}
-          settings={settings}
-          onRefreshData={onRefreshData}
-        />
-      )}
 
       {/* Middle Row: Today's Attendance (Students & Teachers) & Upcoming Exams */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -58,6 +58,7 @@ import {
 } from '../services/apiClient';
 import { SettingsCorePanels } from './settings/SettingsCorePanels';
 import { SettingsOpsPanels } from './settings/SettingsOpsPanels';
+import { FeesManagementSection } from './FeesManagementSection';
 
 interface SettingsDashboardViewProps {
   authUser: AuthUser;
@@ -868,6 +869,17 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
 
             {/* Active Module Detail Content */}
             <div className="space-y-5 min-w-0">
+              {selectedModule === 'feesPayment' && isSuperAdmin && (
+                <FeesManagementSection
+                  students={students}
+                  classes={classes}
+                  classFees={classFees}
+                  studentFees={studentFees}
+                  settings={settings}
+                  onRefreshData={onRefreshData}
+                />
+              )}
+
               {CORE_MODULE_KEYS.has(selectedModule) ? (
                 <SettingsCorePanels
                   moduleKey={selectedModule}

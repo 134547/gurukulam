@@ -1,6 +1,7 @@
 -- ============================================================================
--- Swami Vivekanand Gurukulam Residential School — Supabase Database Schema
--- Paste this entire script into your Supabase Dashboard -> SQL Editor -> Run
+-- Swami Vivekanand Gurukulam Residential School — Complete Supabase SQL Schema
+-- Safe to run on BOTH a new project AND an existing Supabase database!
+-- Paste this entire script into Supabase Dashboard -> SQL Editor -> Run
 -- ============================================================================
 
 -- 1. Users (Super Admin & Class Admins)
@@ -17,7 +18,7 @@ CREATE TABLE IF NOT EXISTS public.users (
   updated_at TEXT NOT NULL
 );
 
--- 2. School Settings
+-- 2. School Settings (Core Profile & Attendance Window)
 CREATE TABLE IF NOT EXISTS public.school_settings (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,
@@ -37,7 +38,12 @@ CREATE TABLE IF NOT EXISTS public.school_settings (
   updated_at TEXT NOT NULL
 );
 
--- 3. School Classes
+-- Safe column upgrades for existing school_settings tables
+ALTER TABLE public.school_settings ADD COLUMN IF NOT EXISTS attendance_start_time TEXT NOT NULL DEFAULT '07:00';
+ALTER TABLE public.school_settings ADD COLUMN IF NOT EXISTS attendance_end_time TEXT NOT NULL DEFAULT '17:00';
+ALTER TABLE public.school_settings ADD COLUMN IF NOT EXISTS attendance_time_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- 3. School Classes & Subject Mapping
 CREATE TABLE IF NOT EXISTS public.school_classes (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,
@@ -50,7 +56,7 @@ CREATE TABLE IF NOT EXISTS public.school_classes (
   updated_at TEXT NOT NULL
 );
 
--- 4. Students
+-- 4. Students Directory & Admissions
 CREATE TABLE IF NOT EXISTS public.students (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,
@@ -165,7 +171,7 @@ CREATE TABLE IF NOT EXISTS public.student_attendance (
   updated_at TEXT NOT NULL
 );
 
--- 10. Activity Logs
+-- 10. Activity Logs & Audit Trail
 CREATE TABLE IF NOT EXISTS public.activity_logs (
   id TEXT PRIMARY KEY,
   seq BIGSERIAL NOT NULL,
@@ -177,19 +183,151 @@ CREATE TABLE IF NOT EXISTS public.activity_logs (
   created_at TEXT NOT NULL
 );
 
+-- 11. Class-Wise Fee Structure (Super Admin Settings -> Fees & Payment)
+CREATE TABLE IF NOT EXISTS public.class_fees (
+  class_name TEXT PRIMARY KEY,
+  monthly_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  annual_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  total_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 12. Student-Wise Fee Ledger & Discounts
+CREATE TABLE IF NOT EXISTS public.student_fees (
+  student_id TEXT PRIMARY KEY,
+  custom_total_fee NUMERIC(12, 2),
+  discount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  payments JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 13. Individual Fee Payment Receipts Ledger
+CREATE TABLE IF NOT EXISTS public.fee_payments (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  payment_date TEXT NOT NULL,
+  month_label TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'Cash' CHECK (mode IN ('Cash', 'UPI', 'Bank', 'Cheque', 'Online')),
+  receipt_no TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  recorded_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 14. Portal ERP Settings (All 20 Administrative & Operational Modules)
+CREATE TABLE IF NOT EXISTS public.portal_settings (
+  id TEXT PRIMARY KEY DEFAULT 'portal_settings_default',
+  config JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_by TEXT NOT NULL DEFAULT 'Admin',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 15. Uploaded Result PDF Archive Metadata
+CREATE TABLE IF NOT EXISTS public.uploaded_result_pdfs (
+  id TEXT PRIMARY KEY,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+  file_size INTEGER NOT NULL DEFAULT 0,
+  student_name TEXT NOT NULL DEFAULT '',
+  class_name TEXT NOT NULL DEFAULT '',
+  roll_no TEXT NOT NULL DEFAULT '',
+  exam_name TEXT NOT NULL DEFAULT '',
+  result_id TEXT NOT NULL DEFAULT '',
+  uploaded_by TEXT NOT NULL DEFAULT '',
+  uploaded_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 16. Transport Routes & Vehicles
+CREATE TABLE IF NOT EXISTS public.transport_routes (
+  id TEXT PRIMARY KEY,
+  route_name TEXT NOT NULL,
+  vehicle_no TEXT NOT NULL DEFAULT '',
+  driver_name TEXT NOT NULL DEFAULT '',
+  driver_phone TEXT NOT NULL DEFAULT '',
+  stops TEXT NOT NULL DEFAULT '',
+  monthly_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 17. Hostel Allocations & Residential Records
+CREATE TABLE IF NOT EXISTS public.hostel_allocations (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  student_name TEXT NOT NULL,
+  class_name TEXT NOT NULL DEFAULT '',
+  wing_block TEXT NOT NULL DEFAULT '',
+  room_no TEXT NOT NULL DEFAULT '',
+  bed_no TEXT NOT NULL DEFAULT '',
+  monthly_hostel_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Vacated')),
+  admitted_on TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 18. Library Books Inventory
+CREATE TABLE IF NOT EXISTS public.library_books (
+  id TEXT PRIMARY KEY,
+  isbn TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  total_copies INTEGER NOT NULL DEFAULT 1,
+  available_copies INTEGER NOT NULL DEFAULT 1,
+  shelf_no TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 19. Library Book Issue, Return & Fine Transactions
+CREATE TABLE IF NOT EXISTS public.library_transactions (
+  id TEXT PRIMARY KEY,
+  book_id TEXT NOT NULL,
+  borrower_id TEXT NOT NULL,
+  borrower_name TEXT NOT NULL,
+  borrower_type TEXT NOT NULL DEFAULT 'Student' CHECK (borrower_type IN ('Student', 'Teacher', 'Staff')),
+  issued_on TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  returned_on TEXT NOT NULL DEFAULT '',
+  fine_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'Issued' CHECK (status IN ('Issued', 'Returned', 'Overdue'))
+);
+
+-- 20. Academic Calendar & Holidays
+CREATE TABLE IF NOT EXISTS public.school_holidays (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  holiday_date TEXT NOT NULL,
+  event_type TEXT NOT NULL DEFAULT 'Holiday' CHECK (event_type IN ('Holiday', 'Exam', 'PTM', 'Event')),
+  session TEXT NOT NULL DEFAULT '2026-27',
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+
 -- ============================================================================
 -- Performance Indexes
 -- ============================================================================
 CREATE INDEX IF NOT EXISTS idx_users_role ON public.users (role);
 CREATE INDEX IF NOT EXISTS idx_students_class_name ON public.students (class_name);
+CREATE INDEX IF NOT EXISTS idx_students_session ON public.students (session);
 CREATE INDEX IF NOT EXISTS idx_results_class_name ON public.results (class_name);
 CREATE INDEX IF NOT EXISTS idx_results_grade ON public.results (grade);
+CREATE INDEX IF NOT EXISTS idx_results_session ON public.results (session);
 CREATE INDEX IF NOT EXISTS idx_teacher_attendance_date_teacher ON public.teacher_attendance (date, teacher_id);
 CREATE INDEX IF NOT EXISTS idx_student_attendance_date ON public.student_attendance (date);
+CREATE INDEX IF NOT EXISTS idx_student_attendance_class ON public.student_attendance (class_name);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_seq ON public.activity_logs (seq DESC);
+CREATE INDEX IF NOT EXISTS idx_fee_payments_student ON public.fee_payments (student_id);
+CREATE INDEX IF NOT EXISTS idx_fee_payments_date ON public.fee_payments (payment_date);
+CREATE INDEX IF NOT EXISTS idx_hostel_allocations_student ON public.hostel_allocations (student_id);
+CREATE INDEX IF NOT EXISTS idx_library_tx_status ON public.library_transactions (status);
+CREATE INDEX IF NOT EXISTS idx_school_holidays_date ON public.school_holidays (holiday_date);
 
 -- ============================================================================
--- Row Level Security (Locked down: server accesses via SUPABASE_SERVICE_ROLE_KEY)
+-- Row Level Security (Backend accesses exclusively via SUPABASE_SERVICE_ROLE_KEY)
 -- ============================================================================
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.school_settings ENABLE ROW LEVEL SECURITY;
@@ -201,6 +339,16 @@ ALTER TABLE public.examinations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.student_attendance ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.class_fees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.student_fees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fee_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.portal_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.uploaded_result_pdfs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.transport_routes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hostel_allocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.library_books ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.library_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.school_holidays ENABLE ROW LEVEL SECURITY;
 
 -- Grant full schema, table, and sequence access to backend service_role
 GRANT USAGE ON SCHEMA public TO service_role;
@@ -262,8 +410,7 @@ INSERT INTO public.examinations (
   ('exm_final_year', 'super_admin_primary', 'Final Year Examination', '2026-27', '2027-03-15', 'All Classes', 'Upcoming', TO_CHAR(NOW(), 'DD Mon YYYY, HH12:MI AM'), TO_CHAR(NOW(), 'DD Mon YYYY, HH12:MI AM'))
 ON CONFLICT (id) DO NOTHING;
 
--- Ensure private Supabase Storage bucket exists for Super Admin uploaded Result PDFs
+-- Ensure private Supabase Storage bucket exists for Super Admin uploaded Result PDFs & Backups
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('result-pdfs', 'result-pdfs', FALSE, 10485760)
 ON CONFLICT (id) DO NOTHING;
-

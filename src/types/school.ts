@@ -634,5 +634,5 @@ export function findMatchingStudentResult(
 
 export const REPORT_CARD_HEADER_URL = '/assets/report-card/header-banner.png';
 export const REPORT_CARD_FOOTER_URL = '/assets/report-card/footer-banner.png';
-export const SCHOOL_EMBLEM_URL = '/assets/aistudio/3622_2a6ac1de.jpg';
+export const SCHOOL_EMBLEM_URL = '/assets/aistudio/logo_of_gurukulam_1345_e918c5d7.png';
 export const SWAMI_PORTRAIT_URL = '/assets/report-card/swami.png';

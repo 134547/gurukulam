@@ -492,7 +492,7 @@ export const ReportsDashboardCharts: React.FC<ReportsDashboardChartsProps> = ({
               </span>
             </div>
             {charts.classBreakdown.every((c) => c.feeExpected === 0 && c.feeCollected === 0) ? (
-              <ChartEmptyState text="Configure Class Fees in Dashboard to view Collected vs Pending analysis." />
+              <ChartEmptyState text="Configure Class Fees in Settings > Fees & Payment to view Collected vs Pending analysis." />
             ) : (
               <div className="w-full h-[230px]">
                 <ResponsiveContainer width="100%" height="100%">

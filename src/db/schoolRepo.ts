@@ -2362,7 +2362,7 @@ export async function deleteUploadedPdfRecord(
   }
 }
 
-// ---------- SUPER ADMIN FEES STORAGE (PRIVATE SUPABASE BUCKET) ----------
+// ---------- SUPER ADMIN FEES STORAGE (SUPABASE SQL TABLES + STORAGE FALLBACK) ----------
 
 const CLASS_FEES_STORAGE_PATH = 'fees/class-fees.json';
 const STUDENT_FEES_STORAGE_PATH = 'fees/student-fees.json';
@@ -2373,6 +2373,19 @@ function enqueueFeesWrite<T>(task: () => Promise<T>): Promise<T> {
   const next = feesWriteQueue.then(task, task);
   feesWriteQueue = next.catch(() => {});
   return next;
+}
+
+function isMissingTableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; message?: string };
+  const code = String(e.code || '');
+  const msg = String(e.message || '').toLowerCase();
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist')
+  );
 }
 
 async function readFeeJsonArray<T>(storagePath: string): Promise<T[]> {
@@ -2403,25 +2416,100 @@ async function writeFeeJsonArray<T>(storagePath: string, list: T[]): Promise<voi
   if (error) throw error;
 }
 
+function normalizeClassFeeItem(item: Partial<ClassFeeConfig>): ClassFeeConfig {
+  return {
+    className: normalizeClassName(String(item.className ?? '')),
+    monthlyFee: Number.isFinite(Number(item.monthlyFee)) ? Math.max(0, Number(item.monthlyFee)) : 0,
+    annualFee: Number.isFinite(Number(item.annualFee)) ? Math.max(0, Number(item.annualFee)) : 0,
+    totalFee: Number.isFinite(Number(item.totalFee)) ? Math.max(0, Number(item.totalFee)) : 0,
+    notes: sanitizeStr(item.notes ?? '', 180),
+    updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
+  };
+}
+
+function normalizeStudentFeeItem(item: Partial<StudentFeeRecord>): StudentFeeRecord {
+  const payments = Array.isArray(item.payments) ? item.payments : [];
+  const recomputedPaid = payments.reduce(
+    (sum, p) => sum + (Number.isFinite(Number(p.amount)) ? Math.max(0, Number(p.amount)) : 0),
+    0
+  );
+  return {
+    studentId: String(item.studentId ?? ''),
+    customTotalFee:
+      item.customTotalFee !== null &&
+      item.customTotalFee !== undefined &&
+      Number.isFinite(Number(item.customTotalFee))
+        ? Math.max(0, Number(item.customTotalFee))
+        : null,
+    discount: Number.isFinite(Number(item.discount)) ? Math.max(0, Number(item.discount)) : 0,
+    paidAmount: Math.round(recomputedPaid * 100) / 100,
+    note: sanitizeStr(item.note ?? '', 200),
+    payments,
+    updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
+  };
+}
+
 async function clearStudentFeesStorage(): Promise<void> {
   await enqueueFeesWrite(async () => {
+    const supabase = getSupabaseClient();
+    try {
+      await supabase.from('fee_payments').delete().neq('id', '');
+    } catch {
+      // Ignore if optional table not yet created
+    }
+    try {
+      await supabase.from('student_fees').delete().neq('student_id', '');
+    } catch {
+      // Ignore if optional table not yet created
+    }
     await writeFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH, []);
   });
 }
 
 export async function listClassFees(): Promise<ClassFeeConfig[]> {
   try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.from('class_fees').select('*');
+    if (!error && Array.isArray(data)) {
+      if (data.length > 0) {
+        return data.map((row) =>
+          normalizeClassFeeItem({
+            className: row.class_name,
+            monthlyFee: Number(row.monthly_fee),
+            annualFee: Number(row.annual_fee),
+            totalFee: Number(row.total_fee),
+            notes: row.notes,
+            updatedAt: row.updated_at,
+          })
+        );
+      }
+      // Auto-migrate legacy storage JSON into SQL table if present
+      const legacy = await readFeeJsonArray<ClassFeeConfig>(CLASS_FEES_STORAGE_PATH);
+      const validLegacy = legacy
+        .filter((item) => item && typeof item.className === 'string' && item.className.trim().length > 0)
+        .map(normalizeClassFeeItem);
+      if (validLegacy.length > 0) {
+        await supabase.from('class_fees').upsert(
+          validLegacy.map((c) => ({
+            class_name: c.className,
+            monthly_fee: c.monthlyFee,
+            annual_fee: c.annualFee,
+            total_fee: c.totalFee,
+            notes: c.notes ?? '',
+            updated_at: c.updatedAt || nowLabel(),
+          }))
+        );
+      }
+      return validLegacy;
+    }
+    if (error && !isMissingTableError(error)) {
+      console.error('listClassFees SQL warning:', error);
+    }
     const list = await readFeeJsonArray<ClassFeeConfig>(CLASS_FEES_STORAGE_PATH);
     return list
       .filter((item) => item && typeof item.className === 'string' && item.className.trim().length > 0)
-      .map((item) => ({
-        className: normalizeClassName(item.className),
-        monthlyFee: Number.isFinite(Number(item.monthlyFee)) ? Math.max(0, Number(item.monthlyFee)) : 0,
-        annualFee: Number.isFinite(Number(item.annualFee)) ? Math.max(0, Number(item.annualFee)) : 0,
-        totalFee: Number.isFinite(Number(item.totalFee)) ? Math.max(0, Number(item.totalFee)) : 0,
-        notes: sanitizeStr(item.notes ?? '', 180),
-        updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
-      }));
+      .map(normalizeClassFeeItem);
   } catch (err) {
     console.error('listClassFees non-fatal fallback:', err);
     return [];
@@ -2431,14 +2519,12 @@ export async function listClassFees(): Promise<ClassFeeConfig[]> {
 export async function upsertClassFees(items: ClassFeeConfig[]): Promise<ClassFeeConfig[]> {
   return enqueueFeesWrite(async () => {
     try {
-      const existing = await readFeeJsonArray<ClassFeeConfig>(CLASS_FEES_STORAGE_PATH);
+      const existing = await listClassFees();
       const map = new Map<string, ClassFeeConfig>();
       for (const item of existing) {
-        if (item && typeof item.className === 'string' && item.className.trim()) {
-          const norm = normalizeClassName(item.className);
-          map.set(norm, { ...item, className: norm });
-        }
+        if (item.className) map.set(item.className, item);
       }
+      const stamp = nowLabel();
       for (const nextItem of items) {
         const norm = normalizeClassName(nextItem.className);
         if (!norm) continue;
@@ -2448,10 +2534,28 @@ export async function upsertClassFees(items: ClassFeeConfig[]): Promise<ClassFee
           annualFee: nextItem.annualFee,
           totalFee: nextItem.totalFee,
           notes: sanitizeStr(nextItem.notes ?? '', 180),
-          updatedAt: nowLabel(),
+          updatedAt: stamp,
         });
       }
       const merged = Array.from(map.values());
+
+      // Persist to Supabase SQL table if created
+      const supabase = getSupabaseClient();
+      const { error: sqlErr } = await supabase.from('class_fees').upsert(
+        merged.map((c) => ({
+          class_name: c.className,
+          monthly_fee: c.monthlyFee,
+          annual_fee: c.annualFee,
+          total_fee: c.totalFee,
+          notes: c.notes ?? '',
+          updated_at: c.updatedAt || stamp,
+        }))
+      );
+      if (sqlErr && !isMissingTableError(sqlErr)) {
+        console.error('upsertClassFees SQL error:', sqlErr);
+      }
+
+      // Mirror to private bucket JSON for resilience
       await writeFeeJsonArray(CLASS_FEES_STORAGE_PATH, merged);
       return merged;
     } catch (err) {
@@ -2462,34 +2566,105 @@ export async function upsertClassFees(items: ClassFeeConfig[]): Promise<ClassFee
 
 export async function listStudentFees(): Promise<StudentFeeRecord[]> {
   try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.from('student_fees').select('*');
+    if (!error && Array.isArray(data)) {
+      if (data.length > 0) {
+        return data.map((row) =>
+          normalizeStudentFeeItem({
+            studentId: row.student_id,
+            customTotalFee: row.custom_total_fee !== null ? Number(row.custom_total_fee) : null,
+            discount: Number(row.discount),
+            paidAmount: Number(row.paid_amount),
+            note: row.note,
+            payments: Array.isArray(row.payments) ? row.payments : [],
+            updatedAt: row.updated_at,
+          })
+        );
+      }
+      // Auto-migrate legacy storage JSON into SQL table if present
+      const legacy = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+      const validLegacy = legacy
+        .filter((item) => item && typeof item.studentId === 'string' && item.studentId.trim().length > 0)
+        .map(normalizeStudentFeeItem);
+      if (validLegacy.length > 0) {
+        await supabase.from('student_fees').upsert(
+          validLegacy.map((s) => ({
+            student_id: s.studentId,
+            custom_total_fee: s.customTotalFee ?? null,
+            discount: s.discount,
+            paid_amount: s.paidAmount,
+            note: s.note ?? '',
+            payments: s.payments,
+            updated_at: s.updatedAt || nowLabel(),
+          }))
+        );
+      }
+      return validLegacy;
+    }
+    if (error && !isMissingTableError(error)) {
+      console.error('listStudentFees SQL warning:', error);
+    }
     const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
     return list
       .filter((item) => item && typeof item.studentId === 'string' && item.studentId.trim().length > 0)
-      .map((item) => {
-        const payments = Array.isArray(item.payments) ? item.payments : [];
-        const recomputedPaid = payments.reduce(
-          (sum, p) => sum + (Number.isFinite(Number(p.amount)) ? Math.max(0, Number(p.amount)) : 0),
-          0
-        );
-        return {
-          studentId: String(item.studentId),
-          customTotalFee:
-            item.customTotalFee !== null &&
-            item.customTotalFee !== undefined &&
-            Number.isFinite(Number(item.customTotalFee))
-              ? Math.max(0, Number(item.customTotalFee))
-              : null,
-          discount: Number.isFinite(Number(item.discount)) ? Math.max(0, Number(item.discount)) : 0,
-          paidAmount: Math.round(recomputedPaid * 100) / 100,
-          note: sanitizeStr(item.note ?? '', 200),
-          payments,
-          updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
-        };
-      });
+      .map(normalizeStudentFeeItem);
   } catch (err) {
     console.error('listStudentFees non-fatal fallback:', err);
     return [];
   }
+}
+
+async function persistStudentFeeRow(
+  updated: StudentFeeRecord,
+  list: StudentFeeRecord[],
+  newPayment?: FeePaymentEntry,
+  deletedPaymentId?: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  const { error: sqlErr } = await supabase.from('student_fees').upsert({
+    student_id: updated.studentId,
+    custom_total_fee: updated.customTotalFee ?? null,
+    discount: updated.discount,
+    paid_amount: updated.paidAmount,
+    note: updated.note ?? '',
+    payments: updated.payments,
+    updated_at: updated.updatedAt || nowLabel(),
+  });
+  if (sqlErr && !isMissingTableError(sqlErr)) {
+    console.error('persistStudentFeeRow SQL error:', sqlErr);
+  }
+
+  if (newPayment) {
+    const { error: payErr } = await supabase.from('fee_payments').upsert({
+      id: newPayment.id,
+      student_id: updated.studentId,
+      amount: newPayment.amount,
+      payment_date: newPayment.date,
+      month_label: newPayment.monthLabel || '',
+      mode: newPayment.mode || 'Cash',
+      receipt_no: newPayment.receiptNo || '',
+      note: newPayment.note || '',
+      recorded_by: newPayment.recordedBy || '',
+      created_at: nowLabel(),
+    });
+    if (payErr && !isMissingTableError(payErr)) {
+      console.error('fee_payments upsert warning:', payErr);
+    }
+  }
+
+  if (deletedPaymentId) {
+    const { error: delErr } = await supabase
+      .from('fee_payments')
+      .delete()
+      .eq('id', deletedPaymentId);
+    if (delErr && !isMissingTableError(delErr)) {
+      console.error('fee_payments delete warning:', delErr);
+    }
+  }
+
+  await writeFeeJsonArray(STUDENT_FEES_STORAGE_PATH, list);
 }
 
 export async function recordStudentFeePayment(
@@ -2499,7 +2674,7 @@ export async function recordStudentFeePayment(
 ): Promise<StudentFeeRecord> {
   return enqueueFeesWrite(async () => {
     try {
-      const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+      const list = await listStudentFees();
       const idx = list.findIndex((r) => r.studentId === studentId);
       const prev: StudentFeeRecord =
         idx >= 0
@@ -2550,7 +2725,7 @@ export async function recordStudentFeePayment(
         list.push(updated);
       }
 
-      await writeFeeJsonArray(STUDENT_FEES_STORAGE_PATH, list);
+      await persistStudentFeeRow(updated, list, payment);
       return updated;
     } catch (err) {
       wrapDbError('recordStudentFeePayment', err);
@@ -2564,7 +2739,7 @@ export async function updateStudentFeePlan(
 ): Promise<StudentFeeRecord> {
   return enqueueFeesWrite(async () => {
     try {
-      const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+      const list = await listStudentFees();
       const idx = list.findIndex((r) => r.studentId === studentId);
       const prevPayments = idx >= 0 && Array.isArray(list[idx].payments) ? list[idx].payments : [];
       const paidAmount =
@@ -2591,7 +2766,7 @@ export async function updateStudentFeePlan(
         list.push(updated);
       }
 
-      await writeFeeJsonArray(STUDENT_FEES_STORAGE_PATH, list);
+      await persistStudentFeeRow(updated, list);
       return updated;
     } catch (err) {
       wrapDbError('updateStudentFeePlan', err);
@@ -2605,7 +2780,7 @@ export async function deleteStudentFeePayment(
 ): Promise<{ record: StudentFeeRecord | null; removed: FeePaymentEntry | null }> {
   return enqueueFeesWrite(async () => {
     try {
-      const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+      const list = await listStudentFees();
       const idx = list.findIndex((r) => r.studentId === studentId);
       if (idx < 0) return { record: null, removed: null };
 
@@ -2630,7 +2805,7 @@ export async function deleteStudentFeePayment(
         updatedAt: nowLabel(),
       };
       list[idx] = updated;
-      await writeFeeJsonArray(STUDENT_FEES_STORAGE_PATH, list);
+      await persistStudentFeeRow(updated, list, undefined, paymentId);
       return { record: updated, removed };
     } catch (err) {
       wrapDbError('deleteStudentFeePayment', err);
@@ -2638,9 +2813,10 @@ export async function deleteStudentFeePayment(
   });
 }
 
-// ---------- PORTAL ERP SETTINGS STORAGE (20 MODULES — PRIVATE SUPABASE BUCKET) ----------
+// ---------- PORTAL ERP SETTINGS STORAGE (20 MODULES — SQL TABLE + STORAGE FALLBACK) ----------
 
 const PORTAL_SETTINGS_STORAGE_PATH = 'settings/portal-settings.json';
+const PORTAL_SETTINGS_ROW_ID = 'portal_settings_default';
 let settingsWriteQueue: Promise<unknown> = Promise.resolve();
 
 function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
@@ -2654,8 +2830,21 @@ export async function getPortalSettings(
 ): Promise<PortalSettingsConfig> {
   try {
     await ensureSchoolInitialized();
-    await ensureResultPdfBucket();
     const supabase = getSupabaseClient();
+    const { data: row, error: sqlErr } = await supabase
+      .from('portal_settings')
+      .select('config')
+      .eq('id', PORTAL_SETTINGS_ROW_ID)
+      .maybeSingle();
+
+    if (!sqlErr && row && row.config && typeof row.config === 'object') {
+      return mergePortalSettingsWithDefaults(
+        row.config as Partial<PortalSettingsConfig>,
+        schoolSettings
+      );
+    }
+
+    await ensureResultPdfBucket();
     const { data, error } = await supabase.storage
       .from(RESULT_PDF_BUCKET)
       .download(PORTAL_SETTINGS_STORAGE_PATH);
@@ -2663,7 +2852,18 @@ export async function getPortalSettings(
       return mergePortalSettingsWithDefaults(null, schoolSettings);
     }
     const parsed = JSON.parse(await data.text()) as Partial<PortalSettingsConfig>;
-    return mergePortalSettingsWithDefaults(parsed, schoolSettings);
+    const merged = mergePortalSettingsWithDefaults(parsed, schoolSettings);
+
+    // Auto-migrate legacy storage JSON into portal_settings SQL table if table exists
+    if (!sqlErr) {
+      await supabase.from('portal_settings').upsert({
+        id: PORTAL_SETTINGS_ROW_ID,
+        config: merged,
+        updated_by: merged.updatedBy || 'Admin',
+        updated_at: merged.updatedAt || nowLabel(),
+      });
+    }
+    return merged;
   } catch (err) {
     console.error('getPortalSettings non-fatal fallback:', err);
     return mergePortalSettingsWithDefaults(null, schoolSettings);
@@ -2679,11 +2879,24 @@ export async function savePortalSettings(
       await ensureSchoolInitialized();
       await ensureResultPdfBucket();
       const supabase = getSupabaseClient();
+      const stamp = nowLabel();
+      const actor = sanitizeStr(updatedBy, 80) || 'Admin';
       const stamped: PortalSettingsConfig = {
         ...config,
-        updatedAt: nowLabel(),
-        updatedBy: sanitizeStr(updatedBy, 80) || 'Admin',
+        updatedAt: stamp,
+        updatedBy: actor,
       };
+
+      const { error: sqlErr } = await supabase.from('portal_settings').upsert({
+        id: PORTAL_SETTINGS_ROW_ID,
+        config: stamped,
+        updated_by: actor,
+        updated_at: stamp,
+      });
+      if (sqlErr && !isMissingTableError(sqlErr)) {
+        console.error('savePortalSettings SQL warning:', sqlErr);
+      }
+
       const buf = Buffer.from(JSON.stringify(stamped), 'utf8');
       const { error } = await supabase.storage
         .from(RESULT_PDF_BUCKET)

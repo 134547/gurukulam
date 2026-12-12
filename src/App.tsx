@@ -494,14 +494,11 @@ function SchoolPortalApp() {
               teacherAttendance={teacherAttendance}
               exams={exams}
               settings={settings}
-              classFees={classFees}
-              studentFees={studentFees}
               seeding={seeding}
               onNavigate={setActiveTab}
               onCreateResult={handleCreateResult}
               onOpenResult={handleEditResult}
               onSeedSampleData={handleSeedSampleData}
-              onRefreshData={refreshData}
             />
           )}
 
