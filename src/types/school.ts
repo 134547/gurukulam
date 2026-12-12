@@ -248,6 +248,39 @@ export interface UploadedResultPdfRecord {
   subjectsCount: number;
 }
 
+export type FeePaymentMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Other';
+
+export interface ClassFeeConfig {
+  className: string;
+  monthlyFee: number;
+  annualFee: number;
+  totalFee: number;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export interface FeePaymentEntry {
+  id: string;
+  amount: number;
+  date: string;
+  monthLabel: string;
+  mode: FeePaymentMode;
+  receiptNo?: string;
+  note?: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface StudentFeeRecord {
+  studentId: string;
+  customTotalFee: number | null;
+  discount: number;
+  paidAmount: number;
+  note?: string;
+  payments: FeePaymentEntry[];
+  updatedAt?: string;
+}
+
 export interface SchoolBootstrapData {
   settings: SchoolSettings;
   classes: SchoolClass[];
@@ -260,6 +293,8 @@ export interface SchoolBootstrapData {
   attendance: AttendanceRecord[];
   logs: ActivityLogRecord[];
   classAdmins: ClassAdminAccount[];
+  classFees?: ClassFeeConfig[];
+  studentFees?: StudentFeeRecord[];
 }
 
 export const DEFAULT_SUBJECT_NAMES: string[] = [

@@ -3,13 +3,17 @@ import {
   AttendanceRecord,
   AuthUser,
   ClassAdminAccount,
+  ClassFeeConfig,
   ExaminationRecord,
+  FeePaymentEntry,
+  FeePaymentMode,
   normalizeClassName,
   ResultCardRecord,
   sanitizeStr,
   SchoolBootstrapData,
   SchoolClass,
   SchoolSettings,
+  StudentFeeRecord,
   StudentRecord,
   SubjectConfig,
   TeacherAttendanceRecord,
@@ -391,6 +395,68 @@ export function seedSampleDataApi(): Promise<{ ok: boolean }> {
 
 export function resetAllDataApi(): Promise<{ ok: boolean }> {
   return apiRequest<{ ok: boolean }>('/api/admin/reset-data', { method: 'POST' });
+}
+
+export function saveClassFeesApi(
+  items: Array<{
+    className: string;
+    monthlyFee: number;
+    annualFee: number;
+    totalFee: number;
+    notes?: string;
+  }>
+): Promise<{ classFees: ClassFeeConfig[] }> {
+  return apiRequest<{ classFees: ClassFeeConfig[] }>('/api/fees/class', {
+    method: 'PUT',
+    body: JSON.stringify({ items }),
+  });
+}
+
+export function recordStudentFeePaymentApi(payload: {
+  studentId: string;
+  amount: number;
+  date: string;
+  monthLabel: string;
+  mode: FeePaymentMode;
+  receiptNo?: string;
+  note?: string;
+  customTotalFee?: number | null;
+  discount?: number;
+  planNote?: string;
+}): Promise<{ record: StudentFeeRecord; payment: FeePaymentEntry }> {
+  return apiRequest<{ record: StudentFeeRecord; payment: FeePaymentEntry }>('/api/fees/payment', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateStudentFeePlanApi(
+  studentId: string,
+  payload: {
+    customTotalFee: number | null;
+    discount: number;
+    note?: string;
+  }
+): Promise<{ record: StudentFeeRecord }> {
+  return apiRequest<{ record: StudentFeeRecord }>(
+    `/api/fees/student/${encodeURIComponent(studentId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function deleteStudentFeePaymentApi(
+  studentId: string,
+  paymentId: string
+): Promise<{ ok: boolean; record: StudentFeeRecord | null }> {
+  return apiRequest<{ ok: boolean; record: StudentFeeRecord | null }>(
+    `/api/fees/payment/${encodeURIComponent(studentId)}/${encodeURIComponent(paymentId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }
 
 function normalizeHeaderCell(raw: unknown): string {

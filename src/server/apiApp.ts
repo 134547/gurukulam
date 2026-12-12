@@ -6,9 +6,13 @@ import type {
   AttendanceRecord,
   AuthUser,
   ClassAdminAccount,
+  ClassFeeConfig,
   ExaminationRecord,
+  FeePaymentEntry,
+  FeePaymentMode,
   ResultCardRecord,
   SchoolClass,
+  StudentFeeRecord,
   StudentRecord,
   SubjectConfig,
   SubjectMark,
@@ -44,6 +48,7 @@ import {
   deleteResultById,
   deleteStudentAttendanceById,
   deleteStudentById,
+  deleteStudentFeePayment,
   deleteStudentsByIds,
   deleteTeacherAttendanceById,
   deleteTeacherById,
@@ -68,10 +73,12 @@ import {
   insertTeacherAttendanceRecord,
   listActivityLogs,
   listClassAdmins,
+  listClassFees,
   listClasses,
   listExams,
   listResults,
   listStudentAttendance,
+  listStudentFees,
   listStudents,
   listTeacherAttendance,
   listTeachers,
@@ -79,14 +86,17 @@ import {
   makeSafeId,
   nowLabel,
   recalculateRollNumbersByMarks,
+  recordStudentFeePayment,
   resetSchoolRecords,
   saveSettings,
   saveUploadedPdfRecord,
   updateClassAdminRecord,
+  updateStudentFeePlan,
   updateSuperAdmin,
   updateTeacherAttendanceStatus,
   updateUserPassword,
   upsertClass,
+  upsertClassFees,
   upsertExam,
   upsertResult,
   upsertStudent,
@@ -930,6 +940,8 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       attendanceList,
       logsList,
       classAdminsList,
+      classFeesList,
+      studentFeesList,
     ] = await Promise.all([
       getSettings(),
       listClasses(),
@@ -941,6 +953,8 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       listStudentAttendance(),
       listActivityLogs(200),
       isSuper ? listClassAdmins() : Promise.resolve([]),
+      isSuper ? listClassFees() : Promise.resolve([]),
+      isSuper ? listStudentFees() : Promise.resolve([]),
     ]);
 
     const scopedStudents = isSuper
@@ -972,6 +986,8 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
         ? logsList
         : logsList.filter((l) => l.actorName === user.name || l.actorName === user.classTeacherName),
       classAdmins: isSuper ? classAdminsList.map(toPublicClassAdmin) : [],
+      classFees: isSuper ? classFeesList : [],
+      studentFees: isSuper ? studentFeesList : [],
     });
   } catch (err) {
     sendRouteError(res, 'GET /api/school/bootstrap', err);
@@ -3122,6 +3138,221 @@ app.post('/api/admin/reset-data', requireAuth, requireSuperAdmin, async (req: Au
     sendRouteError(res, 'POST /api/admin/reset-data', err);
   }
 });
+
+// ---------- SUPER ADMIN FEES MANAGEMENT ----------
+
+const ALLOWED_FEE_MODES: readonly FeePaymentMode[] = [
+  'Cash',
+  'UPI',
+  'Bank Transfer',
+  'Cheque',
+  'Other',
+];
+
+function sanitizeFeeAmount(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.min(10_000_000, Math.round(num * 100) / 100);
+}
+
+app.put('/api/fees/class', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    const rawItems: unknown[] = Array.isArray(body.items) ? body.items : [body];
+    if (rawItems.length === 0 || rawItems.length > 50) {
+      res.status(400).json({ error: 'Provide between 1 and 50 class fee entries.' });
+      return;
+    }
+
+    const sanitized: ClassFeeConfig[] = [];
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== 'object') continue;
+      const obj = raw as Record<string, unknown>;
+      const className = normalizeClassName(String(obj.className || ''));
+      if (!className) continue;
+      const monthlyFee = sanitizeFeeAmount(obj.monthlyFee);
+      const annualFee = sanitizeFeeAmount(obj.annualFee);
+      const rawTotal = obj.totalFee;
+      const totalFee =
+        rawTotal !== undefined && rawTotal !== null && rawTotal !== ''
+          ? sanitizeFeeAmount(rawTotal)
+          : Math.min(10_000_000, Math.round((monthlyFee * 12 + annualFee) * 100) / 100);
+      sanitized.push({
+        className,
+        monthlyFee,
+        annualFee,
+        totalFee,
+        notes: sanitizeStr(String(obj.notes ?? ''), 180),
+      });
+    }
+
+    if (sanitized.length === 0) {
+      res.status(400).json({ error: 'Valid class name is required.' });
+      return;
+    }
+
+    const classFees = await upsertClassFees(sanitized);
+    await appendActivityLog(
+      req.authUser!.name,
+      'Updated Class Fees',
+      'Fees',
+      sanitized.length === 1
+        ? `Set ${sanitized[0].className} fee: ₹${sanitized[0].monthlyFee}/mo, Total ₹${sanitized[0].totalFee}`
+        : `Updated fee structure for ${sanitized.length} classes`
+    );
+    res.json({ classFees });
+  } catch (err) {
+    sendRouteError(res, 'PUT /api/fees/class', err);
+  }
+});
+
+app.post('/api/fees/payment', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    const studentId = sanitizeStr(String(body.studentId || ''), 120);
+    if (!studentId) {
+      res.status(400).json({ error: 'Student ID is required.' });
+      return;
+    }
+
+    const student = await getStudentById(studentId);
+    if (!student) {
+      res.status(404).json({ error: 'Student not found.' });
+      return;
+    }
+
+    const amount = sanitizeFeeAmount(body.amount);
+    if (amount <= 0) {
+      res.status(400).json({ error: 'Payment amount must be greater than ₹0.' });
+      return;
+    }
+
+    const rawMode = String(body.mode || 'Cash');
+    const mode: FeePaymentMode = (ALLOWED_FEE_MODES as readonly string[]).includes(rawMode)
+      ? (rawMode as FeePaymentMode)
+      : 'Cash';
+
+    const rawDate = String(body.date || '');
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayIsoDate();
+
+    const payment: FeePaymentEntry = {
+      id: makeSafeId('feepay'),
+      amount,
+      date,
+      monthLabel: sanitizeStr(String(body.monthLabel || 'Tuition Fee'), 80) || 'Tuition Fee',
+      mode,
+      receiptNo: sanitizeStr(String(body.receiptNo || ''), 60),
+      note: sanitizeStr(String(body.note || ''), 180),
+      recordedBy: req.authUser!.name,
+      recordedAt: nowLabel(),
+    };
+
+    const planOverride: { customTotalFee?: number | null; discount?: number; note?: string } = {};
+    if (body.customTotalFee !== undefined) {
+      planOverride.customTotalFee =
+        body.customTotalFee === null || body.customTotalFee === ''
+          ? null
+          : sanitizeFeeAmount(body.customTotalFee);
+    }
+    if (body.discount !== undefined) {
+      planOverride.discount = sanitizeFeeAmount(body.discount);
+    }
+    if (body.planNote !== undefined) {
+      planOverride.note = sanitizeStr(String(body.planNote || ''), 200);
+    }
+
+    const record: StudentFeeRecord = await recordStudentFeePayment(
+      student.id,
+      payment,
+      Object.keys(planOverride).length > 0 ? planOverride : undefined
+    );
+
+    await appendActivityLog(
+      req.authUser!.name,
+      'Recorded Fee Payment',
+      'Fees',
+      `Received ₹${amount} from ${student.name} (${student.className}) via ${mode} (${payment.monthLabel})`
+    );
+    res.json({ record, payment });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/fees/payment', err);
+  }
+});
+
+app.put('/api/fees/student/:studentId', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+    if (!studentId) {
+      res.status(400).json({ error: 'Student ID is required.' });
+      return;
+    }
+
+    const student = await getStudentById(studentId);
+    if (!student) {
+      res.status(404).json({ error: 'Student not found.' });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const customTotalFee =
+      body.customTotalFee === null || body.customTotalFee === undefined || body.customTotalFee === ''
+        ? null
+        : sanitizeFeeAmount(body.customTotalFee);
+    const discount = sanitizeFeeAmount(body.discount);
+    const note = sanitizeStr(String(body.note || ''), 200);
+
+    const record = await updateStudentFeePlan(student.id, {
+      customTotalFee,
+      discount,
+      note,
+    });
+
+    await appendActivityLog(
+      req.authUser!.name,
+      'Updated Student Fee Plan',
+      'Fees',
+      `Updated fee plan for ${student.name} (${student.className}) — Discount ₹${discount}${
+        customTotalFee !== null ? `, Custom Fee ₹${customTotalFee}` : ''
+      }`
+    );
+    res.json({ record });
+  } catch (err) {
+    sendRouteError(res, 'PUT /api/fees/student/:studentId', err);
+  }
+});
+
+app.delete(
+  '/api/fees/payment/:studentId/:paymentId',
+  requireAuth,
+  requireSuperAdmin,
+  async (req: AuthedRequest, res) => {
+    try {
+      const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+      const paymentId = sanitizeStr(String(req.params.paymentId || ''), 120);
+      if (!studentId || !paymentId) {
+        res.status(400).json({ error: 'Student ID and payment ID are required.' });
+        return;
+      }
+
+      const student = await getStudentById(studentId);
+      const { record, removed } = await deleteStudentFeePayment(studentId, paymentId);
+      if (!removed) {
+        res.status(404).json({ error: 'Fee payment entry not found.' });
+        return;
+      }
+
+      await appendActivityLog(
+        req.authUser!.name,
+        'Deleted Fee Payment',
+        'Fees',
+        `Removed ₹${removed.amount} payment (${removed.monthLabel}) for ${student?.name || studentId}`
+      );
+      res.json({ ok: true, record });
+    } catch (err) {
+      sendRouteError(res, 'DELETE /api/fees/payment/:studentId/:paymentId', err);
+    }
+  }
+);
 
 // Catch unknown API endpoints with JSON 404 instead of SPA HTML
 app.all('/api/*', (_req, res) => {

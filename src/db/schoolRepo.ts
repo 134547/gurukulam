@@ -7,12 +7,15 @@ import type {
   AttendanceEntry,
   AttendanceRecord,
   ClassAdminAccount,
+  ClassFeeConfig,
   ExaminationRecord,
+  FeePaymentEntry,
   GradeValue,
   PassStatus,
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
+  StudentFeeRecord,
   StudentRecord,
   SubjectConfig,
   SubjectMark,
@@ -2186,6 +2189,9 @@ export async function resetSchoolRecords(): Promise<void> {
       { onConflict: 'id', ignoreDuplicates: true }
     );
     if (exErr) throw exErr;
+    await clearStudentFeesStorage().catch(() => {
+      // Non-fatal if storage bucket has no fees file yet
+    });
   } catch (err) {
     wrapDbError('resetSchoolRecords', err);
   }
@@ -2353,4 +2359,281 @@ export async function deleteUploadedPdfRecord(
     wrapDbError('deleteUploadedPdfRecord', err);
   }
 }
+
+// ---------- SUPER ADMIN FEES STORAGE (PRIVATE SUPABASE BUCKET) ----------
+
+const CLASS_FEES_STORAGE_PATH = 'fees/class-fees.json';
+const STUDENT_FEES_STORAGE_PATH = 'fees/student-fees.json';
+
+let feesWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueFeesWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = feesWriteQueue.then(task, task);
+  feesWriteQueue = next.catch(() => {});
+  return next;
+}
+
+async function readFeeJsonArray<T>(storagePath: string): Promise<T[]> {
+  await ensureSchoolInitialized();
+  await ensureResultPdfBucket();
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.storage.from(RESULT_PDF_BUCKET).download(storagePath);
+  if (error || !data) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(await data.text());
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeFeeJsonArray<T>(storagePath: string, list: T[]): Promise<void> {
+  await ensureSchoolInitialized();
+  await ensureResultPdfBucket();
+  const supabase = getSupabaseClient();
+  const buf = Buffer.from(JSON.stringify(list), 'utf8');
+  const { error } = await supabase.storage.from(RESULT_PDF_BUCKET).upload(storagePath, buf, {
+    contentType: 'application/json',
+    upsert: true,
+  });
+  if (error) throw error;
+}
+
+async function clearStudentFeesStorage(): Promise<void> {
+  await enqueueFeesWrite(async () => {
+    await writeFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH, []);
+  });
+}
+
+export async function listClassFees(): Promise<ClassFeeConfig[]> {
+  try {
+    const list = await readFeeJsonArray<ClassFeeConfig>(CLASS_FEES_STORAGE_PATH);
+    return list
+      .filter((item) => item && typeof item.className === 'string' && item.className.trim().length > 0)
+      .map((item) => ({
+        className: normalizeClassName(item.className),
+        monthlyFee: Number.isFinite(Number(item.monthlyFee)) ? Math.max(0, Number(item.monthlyFee)) : 0,
+        annualFee: Number.isFinite(Number(item.annualFee)) ? Math.max(0, Number(item.annualFee)) : 0,
+        totalFee: Number.isFinite(Number(item.totalFee)) ? Math.max(0, Number(item.totalFee)) : 0,
+        notes: sanitizeStr(item.notes ?? '', 180),
+        updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
+      }));
+  } catch (err) {
+    console.error('listClassFees non-fatal fallback:', err);
+    return [];
+  }
+}
+
+export async function upsertClassFees(items: ClassFeeConfig[]): Promise<ClassFeeConfig[]> {
+  return enqueueFeesWrite(async () => {
+    try {
+      const existing = await readFeeJsonArray<ClassFeeConfig>(CLASS_FEES_STORAGE_PATH);
+      const map = new Map<string, ClassFeeConfig>();
+      for (const item of existing) {
+        if (item && typeof item.className === 'string' && item.className.trim()) {
+          const norm = normalizeClassName(item.className);
+          map.set(norm, { ...item, className: norm });
+        }
+      }
+      for (const nextItem of items) {
+        const norm = normalizeClassName(nextItem.className);
+        if (!norm) continue;
+        map.set(norm, {
+          className: norm,
+          monthlyFee: nextItem.monthlyFee,
+          annualFee: nextItem.annualFee,
+          totalFee: nextItem.totalFee,
+          notes: sanitizeStr(nextItem.notes ?? '', 180),
+          updatedAt: nowLabel(),
+        });
+      }
+      const merged = Array.from(map.values());
+      await writeFeeJsonArray(CLASS_FEES_STORAGE_PATH, merged);
+      return merged;
+    } catch (err) {
+      wrapDbError('upsertClassFees', err);
+    }
+  });
+}
+
+export async function listStudentFees(): Promise<StudentFeeRecord[]> {
+  try {
+    const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+    return list
+      .filter((item) => item && typeof item.studentId === 'string' && item.studentId.trim().length > 0)
+      .map((item) => {
+        const payments = Array.isArray(item.payments) ? item.payments : [];
+        const recomputedPaid = payments.reduce(
+          (sum, p) => sum + (Number.isFinite(Number(p.amount)) ? Math.max(0, Number(p.amount)) : 0),
+          0
+        );
+        return {
+          studentId: String(item.studentId),
+          customTotalFee:
+            item.customTotalFee !== null &&
+            item.customTotalFee !== undefined &&
+            Number.isFinite(Number(item.customTotalFee))
+              ? Math.max(0, Number(item.customTotalFee))
+              : null,
+          discount: Number.isFinite(Number(item.discount)) ? Math.max(0, Number(item.discount)) : 0,
+          paidAmount: Math.round(recomputedPaid * 100) / 100,
+          note: sanitizeStr(item.note ?? '', 200),
+          payments,
+          updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
+        };
+      });
+  } catch (err) {
+    console.error('listStudentFees non-fatal fallback:', err);
+    return [];
+  }
+}
+
+export async function recordStudentFeePayment(
+  studentId: string,
+  payment: FeePaymentEntry,
+  planOverride?: { customTotalFee?: number | null; discount?: number; note?: string }
+): Promise<StudentFeeRecord> {
+  return enqueueFeesWrite(async () => {
+    try {
+      const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+      const idx = list.findIndex((r) => r.studentId === studentId);
+      const prev: StudentFeeRecord =
+        idx >= 0
+          ? {
+              ...list[idx],
+              payments: Array.isArray(list[idx].payments) ? [...list[idx].payments] : [],
+            }
+          : {
+              studentId,
+              customTotalFee: null,
+              discount: 0,
+              paidAmount: 0,
+              note: '',
+              payments: [],
+            };
+
+      const nextPayments = [payment, ...prev.payments].slice(0, 200);
+      const paidAmount =
+        Math.round(
+          nextPayments.reduce(
+            (sum, p) => sum + (Number.isFinite(Number(p.amount)) ? Math.max(0, Number(p.amount)) : 0),
+            0
+          ) * 100
+        ) / 100;
+
+      const updated: StudentFeeRecord = {
+        studentId,
+        customTotalFee:
+          planOverride && planOverride.customTotalFee !== undefined
+            ? planOverride.customTotalFee
+            : prev.customTotalFee ?? null,
+        discount:
+          planOverride && planOverride.discount !== undefined
+            ? planOverride.discount
+            : prev.discount ?? 0,
+        note:
+          planOverride && planOverride.note !== undefined
+            ? sanitizeStr(planOverride.note, 200)
+            : prev.note ?? '',
+        paidAmount,
+        payments: nextPayments,
+        updatedAt: nowLabel(),
+      };
+
+      if (idx >= 0) {
+        list[idx] = updated;
+      } else {
+        list.push(updated);
+      }
+
+      await writeFeeJsonArray(STUDENT_FEES_STORAGE_PATH, list);
+      return updated;
+    } catch (err) {
+      wrapDbError('recordStudentFeePayment', err);
+    }
+  });
+}
+
+export async function updateStudentFeePlan(
+  studentId: string,
+  plan: { customTotalFee: number | null; discount: number; note: string }
+): Promise<StudentFeeRecord> {
+  return enqueueFeesWrite(async () => {
+    try {
+      const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+      const idx = list.findIndex((r) => r.studentId === studentId);
+      const prevPayments = idx >= 0 && Array.isArray(list[idx].payments) ? list[idx].payments : [];
+      const paidAmount =
+        Math.round(
+          prevPayments.reduce(
+            (sum, p) => sum + (Number.isFinite(Number(p.amount)) ? Math.max(0, Number(p.amount)) : 0),
+            0
+          ) * 100
+        ) / 100;
+
+      const updated: StudentFeeRecord = {
+        studentId,
+        customTotalFee: plan.customTotalFee,
+        discount: plan.discount,
+        note: sanitizeStr(plan.note, 200),
+        paidAmount,
+        payments: prevPayments,
+        updatedAt: nowLabel(),
+      };
+
+      if (idx >= 0) {
+        list[idx] = updated;
+      } else {
+        list.push(updated);
+      }
+
+      await writeFeeJsonArray(STUDENT_FEES_STORAGE_PATH, list);
+      return updated;
+    } catch (err) {
+      wrapDbError('updateStudentFeePlan', err);
+    }
+  });
+}
+
+export async function deleteStudentFeePayment(
+  studentId: string,
+  paymentId: string
+): Promise<{ record: StudentFeeRecord | null; removed: FeePaymentEntry | null }> {
+  return enqueueFeesWrite(async () => {
+    try {
+      const list = await readFeeJsonArray<StudentFeeRecord>(STUDENT_FEES_STORAGE_PATH);
+      const idx = list.findIndex((r) => r.studentId === studentId);
+      if (idx < 0) return { record: null, removed: null };
+
+      const prev = list[idx];
+      const prevPayments = Array.isArray(prev.payments) ? prev.payments : [];
+      const removed = prevPayments.find((p) => p.id === paymentId) ?? null;
+      if (!removed) return { record: prev, removed: null };
+
+      const nextPayments = prevPayments.filter((p) => p.id !== paymentId);
+      const paidAmount =
+        Math.round(
+          nextPayments.reduce(
+            (sum, p) => sum + (Number.isFinite(Number(p.amount)) ? Math.max(0, Number(p.amount)) : 0),
+            0
+          ) * 100
+        ) / 100;
+
+      const updated: StudentFeeRecord = {
+        ...prev,
+        payments: nextPayments,
+        paidAmount,
+        updatedAt: nowLabel(),
+      };
+      list[idx] = updated;
+      await writeFeeJsonArray(STUDENT_FEES_STORAGE_PATH, list);
+      return { record: updated, removed };
+    } catch (err) {
+      wrapDbError('deleteStudentFeePayment', err);
+    }
+  });
+}
+
 
