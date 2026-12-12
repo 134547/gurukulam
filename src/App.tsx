@@ -67,11 +67,12 @@ import {
   StudentsView,
   TeachersView,
 } from './components/AcademicModules';
-import { ActivityLogsView, ReportsView, SuperAdminView } from './components/AdminModules';
+import { ActivityLogsView, SuperAdminView } from './components/AdminModules';
 import { ResultPdfUploadView } from './components/ResultPdfUploadView';
 import { SubjectsView } from './components/SubjectsView';
 import { ClasswiseResultView } from './components/ClasswiseResultView';
 import { SettingsDashboardView } from './components/SettingsDashboardView';
+import { ReportsAnalyticsView } from './components/ReportsAnalyticsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 interface NavItem {
@@ -681,7 +682,24 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'reports' && <ReportsView results={results} settings={settings} />}
+          {activeTab === 'reports' && (
+            <ReportsAnalyticsView
+              authUser={authUser}
+              settings={settings}
+              portalSettings={portalSettings}
+              classes={classes}
+              students={students}
+              teachers={teachers}
+              teacherAttendance={teacherAttendance}
+              exams={exams}
+              results={results}
+              attendance={attendance}
+              logs={logs}
+              classFees={classFees}
+              studentFees={studentFees}
+              onOpenResult={handleEditResult}
+            />
+          )}
 
           {activeTab === 'activity-logs' && <ActivityLogsView logs={logs} />}
 
