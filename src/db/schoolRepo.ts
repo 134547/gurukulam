@@ -29,6 +29,8 @@ import {
   normalizeClassName,
   sanitizeStr,
 } from '../types/school.ts';
+import type { PortalSettingsConfig } from '../types/portalSettings.ts';
+import { mergePortalSettingsWithDefaults } from '../types/portalSettings.ts';
 
 export interface StoredSuperAdmin {
   id: string;
@@ -2635,5 +2637,67 @@ export async function deleteStudentFeePayment(
     }
   });
 }
+
+// ---------- PORTAL ERP SETTINGS STORAGE (20 MODULES — PRIVATE SUPABASE BUCKET) ----------
+
+const PORTAL_SETTINGS_STORAGE_PATH = 'settings/portal-settings.json';
+let settingsWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = settingsWriteQueue.then(task, task);
+  settingsWriteQueue = next.catch(() => {});
+  return next;
+}
+
+export async function getPortalSettings(
+  schoolSettings?: SchoolSettings
+): Promise<PortalSettingsConfig> {
+  try {
+    await ensureSchoolInitialized();
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .download(PORTAL_SETTINGS_STORAGE_PATH);
+    if (error || !data) {
+      return mergePortalSettingsWithDefaults(null, schoolSettings);
+    }
+    const parsed = JSON.parse(await data.text()) as Partial<PortalSettingsConfig>;
+    return mergePortalSettingsWithDefaults(parsed, schoolSettings);
+  } catch (err) {
+    console.error('getPortalSettings non-fatal fallback:', err);
+    return mergePortalSettingsWithDefaults(null, schoolSettings);
+  }
+}
+
+export async function savePortalSettings(
+  config: PortalSettingsConfig,
+  updatedBy: string
+): Promise<PortalSettingsConfig> {
+  return enqueueSettingsWrite(async () => {
+    try {
+      await ensureSchoolInitialized();
+      await ensureResultPdfBucket();
+      const supabase = getSupabaseClient();
+      const stamped: PortalSettingsConfig = {
+        ...config,
+        updatedAt: nowLabel(),
+        updatedBy: sanitizeStr(updatedBy, 80) || 'Admin',
+      };
+      const buf = Buffer.from(JSON.stringify(stamped), 'utf8');
+      const { error } = await supabase.storage
+        .from(RESULT_PDF_BUCKET)
+        .upload(PORTAL_SETTINGS_STORAGE_PATH, buf, {
+          contentType: 'application/json',
+          upsert: true,
+        });
+      if (error) throw error;
+      return stamped;
+    } catch (err) {
+      wrapDbError('savePortalSettings', err);
+    }
+  });
+}
+
 
 

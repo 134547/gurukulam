@@ -16,6 +16,7 @@ import {
   LogOut,
   Plus,
   Settings,
+  ShieldCheck,
   Trophy,
   Upload,
   UserCircle2,
@@ -70,6 +71,7 @@ import { ActivityLogsView, ReportsView, SuperAdminView } from './components/Admi
 import { ResultPdfUploadView } from './components/ResultPdfUploadView';
 import { SubjectsView } from './components/SubjectsView';
 import { ClasswiseResultView } from './components/ClasswiseResultView';
+import { SettingsDashboardView } from './components/SettingsDashboardView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 interface NavItem {
@@ -92,8 +94,9 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
-  { id: 'super-admin', label: 'Super Admin', icon: Settings, superAdminOnly: true },
+  { id: 'super-admin', label: 'Super Admin', icon: ShieldCheck, superAdminOnly: true },
   { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
+  { id: 'settings', label: 'Settings', icon: Settings },
   { id: 'profile', label: 'My Profile', icon: UserCircle2 },
 ];
 
@@ -265,6 +268,7 @@ function SchoolPortalApp() {
     classAdmins,
     classFees = [],
     studentFees = [],
+    portalSettings,
   } = data;
 
   return (
@@ -680,6 +684,23 @@ function SchoolPortalApp() {
           {activeTab === 'reports' && <ReportsView results={results} settings={settings} />}
 
           {activeTab === 'activity-logs' && <ActivityLogsView logs={logs} />}
+
+          {activeTab === 'settings' && (
+            <SettingsDashboardView
+              authUser={authUser}
+              settings={settings}
+              portalSettings={portalSettings}
+              students={students}
+              teachers={teachers}
+              classes={classes}
+              results={results}
+              classFees={classFees}
+              studentFees={studentFees}
+              logsCount={logs.length}
+              onNavigate={setActiveTab}
+              onRefreshData={refreshData}
+            />
+          )}
 
           {activeTab === 'profile' && <ProfileView user={authUser} />}
 

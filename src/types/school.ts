@@ -1,3 +1,5 @@
+import type { PortalSettingsConfig } from './portalSettings';
+
 export type NavTab =
   | 'super-admin'
   | 'dashboard'
@@ -14,6 +16,7 @@ export type NavTab =
   | 'result-maker'
   | 'reports'
   | 'activity-logs'
+  | 'settings'
   | 'profile';
 
 export type UserRole = 'super_admin' | 'class_admin';
@@ -295,6 +298,7 @@ export interface SchoolBootstrapData {
   classAdmins: ClassAdminAccount[];
   classFees?: ClassFeeConfig[];
   studentFees?: StudentFeeRecord[];
+  portalSettings?: PortalSettingsConfig;
 }
 
 export const DEFAULT_SUBJECT_NAMES: string[] = [

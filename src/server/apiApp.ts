@@ -33,6 +33,13 @@ import {
   sanitizeStr,
   todayIsoDate,
 } from '../types/school.ts';
+import type { PortalSettingsConfig, SettingsModuleKey } from '../types/portalSettings.ts';
+import {
+  createDefaultPortalSettings,
+  mergePortalSettingsWithDefaults,
+  PORTAL_SETTINGS_MODULES,
+  SENSITIVE_SETTINGS_MODULES,
+} from '../types/portalSettings.ts';
 import type { StoredClassAdmin } from '../db/schoolRepo.ts';
 import {
   appendActivityLog,
@@ -55,6 +62,7 @@ import {
   deleteUploadedPdfRecord,
   getClassById,
   getExamById,
+  getPortalSettings,
   getResultById,
   getSettings,
   getStudentAttendanceById,
@@ -88,6 +96,7 @@ import {
   recalculateRollNumbersByMarks,
   recordStudentFeePayment,
   resetSchoolRecords,
+  savePortalSettings,
   saveSettings,
   saveUploadedPdfRecord,
   updateClassAdminRecord,
@@ -957,6 +966,11 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       isSuper ? listStudentFees() : Promise.resolve([]),
     ]);
 
+    const rawPortalSettings = await getPortalSettings(settings);
+    const portalSettingsForUser = isSuper
+      ? rawPortalSettings
+      : redactSensitivePortalSettings(rawPortalSettings);
+
     const scopedStudents = isSuper
       ? allStudents
       : allStudents.filter((s) => normalizeClassName(s.className) === assignedNorm);
@@ -988,6 +1002,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       classAdmins: isSuper ? classAdminsList.map(toPublicClassAdmin) : [],
       classFees: isSuper ? classFeesList : [],
       studentFees: isSuper ? studentFeesList : [],
+      portalSettings: portalSettingsForUser,
     });
   } catch (err) {
     sendRouteError(res, 'GET /api/school/bootstrap', err);
@@ -3353,6 +3368,380 @@ app.delete(
     }
   }
 );
+
+// ---------- 20-MODULE PORTAL ERP SETTINGS (RBAC-PROTECTED) ----------
+
+const VALID_SETTINGS_MODULE_KEYS = new Set<string>(PORTAL_SETTINGS_MODULES.map((m) => m.key));
+const SENSITIVE_MODULE_SET = new Set<string>(SENSITIVE_SETTINGS_MODULES);
+
+function redactSensitivePortalSettings(cfg: PortalSettingsConfig): PortalSettingsConfig {
+  return {
+    ...cfg,
+    attendance: {
+      ...cfg.attendance,
+      biometricEndpointUrl: '',
+    },
+    feesPayment: {
+      ...cfg.feesPayment,
+      merchantId: '',
+      upiVpaId: '',
+    },
+    notification: {
+      ...cfg.notification,
+      dltEntityId: '',
+      dltTemplateId: '',
+      smtpHost: '',
+      whatsappBusinessNumber: '',
+    },
+  };
+}
+
+function validateModulePayload(
+  moduleKey: SettingsModuleKey,
+  data: Record<string, unknown>
+): string | null {
+  if (moduleKey === 'general') {
+    const schoolName = sanitizeStr(String(data.schoolName || ''), 150);
+    if (!schoolName) return 'School name is required.';
+  }
+  if (moduleKey === 'academic') {
+    const session = sanitizeStr(String(data.activeSession || ''), 30);
+    if (!session) return 'Active academic session is required.';
+    const minAtt = Number(data.minAttendanceForPromotion);
+    if (!Number.isFinite(minAtt) || minAtt < 0 || minAtt > 100) {
+      return 'Minimum attendance percentage must be between 0 and 100.';
+    }
+  }
+  if (moduleKey === 'attendance') {
+    const start = String(data.attendanceStartTime || '');
+    const end = String(data.attendanceEndTime || '');
+    if (start && !/^\d{2}:\d{2}$/.test(start)) return 'Invalid attendance start time format.';
+    if (end && !/^\d{2}:\d{2}$/.test(end)) return 'Invalid attendance end time format.';
+  }
+  if (moduleKey === 'examination') {
+    const passPct = Number(data.passPercentage);
+    if (!Number.isFinite(passPct) || passPct < 0 || passPct > 100) {
+      return 'Passing percentage must be between 0 and 100.';
+    }
+    const ut = Number(data.unitTestWeightage ?? 0);
+    const hy = Number(data.halfYearlyWeightage ?? 0);
+    const fin = Number(data.finalExamWeightage ?? 0);
+    if (Number.isFinite(ut) && Number.isFinite(hy) && Number.isFinite(fin)) {
+      if (Math.round(ut + hy + fin) !== 100) {
+        return 'Exam weightage (Unit Test + Half Yearly + Final) must total exactly 100%.';
+      }
+    }
+  }
+  if (moduleKey === 'securityPrivacy') {
+    const minLen = Number(data.minPasswordLength);
+    if (!Number.isFinite(minLen) || minLen < 6 || minLen > 32) {
+      return 'Minimum password length must be between 6 and 32 characters.';
+    }
+    const timeout = Number(data.sessionTimeoutMinutes);
+    if (!Number.isFinite(timeout) || timeout < 5 || timeout > 1440) {
+      return 'Session timeout must be between 5 and 1440 minutes.';
+    }
+  }
+  return null;
+}
+
+app.put('/api/portal-settings', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const isSuper = user.role === 'super_admin';
+    const body = req.body ?? {};
+    const moduleKey = String(body.moduleKey || '');
+
+    const currentSchoolSettings = await getSettings();
+    const currentPortal = await getPortalSettings(currentSchoolSettings);
+
+    if (moduleKey === 'all') {
+      if (!isSuper) {
+        res.status(403).json({ error: 'Only Principal / Super Admin can bulk-save all settings.' });
+        return;
+      }
+      if (!body.settings || typeof body.settings !== 'object') {
+        res.status(400).json({ error: 'Valid settings object is required.' });
+        return;
+      }
+      const merged = mergePortalSettingsWithDefaults(
+        body.settings as Partial<PortalSettingsConfig>,
+        undefined
+      );
+      const genErr = validateModulePayload('general', merged.general as unknown as Record<string, unknown>);
+      if (genErr) {
+        res.status(400).json({ error: genErr });
+        return;
+      }
+      const examErr = validateModulePayload(
+        'examination',
+        merged.examination as unknown as Record<string, unknown>
+      );
+      if (examErr) {
+        res.status(400).json({ error: examErr });
+        return;
+      }
+
+      const syncedSchool = await saveSettings({
+        ...currentSchoolSettings,
+        schoolName: sanitizeStr(merged.general.schoolName, 150) || DEFAULT_SCHOOL_SETTINGS.schoolName,
+        shortName: sanitizeStr(merged.general.shortName, 60) || DEFAULT_SCHOOL_SETTINGS.shortName,
+        motto: sanitizeStr(merged.general.motto, 120),
+        affiliationNo: sanitizeStr(merged.general.affiliationNo, 60),
+        address: sanitizeStr(merged.general.address, 240),
+        defaultSession: sanitizeStr(merged.academic.activeSession, 30) || '2026-27',
+        defaultExam: sanitizeStr(merged.examination.defaultExam, 120) || 'HALF YEARLY EXAMINATION',
+        passPercentage: clampNum(Number(merged.examination.passPercentage), 0, 100),
+        attendanceStartTime: /^\d{2}:\d{2}$/.test(merged.attendance.attendanceStartTime)
+          ? merged.attendance.attendanceStartTime
+          : currentSchoolSettings.attendanceStartTime,
+        attendanceEndTime: /^\d{2}:\d{2}$/.test(merged.attendance.attendanceEndTime)
+          ? merged.attendance.attendanceEndTime
+          : currentSchoolSettings.attendanceEndTime,
+        attendanceTimeEnabled: Boolean(merged.attendance.attendanceTimeEnabled),
+        updatedAt: nowLabel(),
+      });
+
+      const savedPortal = await savePortalSettings(merged, user.name);
+      await appendActivityLog(
+        user.name,
+        'Saved Portal Settings',
+        'Settings',
+        'Saved updates across School Portal Settings.'
+      );
+      res.json({ portalSettings: savedPortal, settings: syncedSchool });
+      return;
+    }
+
+    if (!VALID_SETTINGS_MODULE_KEYS.has(moduleKey)) {
+      res.status(400).json({ error: 'Invalid settings module key.' });
+      return;
+    }
+
+    const typedKey = moduleKey as SettingsModuleKey;
+
+    if (!isSuper) {
+      const allowedEditable = new Set<string>(currentPortal.userRole.teacherEditableModules || []);
+      if (SENSITIVE_MODULE_SET.has(typedKey) || !allowedEditable.has(typedKey)) {
+        res.status(403).json({
+          error:
+            'Permission denied. Only authorized Administrators / Principal can modify this settings module.',
+        });
+        return;
+      }
+    }
+
+    const sectionData = body.data;
+    if (!sectionData || typeof sectionData !== 'object') {
+      res.status(400).json({ error: 'Settings module payload is required.' });
+      return;
+    }
+
+    const validationError = validateModulePayload(typedKey, sectionData as Record<string, unknown>);
+    if (validationError) {
+      res.status(400).json({ error: validationError });
+      return;
+    }
+
+    const nextCandidate: Partial<PortalSettingsConfig> = {
+      ...currentPortal,
+      [typedKey]: {
+        ...(currentPortal[typedKey] as Record<string, unknown>),
+        ...(sectionData as Record<string, unknown>),
+      },
+    };
+
+    // Enforce that non-sensitive modules only are ever granted in teacherEditableModules
+    if (typedKey === 'userRole' && nextCandidate.userRole) {
+      nextCandidate.userRole.teacherEditableModules = (
+        nextCandidate.userRole.teacherEditableModules || []
+      ).filter((k) => VALID_SETTINGS_MODULE_KEYS.has(k) && !SENSITIVE_MODULE_SET.has(k));
+      nextCandidate.userRole.teacherViewableModules = (
+        nextCandidate.userRole.teacherViewableModules || []
+      ).filter((k) => VALID_SETTINGS_MODULE_KEYS.has(k));
+    }
+
+    const merged = mergePortalSettingsWithDefaults(nextCandidate, undefined);
+
+    let syncedSchool = currentSchoolSettings;
+    if (isSuper && (typedKey === 'general' || typedKey === 'academic' || typedKey === 'attendance' || typedKey === 'examination')) {
+      syncedSchool = await saveSettings({
+        ...currentSchoolSettings,
+        schoolName:
+          typedKey === 'general'
+            ? sanitizeStr(merged.general.schoolName, 150) || DEFAULT_SCHOOL_SETTINGS.schoolName
+            : currentSchoolSettings.schoolName,
+        shortName:
+          typedKey === 'general'
+            ? sanitizeStr(merged.general.shortName, 60) || DEFAULT_SCHOOL_SETTINGS.shortName
+            : currentSchoolSettings.shortName,
+        motto:
+          typedKey === 'general'
+            ? sanitizeStr(merged.general.motto, 120)
+            : currentSchoolSettings.motto,
+        affiliationNo:
+          typedKey === 'general'
+            ? sanitizeStr(merged.general.affiliationNo, 60)
+            : currentSchoolSettings.affiliationNo,
+        address:
+          typedKey === 'general'
+            ? sanitizeStr(merged.general.address, 240)
+            : currentSchoolSettings.address,
+        defaultSession:
+          typedKey === 'academic'
+            ? sanitizeStr(merged.academic.activeSession, 30) || '2026-27'
+            : currentSchoolSettings.defaultSession,
+        defaultExam:
+          typedKey === 'examination'
+            ? sanitizeStr(merged.examination.defaultExam, 120) || 'HALF YEARLY EXAMINATION'
+            : currentSchoolSettings.defaultExam,
+        passPercentage:
+          typedKey === 'examination'
+            ? clampNum(Number(merged.examination.passPercentage), 0, 100)
+            : currentSchoolSettings.passPercentage,
+        attendanceStartTime:
+          typedKey === 'attendance' && /^\d{2}:\d{2}$/.test(merged.attendance.attendanceStartTime)
+            ? merged.attendance.attendanceStartTime
+            : currentSchoolSettings.attendanceStartTime,
+        attendanceEndTime:
+          typedKey === 'attendance' && /^\d{2}:\d{2}$/.test(merged.attendance.attendanceEndTime)
+            ? merged.attendance.attendanceEndTime
+            : currentSchoolSettings.attendanceEndTime,
+        attendanceTimeEnabled:
+          typedKey === 'attendance'
+            ? Boolean(merged.attendance.attendanceTimeEnabled)
+            : currentSchoolSettings.attendanceTimeEnabled,
+        updatedAt: nowLabel(),
+      });
+    }
+
+    const savedPortal = await savePortalSettings(merged, user.name);
+    const meta = PORTAL_SETTINGS_MODULES.find((m) => m.key === typedKey);
+    await appendActivityLog(
+      user.name,
+      'Updated Settings Module',
+      'Settings',
+      `Updated ${meta ? `${meta.number}. ${meta.title}` : typedKey}`
+    );
+
+    res.json({
+      portalSettings: isSuper ? savedPortal : redactSensitivePortalSettings(savedPortal),
+      settings: syncedSchool,
+    });
+  } catch (err) {
+    sendRouteError(res, 'PUT /api/portal-settings', err);
+  }
+});
+
+app.post('/api/portal-settings/reset', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const moduleKey = String(req.body?.moduleKey || 'all');
+    const currentSchoolSettings = await getSettings();
+    const defaults = createDefaultPortalSettings(currentSchoolSettings);
+
+    if (moduleKey === 'all') {
+      const saved = await savePortalSettings(defaults, user.name);
+      await appendActivityLog(
+        user.name,
+        'Reset All Settings',
+        'Settings',
+        'Reset all 20 Portal Settings modules to factory defaults.'
+      );
+      res.json({ portalSettings: saved });
+      return;
+    }
+
+    if (!VALID_SETTINGS_MODULE_KEYS.has(moduleKey)) {
+      res.status(400).json({ error: 'Invalid settings module key.' });
+      return;
+    }
+
+    const typedKey = moduleKey as SettingsModuleKey;
+    const currentPortal = await getPortalSettings(currentSchoolSettings);
+    const updated: PortalSettingsConfig = {
+      ...currentPortal,
+      [typedKey]: defaults[typedKey],
+    };
+    const saved = await savePortalSettings(updated, user.name);
+    const meta = PORTAL_SETTINGS_MODULES.find((m) => m.key === typedKey);
+    await appendActivityLog(
+      user.name,
+      'Reset Settings Module',
+      'Settings',
+      `Reset ${meta ? `${meta.number}. ${meta.title}` : typedKey} to defaults.`
+    );
+    res.json({ portalSettings: saved });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/portal-settings/reset', err);
+  }
+});
+
+app.get('/api/portal-settings/backup', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const [
+      settings,
+      classesList,
+      studentsList,
+      teachersList,
+      teacherAttendanceList,
+      examsList,
+      resultsList,
+      attendanceList,
+      classFeesList,
+      studentFeesList,
+    ] = await Promise.all([
+      getSettings(),
+      listClasses(),
+      listStudents(),
+      listTeachers(),
+      listTeacherAttendance(),
+      listExams(),
+      listResults(),
+      listStudentAttendance(),
+      listClassFees(),
+      listStudentFees(),
+    ]);
+
+    const currentPortal = await getPortalSettings(settings);
+    const backupTimestamp = nowLabel();
+    const updatedPortal: PortalSettingsConfig = {
+      ...currentPortal,
+      backupRecovery: {
+        ...currentPortal.backupRecovery,
+        lastBackupAt: backupTimestamp,
+      },
+    };
+    await savePortalSettings(updatedPortal, user.name);
+    await appendActivityLog(
+      user.name,
+      'Downloaded School Backup',
+      'Backup & Recovery',
+      `Exported full school snapshot (${studentsList.length} students, ${resultsList.length} results, ${classesList.length} classes).`
+    );
+
+    res.json({
+      exportedAt: new Date().toISOString(),
+      exportedBy: user.name,
+      schoolName: settings.schoolName,
+      session: settings.defaultSession,
+      settings,
+      portalSettings: updatedPortal,
+      classes: classesList,
+      students: studentsList,
+      teachers: teachersList,
+      teacherAttendance: teacherAttendanceList,
+      exams: examsList,
+      results: resultsList,
+      attendance: attendanceList,
+      classFees: classFeesList,
+      studentFees: studentFeesList,
+    });
+  } catch (err) {
+    sendRouteError(res, 'GET /api/portal-settings/backup', err);
+  }
+});
 
 // Catch unknown API endpoints with JSON 404 instead of SPA HTML
 app.all('/api/*', (_req, res) => {

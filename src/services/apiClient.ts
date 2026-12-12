@@ -20,6 +20,7 @@ import {
   TeacherRecord,
   UploadedResultPdfRecord,
 } from '../types/school';
+import type { PortalSettingsConfig, SettingsModuleKey } from '../types/portalSettings';
 
 let memoryAuthToken: string | null = null;
 
@@ -457,6 +458,35 @@ export function deleteStudentFeePaymentApi(
       method: 'DELETE',
     }
   );
+}
+
+export function savePortalSettingsApi(payload: {
+  moduleKey: SettingsModuleKey | 'all';
+  data?: unknown;
+  settings?: PortalSettingsConfig;
+}): Promise<{ portalSettings: PortalSettingsConfig; settings: SchoolSettings }> {
+  return apiRequest<{ portalSettings: PortalSettingsConfig; settings: SchoolSettings }>(
+    '/api/portal-settings',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function resetPortalSettingsApi(
+  moduleKey: SettingsModuleKey | 'all'
+): Promise<{ portalSettings: PortalSettingsConfig }> {
+  return apiRequest<{ portalSettings: PortalSettingsConfig }>('/api/portal-settings/reset', {
+    method: 'POST',
+    body: JSON.stringify({ moduleKey }),
+  });
+}
+
+export function fetchSchoolBackupApi(): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>('/api/portal-settings/backup', {
+    method: 'GET',
+  });
 }
 
 function normalizeHeaderCell(raw: unknown): string {
