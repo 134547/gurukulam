@@ -15,6 +15,7 @@ export type NavTab =
   | 'upload'
   | 'result-maker'
   | 'reports'
+  | 'certificates'
   | 'activity-logs'
   | 'settings'
   | 'profile';

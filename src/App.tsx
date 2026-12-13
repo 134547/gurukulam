@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LogOut,
+  Medal,
   Plus,
   Settings,
   ShieldCheck,
@@ -73,6 +74,7 @@ import { SubjectsView } from './components/SubjectsView';
 import { ClasswiseResultView } from './components/ClasswiseResultView';
 import { SettingsDashboardView } from './components/SettingsDashboardView';
 import { ReportsAnalyticsView } from './components/ReportsAnalyticsView';
+import { CertificatesView } from './components/CertificatesView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 interface NavItem {
@@ -95,6 +97,7 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'certificates', label: 'Certificates', icon: Medal, superAdminOnly: true },
   { id: 'super-admin', label: 'Super Admin', icon: ShieldCheck, superAdminOnly: true },
   { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
   { id: 'settings', label: 'Settings', icon: Settings },
@@ -695,6 +698,17 @@ function SchoolPortalApp() {
               classFees={classFees}
               studentFees={studentFees}
               onOpenResult={handleEditResult}
+            />
+          )}
+
+          {activeTab === 'certificates' && isSuperAdmin && (
+            <CertificatesView
+              students={students}
+              results={results}
+              classes={classes}
+              exams={exams}
+              settings={settings}
+              portalSettings={portalSettings}
             />
           )}
 
