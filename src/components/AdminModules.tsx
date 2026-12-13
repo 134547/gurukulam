@@ -11,11 +11,14 @@ import {
 import {
   Check,
   Clock,
+  Crown,
   Database,
   Download,
+  Lock,
   Printer,
   RotateCcw,
   Save,
+  Unlock,
   Upload,
 } from 'lucide-react';
 import {
@@ -292,10 +295,13 @@ interface SuperAdminViewProps {
   onSaveSettings: (
     data: Omit<SchoolSettings, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
+  onToggleResultCreation: (enabled: boolean) => Promise<void>;
+  togglingResultCreation?: boolean;
   onSeedSampleData: () => Promise<void>;
   onResetAllData: () => Promise<void>;
   onRefreshData: () => Promise<void>;
   onOpenUpload?: () => void;
+  onOpenRankHolders?: () => void;
 }
 
 export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
@@ -304,11 +310,15 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   classes,
   classAdmins,
   onSaveSettings,
+  onToggleResultCreation,
+  togglingResultCreation = false,
   onSeedSampleData,
   onResetAllData,
   onRefreshData,
   onOpenUpload,
+  onOpenRankHolders,
 }) => {
+  const resultCreationEnabled = settings.resultCreationEnabled ?? true;
   const [form, setForm] = useState({
     schoolName: settings.schoolName,
     shortName: settings.shortName,
@@ -321,6 +331,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
     attendanceStartTime: settings.attendanceStartTime || '07:00',
     attendanceEndTime: settings.attendanceEndTime || '17:00',
     attendanceTimeEnabled: settings.attendanceTimeEnabled ?? true,
+    resultCreationEnabled,
     seeded: settings.seeded,
   });
   const [saving, setSaving] = useState(false);
@@ -338,7 +349,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
     setSaving(true);
     setSavedMsg(false);
     try {
-      await onSaveSettings(form);
+      await onSaveSettings({ ...form, resultCreationEnabled });
       setSavedMsg(true);
     } finally {
       setSaving(false);
@@ -354,30 +365,119 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
         </p>
       </div>
 
-      {/* SECTION 0: Quick Access to Result PDF Upload */}
-      {onOpenUpload && (
-        <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
-              <Upload className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900">Upload — Result PDF Auto-Import</h2>
-              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                Upload Report Card PDFs to auto-fill student details, subject marks, save results automatically, and keep all uploaded PDFs stored.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenUpload}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+      {/* SECTION 0A: Create Result ON / OFF Master Switch (Super Admin Only) */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div
+            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+              resultCreationEnabled
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-red-50 text-red-700 border border-red-200'
+            }`}
           >
-            <Upload className="w-4 h-4" />
-            Open Upload
-          </button>
+            {resultCreationEnabled ? <Unlock className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-extrabold text-slate-900">
+                Create Result Permission (ON / OFF)
+              </h2>
+              <span
+                className={`text-xs font-extrabold ${
+                  resultCreationEnabled ? 'text-emerald-700' : 'text-red-700'
+                }`}
+              >
+                · Currently {resultCreationEnabled ? 'ON (Active)' : 'OFF (Locked)'}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+              {resultCreationEnabled
+                ? 'Abhi naya result banana ON hai. Class Admins aur Super Admin result create kar sakte hain.'
+                : 'Abhi Create Result OFF hai. Koi bhi naya result nahi banega jab tak Super Admin ise ON nahi karte.'}
+            </p>
+          </div>
         </div>
-      )}
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <button
+              type="button"
+              disabled={togglingResultCreation || resultCreationEnabled}
+              onClick={() => void onToggleResultCreation(true)}
+              className={`h-9 px-4 rounded-lg text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:cursor-default ${
+                resultCreationEnabled
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              ON
+            </button>
+            <button
+              type="button"
+              disabled={togglingResultCreation || !resultCreationEnabled}
+              onClick={() => void onToggleResultCreation(false)}
+              className={`h-9 px-4 rounded-lg text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:cursor-default ${
+                !resultCreationEnabled
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              OFF
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* SECTION 0B: Quick Access to Rank Holders & Result PDF Upload */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {onOpenRankHolders && (
+          <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#e5a91f] text-[#0b245b] flex items-center justify-center shrink-0">
+                <Crown className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900">Rank Holders &amp; Merit List</h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  View automatic class-wise and overall school toppers, export Excel merit lists, and issue appreciation certificates.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenRankHolders}
+              className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Crown className="w-4 h-4 text-[#e5a91f]" />
+              Open Rank Holders
+            </button>
+          </div>
+        )}
+
+        {onOpenUpload && (
+          <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
+                <Upload className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900">Upload — Result PDF Auto-Import</h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Upload Report Card PDFs to auto-fill student details, subject marks, save results automatically, and archive PDFs.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenUpload}
+              className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4" />
+              Open Upload
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* SECTION 1: Usernames & Class Admin Accounts Manager (Super Admin Only) */}
       <UsernameControlSection

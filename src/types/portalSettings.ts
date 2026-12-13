@@ -425,6 +425,7 @@ export interface PortalSettingsConfig {
   examination: {
     defaultExam: string;
     passPercentage: number;
+    resultCreationEnabled: boolean;
     examCategories: string[];
     graceMarksEnabled: boolean;
     maxGraceMarks: number;
@@ -773,6 +774,7 @@ export function createDefaultPortalSettings(
     examination: {
       defaultExam: schoolSettings?.defaultExam || 'HALF YEARLY EXAMINATION',
       passPercentage: schoolSettings?.passPercentage ?? 33,
+      resultCreationEnabled: schoolSettings?.resultCreationEnabled ?? true,
       examCategories: ['MIDDLE EXAMINATION', 'HALF YEARLY EXAMINATION', 'FINAL YEAR EXAMINATION'],
       graceMarksEnabled: false,
       maxGraceMarks: 5,
@@ -1077,6 +1079,10 @@ export function mergePortalSettingsWithDefaults(
         schoolSettings?.passPercentage ??
         raw.examination?.passPercentage ??
         defaults.examination.passPercentage,
+      resultCreationEnabled:
+        raw.examination?.resultCreationEnabled ??
+        schoolSettings?.resultCreationEnabled ??
+        defaults.examination.resultCreationEnabled,
       examCategories: Array.isArray(raw.examination?.examCategories)
         ? raw.examination.examCategories
         : defaults.examination.examCategories,

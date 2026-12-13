@@ -15,6 +15,7 @@ export type NavTab =
   | 'upload'
   | 'result-maker'
   | 'reports'
+  | 'rank-holders'
   | 'certificates'
   | 'activity-logs'
   | 'settings'
@@ -73,6 +74,7 @@ export interface SchoolSettings {
   attendanceStartTime: string;
   attendanceEndTime: string;
   attendanceTimeEnabled: boolean;
+  resultCreationEnabled?: boolean;
   seeded: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -354,6 +356,7 @@ export const DEFAULT_SCHOOL_SETTINGS: Omit<SchoolSettings, 'id' | 'ownerId'> = {
   attendanceStartTime: '07:00',
   attendanceEndTime: '17:00',
   attendanceTimeEnabled: true,
+  resultCreationEnabled: true,
   seeded: false,
 };
 

@@ -9,10 +9,12 @@ import {
   Building2,
   CalendarCheck,
   ClipboardList,
+  Crown,
   FileSpreadsheet,
   GraduationCap,
   LayoutDashboard,
   LayoutGrid,
+  Lock,
   LogOut,
   Medal,
   Plus,
@@ -44,6 +46,7 @@ import {
   saveTeacherApi,
   seedSampleDataApi,
   setAuthToken,
+  setResultCreationEnabledApi,
 } from './services/apiClient';
 import {
   AuthUser,
@@ -74,6 +77,7 @@ import { SubjectsView } from './components/SubjectsView';
 import { ClasswiseResultView } from './components/ClasswiseResultView';
 import { SettingsDashboardView } from './components/SettingsDashboardView';
 import { ReportsAnalyticsView } from './components/ReportsAnalyticsView';
+import { RankHoldersView } from './components/RankHoldersView';
 import { CertificatesView } from './components/CertificatesView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
@@ -97,6 +101,7 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'rank-holders', label: 'Rank Holders', icon: Crown, superAdminOnly: true },
   { id: 'certificates', label: 'Certificates', icon: Medal, superAdminOnly: true },
   { id: 'super-admin', label: 'Super Admin', icon: ShieldCheck, superAdminOnly: true },
   { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
@@ -118,6 +123,11 @@ function SchoolPortalApp() {
 
   const [editingResult, setEditingResult] = useState<ResultCardRecord | null>(null);
   const [prefillStudent, setPrefillStudent] = useState<StudentRecord | null>(null);
+  const [togglingResultCreation, setTogglingResultCreation] = useState(false);
+  const [certJumpTarget, setCertJumpTarget] = useState<{
+    studentName: string;
+    className: string;
+  } | null>(null);
 
   const refreshData = useCallback(async () => {
     setLoadError(null);
@@ -254,8 +264,42 @@ function SchoolPortalApp() {
   };
 
   const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'certificates') {
+      setCertJumpTarget(null);
+    }
     setActiveTab(tab);
     setSibaqMenuOpen(false);
+  };
+
+  const handleToggleResultCreation = async (enabled: boolean) => {
+    if (!isSuperAdmin) return;
+    setTogglingResultCreation(true);
+    try {
+      const res = await setResultCreationEnabledApi(enabled);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                resultCreationEnabled: res.resultCreationEnabled,
+              },
+              portalSettings: prev.portalSettings
+                ? {
+                    ...prev.portalSettings,
+                    examination: {
+                      ...prev.portalSettings.examination,
+                      resultCreationEnabled: res.resultCreationEnabled,
+                    },
+                  }
+                : prev.portalSettings,
+            }
+          : prev
+      );
+      await refreshData();
+    } finally {
+      setTogglingResultCreation(false);
+    }
   };
 
   const {
@@ -274,6 +318,8 @@ function SchoolPortalApp() {
     studentFees = [],
     portalSettings,
   } = data;
+
+  const resultCreationEnabled = settings.resultCreationEnabled ?? true;
 
   return (
     <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex">
@@ -409,10 +455,19 @@ function SchoolPortalApp() {
               <button
                 type="button"
                 onClick={handleCreateResult}
-                className="inline-flex items-center justify-center gap-1 min-h-[34px] px-3 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title={resultCreationEnabled ? 'Create Result Card' : 'Create Result is currently OFF'}
+                className={`inline-flex items-center justify-center gap-1 min-h-[34px] px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  resultCreationEnabled
+                    ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
+                    : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
+                }`}
               >
-                <Plus className="w-3.5 h-3.5" />
-                Result
+                {resultCreationEnabled ? (
+                  <Plus className="w-3.5 h-3.5" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
+                {resultCreationEnabled ? 'Result' : 'Result OFF'}
               </button>
               <button
                 type="button"
@@ -458,10 +513,23 @@ function SchoolPortalApp() {
                     <button
                       type="button"
                       onClick={handleCreateResult}
-                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+                      title={
+                        resultCreationEnabled
+                          ? 'Create Result Card'
+                          : 'Create Result is currently OFF (Super Admin control)'
+                      }
+                      className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                        resultCreationEnabled
+                          ? 'bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b]'
+                          : 'bg-red-500/90 hover:bg-red-600 text-white'
+                      }`}
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      Create Result
+                      {resultCreationEnabled ? (
+                        <Plus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5" />
+                      )}
+                      {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
                     </button>
                   )}
                   <button
@@ -569,6 +637,8 @@ function SchoolPortalApp() {
                 setPrefillStudent(null);
               }}
               onBackToList={() => setActiveTab('results')}
+              onToggleResultCreation={isSuperAdmin ? handleToggleResultCreation : undefined}
+              togglingResultCreation={togglingResultCreation}
             />
           )}
 
@@ -701,6 +771,21 @@ function SchoolPortalApp() {
             />
           )}
 
+          {activeTab === 'rank-holders' && isSuperAdmin && (
+            <RankHoldersView
+              students={students}
+              results={results}
+              classes={classes}
+              exams={exams}
+              settings={settings}
+              onOpenResult={handleEditResult}
+              onOpenCertificate={(studentName, className) => {
+                setCertJumpTarget({ studentName, className });
+                setActiveTab('certificates');
+              }}
+            />
+          )}
+
           {activeTab === 'certificates' && isSuperAdmin && (
             <CertificatesView
               students={students}
@@ -709,6 +794,8 @@ function SchoolPortalApp() {
               exams={exams}
               settings={settings}
               portalSettings={portalSettings}
+              initialStudentSearch={certJumpTarget?.studentName}
+              initialClassName={certJumpTarget?.className}
             />
           )}
 
@@ -737,6 +824,8 @@ function SchoolPortalApp() {
             <ResultPdfUploadView
               classes={classes}
               results={results}
+              resultCreationEnabled={resultCreationEnabled}
+              onToggleResultCreation={handleToggleResultCreation}
               onOpenResult={handleEditResult}
               onRefreshData={refreshData}
             />
@@ -752,6 +841,8 @@ function SchoolPortalApp() {
                 await saveSchoolSettingsApi(form);
                 await refreshData();
               }}
+              onToggleResultCreation={handleToggleResultCreation}
+              togglingResultCreation={togglingResultCreation}
               onSeedSampleData={handleSeedSampleData}
               onResetAllData={async () => {
                 await resetAllDataApi();
@@ -761,6 +852,7 @@ function SchoolPortalApp() {
               }}
               onRefreshData={refreshData}
               onOpenUpload={() => setActiveTab('upload')}
+              onOpenRankHolders={() => setActiveTab('rank-holders')}
             />
           )}
         </main>
@@ -975,10 +1067,18 @@ function SchoolPortalApp() {
                 <button
                   type="button"
                   onClick={handleCreateResult}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer ${
+                    resultCreationEnabled
+                      ? 'bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b]'
+                      : 'bg-red-500/90 hover:bg-red-600 text-white'
+                  }`}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Create Result
+                  {resultCreationEnabled ? (
+                    <Plus className="w-3.5 h-3.5" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
                 </button>
                 <button
                   type="button"

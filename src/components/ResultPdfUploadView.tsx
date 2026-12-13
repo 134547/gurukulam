@@ -8,6 +8,7 @@ import {
   EyeOff,
   FileText,
   Loader2,
+  Lock,
   RefreshCw,
   Search,
   Trash2,
@@ -30,6 +31,8 @@ import {
 interface ResultPdfUploadViewProps {
   classes: SchoolClass[];
   results: ResultCardRecord[];
+  resultCreationEnabled?: boolean;
+  onToggleResultCreation?: (enabled: boolean) => Promise<void>;
   onOpenResult: (result: ResultCardRecord) => void;
   onRefreshData: () => Promise<void>;
   embedded?: boolean;
@@ -78,6 +81,8 @@ function inferMimeType(file: File): string {
 export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
   classes,
   results,
+  resultCreationEnabled = true,
+  onToggleResultCreation,
   onOpenResult,
   onRefreshData,
   embedded = false,
@@ -140,6 +145,10 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
   };
 
   const handleFilesSelected = async (fileList: FileList | File[]) => {
+    if (!resultCreationEnabled) {
+      showToast('Create Result abhi OFF hai. PDF upload se result banane ke liye ise ON karein.');
+      return;
+    }
     const files = Array.from(fileList).filter((f) => {
       const mime = inferMimeType(f);
       return ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(mime);
@@ -385,37 +394,63 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#0b245b] hover:bg-[#091f63] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+              disabled={uploading || !resultCreationEnabled}
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                !resultCreationEnabled
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  : 'bg-[#0b245b] hover:bg-[#091f63] disabled:opacity-60 text-white cursor-pointer'
+              }`}
             >
-              {uploading ? (
+              {!resultCreationEnabled ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : uploading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Upload className="w-3.5 h-3.5" />
               )}
-              {uploading ? 'Processing...' : 'Upload PDF'}
+              {!resultCreationEnabled ? 'Create Result OFF' : uploading ? 'Processing...' : 'Upload PDF'}
             </button>
           </div>
         </div>
+
+        {!resultCreationEnabled && (
+          <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-800">
+            <span className="inline-flex items-center gap-2 font-bold">
+              <Lock className="w-4 h-4 text-red-600 shrink-0" />
+              Create Result abhi OFF hai — PDF se naya result create nahi hoga jab tak ON nahi hota.
+            </span>
+            {onToggleResultCreation && (
+              <button
+                type="button"
+                onClick={() => void onToggleResultCreation(true)}
+                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                Turn ON Create Result
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Sticky Compact Upload Dropzone */}
         <div
           onDragOver={(e) => {
             e.preventDefault();
-            if (!uploading) setDragActive(true);
+            if (!uploading && resultCreationEnabled) setDragActive(true);
           }}
           onDragLeave={() => setDragActive(false)}
           onDrop={(e) => {
             e.preventDefault();
             setDragActive(false);
-            if (!uploading && e.dataTransfer.files?.length) {
+            if (!uploading && resultCreationEnabled && e.dataTransfer.files?.length) {
               void handleFilesSelected(e.dataTransfer.files);
             }
           }}
           className={`rounded-xl border-2 border-dashed px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 transition-colors ${
-            dragActive
-              ? 'border-[#0b245b] bg-blue-50/70'
-              : 'border-slate-300 bg-white hover:border-[#0b245b]/60'
+            !resultCreationEnabled
+              ? 'border-slate-200 bg-slate-50 opacity-70'
+              : dragActive
+                ? 'border-[#0b245b] bg-blue-50/70'
+                : 'border-slate-300 bg-white hover:border-[#0b245b]/60'
           }`}
         >
           <input

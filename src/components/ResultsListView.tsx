@@ -5,6 +5,7 @@ import {
   Eye,
   FilePlus2,
   Loader2,
+  Lock,
   Pencil,
   Printer,
   Search,
@@ -49,6 +50,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   onRecalculateRolls,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
+  const resultCreationEnabled = settings.resultCreationEnabled ?? true;
   const [selectedClass, setSelectedClass] = useState<string>(
     isSuperAdmin ? 'ALL' : authUser.assignedClass
   );
@@ -259,10 +261,23 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
             <button
               type="button"
               onClick={onCreateResult}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#0b245b] text-white text-sm font-bold hover:bg-[#081b45] transition-colors cursor-pointer whitespace-nowrap"
+              title={
+                resultCreationEnabled
+                  ? 'Create Result Card'
+                  : 'Create Result is currently OFF (Super Admin control)'
+              }
+              className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                resultCreationEnabled
+                  ? 'bg-[#0b245b] text-white hover:bg-[#081b45]'
+                  : 'bg-red-100 text-red-800 border border-red-200 hover:bg-red-200'
+              }`}
             >
-              <FilePlus2 className="w-4 h-4" />
-              Create Result
+              {resultCreationEnabled ? (
+                <FilePlus2 className="w-4 h-4" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+              {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
             </button>
 
             {filteredResults.length > 0 && (
@@ -325,6 +340,15 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           </div>
         )}
       </div>
+
+      {!resultCreationEnabled && (
+        <div className="no-print flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm font-semibold text-red-800">
+          <Lock className="w-4 h-4 text-red-600 shrink-0" />
+          <span>
+            Create Result abhi OFF hai. Naya result banane ke liye Super Admin ko ise ON karna hoga.
+          </span>
+        </div>
+      )}
 
       {rankNotice && (
         <div className="no-print flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm font-semibold text-emerald-800">

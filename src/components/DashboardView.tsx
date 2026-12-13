@@ -13,10 +13,12 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  Crown,
   Database,
   ExternalLink,
   FileText,
   GraduationCap,
+  Lock,
   Percent,
   Plus,
   Search,
@@ -138,6 +140,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const today = todayIsoDate();
   const isSuperAdmin = authUser.role === 'super_admin';
+  const resultCreationEnabled = settings.resultCreationEnabled ?? true;
   const [gradeClassFilter, setGradeClassFilter] = useState<string>('ALL');
   const [gradeExamFilter, setGradeExamFilter] = useState<string>('ALL');
   const [gradeSearch, setGradeSearch] = useState('');
@@ -345,10 +348,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onCreateResult}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                  resultCreationEnabled
+                    ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
+                    : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
+                }`}
               >
-                <Plus className="w-3.5 h-3.5" />
-                Create Result
+                {resultCreationEnabled ? (
+                  <Plus className="w-3.5 h-3.5" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
+                {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
               </button>
             </div>
           </div>
@@ -871,67 +882,82 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Class Toppers Grid in Sibaq Concave-Tabbed Grey Panel */}
-      <section>
-        <div className="flex justify-center">
-          <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33] inline-flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-[#0b245b]" />
-            Class Toppers
+      {/* Class Toppers Grid in Sibaq Concave-Tabbed Grey Panel (Super Admin Only) */}
+      {isSuperAdmin && (
+        <section>
+          <div className="flex justify-center">
+            <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33] inline-flex items-center gap-2">
+              <Crown className="w-4 h-4 text-[#0b245b]" />
+              Class Rank Holders
+            </div>
           </div>
-        </div>
-        <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {classToppers.slice(0, 9).map((group) => (
-              <div
-                key={group.className}
-                className="sibaq-card-lift bg-white border border-stone-200/80 rounded-[22px] p-4"
+          <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-stone-600">
+                Top 3 merit rank holders per class · Super Admin view
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('rank-holders')}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-stone-100">
-                  <h3 className="text-sm font-extrabold text-[#0f1b33]">{group.className}</h3>
-                  <span className="text-xs font-semibold text-stone-500 tabular-nums">
-                    {group.studentCount} {group.studentCount === 1 ? 'student' : 'students'}
-                  </span>
-                </div>
-                {group.toppers.length === 0 ? (
-                  <p className="text-xs text-stone-400 py-3">Koi result record nahi hai.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {group.toppers.map((topper, idx) => (
-                      <div
-                        key={topper.id}
-                        className="flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-5 h-5 rounded-full flex items-center justify-center font-bold tabular-nums shrink-0 ${
-                              idx === 0
-                                ? 'bg-[#e5a91f] text-[#0f1b33]'
-                                : idx === 1
-                                  ? 'bg-[#0b245b] text-white'
-                                  : 'bg-[#0f1b33] text-[#e5a91f]'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span className="font-semibold text-[#0f1b33] truncate">
-                            {topper.studentName}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                          <span className="font-bold text-[#0b245b]">
-                            {topper.percentage.toFixed(1)}%
-                          </span>
-                          <span className="font-bold text-emerald-700">{topper.grade}</span>
-                        </div>
-                      </div>
-                    ))}
+                <Crown className="w-3.5 h-3.5 text-[#e5a91f]" />
+                Open Full Rank Holders
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {classToppers.slice(0, 9).map((group) => (
+                <div
+                  key={group.className}
+                  className="sibaq-card-lift bg-white border border-stone-200/80 rounded-[22px] p-4"
+                >
+                  <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-stone-100">
+                    <h3 className="text-sm font-extrabold text-[#0f1b33]">{group.className}</h3>
+                    <span className="text-xs font-semibold text-stone-500 tabular-nums">
+                      {group.studentCount} {group.studentCount === 1 ? 'student' : 'students'}
+                    </span>
                   </div>
-                )}
-              </div>
-            ))}
+                  {group.toppers.length === 0 ? (
+                    <p className="text-xs text-stone-400 py-3">Koi result record nahi hai.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {group.toppers.map((topper, idx) => (
+                        <div
+                          key={topper.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-5 h-5 rounded-full flex items-center justify-center font-bold tabular-nums shrink-0 ${
+                                idx === 0
+                                  ? 'bg-[#e5a91f] text-[#0f1b33]'
+                                  : idx === 1
+                                    ? 'bg-[#0b245b] text-white'
+                                    : 'bg-[#0f1b33] text-[#e5a91f]'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                            <span className="font-semibold text-[#0f1b33] truncate">
+                              {topper.studentName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                            <span className="font-bold text-[#0b245b]">
+                              {topper.percentage.toFixed(1)}%
+                            </span>
+                            <span className="font-bold text-emerald-700">{topper.grade}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
     </div>
   );
 };

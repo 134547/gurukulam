@@ -967,6 +967,11 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
     ]);
 
     const rawPortalSettings = await getPortalSettings(settings);
+    const resultCreationEnabled = rawPortalSettings.examination?.resultCreationEnabled ?? true;
+    const settingsWithFlags = {
+      ...settings,
+      resultCreationEnabled,
+    };
     const portalSettingsForUser = isSuper
       ? rawPortalSettings
       : redactSensitivePortalSettings(rawPortalSettings);
@@ -987,7 +992,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
     }));
 
     res.json({
-      settings,
+      settings: settingsWithFlags,
       classes: classesList,
       students: scopedStudents,
       attendanceRoster,
@@ -1040,17 +1045,73 @@ app.put('/api/settings', requireAuth, requireSuperAdmin, async (req: AuthedReque
           : current.attendanceTimeEnabled,
       updatedAt: nowLabel(),
     });
+    const currentPortal = await getPortalSettings(updated);
+    const resultCreationEnabled =
+      data.resultCreationEnabled !== undefined
+        ? Boolean(data.resultCreationEnabled)
+        : currentPortal.examination?.resultCreationEnabled ?? true;
+
+    if (
+      data.resultCreationEnabled !== undefined &&
+      resultCreationEnabled !== (currentPortal.examination?.resultCreationEnabled ?? true)
+    ) {
+      await savePortalSettings(
+        {
+          ...currentPortal,
+          examination: {
+            ...currentPortal.examination,
+            resultCreationEnabled,
+          },
+        },
+        req.authUser!.name
+      );
+    }
+
     await appendActivityLog(
       req.authUser!.name,
       'Updated Settings',
       'Super Admin',
-      `Saved school settings & attendance window (${startTime} - ${endTime}).`
+      `Saved school settings, attendance window (${startTime} - ${endTime}), Create Result: ${
+        resultCreationEnabled ? 'ON' : 'OFF'
+      }.`
     );
-    res.json({ settings: updated });
+    res.json({ settings: { ...updated, resultCreationEnabled } });
   } catch (err) {
     sendRouteError(res, 'PUT /api/settings', err);
   }
 });
+
+app.put(
+  '/api/settings/result-creation',
+  requireAuth,
+  requireSuperAdmin,
+  async (req: AuthedRequest, res) => {
+    try {
+      const enabled = Boolean(req.body?.enabled);
+      const schoolSettings = await getSettings();
+      const currentPortal = await getPortalSettings(schoolSettings);
+      await savePortalSettings(
+        {
+          ...currentPortal,
+          examination: {
+            ...currentPortal.examination,
+            resultCreationEnabled: enabled,
+          },
+        },
+        req.authUser!.name
+      );
+      await appendActivityLog(
+        req.authUser!.name,
+        enabled ? 'Enabled Create Result' : 'Disabled Create Result',
+        'Super Admin',
+        `Super Admin turned Create Result ${enabled ? 'ON (result creation allowed)' : 'OFF (result creation locked)'}.`
+      );
+      res.json({ resultCreationEnabled: enabled });
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/settings/result-creation', err);
+    }
+  }
+);
 
 // ---------- CLASSES ----------
 
@@ -1598,6 +1659,17 @@ app.post('/api/results', requireAuth, async (req: AuthedRequest, res) => {
     }
 
     const [settings, allClasses] = await Promise.all([getSettings(), listClasses()]);
+    const portalSettings = await getPortalSettings(settings);
+    const resultCreationEnabled = portalSettings.examination?.resultCreationEnabled ?? true;
+
+    if (!existingId && !resultCreationEnabled) {
+      res.status(403).json({
+        error:
+          'Create Result abhi OFF hai. Naya result banane ke liye Super Admin ko ise ON karna hoga.',
+      });
+      return;
+    }
+
     const id = existingId || makeSafeId('res');
     const rawSubjects: unknown[] = Array.isArray(data.subjects) ? data.subjects : [];
     const matchedClass = allClasses.find((c) => normalizeClassName(c.name) === targetClass);
@@ -2450,6 +2522,16 @@ app.post(
     if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
       res.status(400).json({
         error: 'Please upload a valid Report Card PDF or image (PNG/JPG/WebP) under 10MB.',
+      });
+      return;
+    }
+
+    const currentSettings = await getSettings();
+    const currentPortalSettings = await getPortalSettings(currentSettings);
+    if ((currentPortalSettings.examination?.resultCreationEnabled ?? true) === false) {
+      res.status(403).json({
+        error:
+          'Create Result abhi OFF hai. Result PDF upload se naya result banane ke liye Super Admin ko ise ON karna hoga.',
       });
       return;
     }

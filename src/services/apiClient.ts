@@ -147,6 +147,15 @@ export function saveSchoolSettingsApi(
   });
 }
 
+export function setResultCreationEnabledApi(
+  enabled: boolean
+): Promise<{ resultCreationEnabled: boolean }> {
+  return apiRequest<{ resultCreationEnabled: boolean }>('/api/settings/result-creation', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  });
+}
+
 export function createClassAdminApi(payload: {
   username: string;
   password: string;

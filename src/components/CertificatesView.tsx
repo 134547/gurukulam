@@ -45,6 +45,8 @@ interface CertificatesViewProps {
   exams: ExaminationRecord[];
   settings: SchoolSettings;
   portalSettings?: PortalSettingsConfig;
+  initialStudentSearch?: string;
+  initialClassName?: string;
 }
 
 type AwardeeFilter = 'all' | 'top3' | 'top5' | 'pass';
@@ -61,14 +63,25 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
   exams,
   settings,
   portalSettings,
+  initialStudentSearch = '',
+  initialClassName = 'ALL',
 }) => {
-  const [selectedClass, setSelectedClass] = useState<string>('ALL');
+  const [selectedClass, setSelectedClass] = useState<string>(initialClassName || 'ALL');
   const [selectedExam, setSelectedExam] = useState<string>('ALL');
   const [awardeeFilter, setAwardeeFilter] = useState<AwardeeFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialStudentSearch || '');
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [activeKey, setActiveKey] = useState<string>('');
   const [showCustomize, setShowCustomize] = useState(true);
+
+  useEffect(() => {
+    if (initialClassName) {
+      setSelectedClass(initialClassName);
+    }
+    if (initialStudentSearch !== undefined) {
+      setSearchQuery(initialStudentSearch);
+    }
+  }, [initialStudentSearch, initialClassName]);
 
   const [config, setConfig] = useState<CertificateTemplateConfig>(() => ({
     templateType: 'appreciation',

@@ -81,6 +81,8 @@ interface ResultCardMakerProps {
   onDelete: (id: string, studentName: string) => Promise<void>;
   onNew: () => void;
   onBackToList: () => void;
+  onToggleResultCreation?: (enabled: boolean) => Promise<void>;
+  togglingResultCreation?: boolean;
 }
 
 function buildSubjectsForClass(
@@ -155,10 +157,15 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   onDelete,
   onNew,
   onBackToList,
+  onToggleResultCreation,
+  togglingResultCreation = false,
 }) => {
   const isClassAdmin = authUser.role === 'class_admin';
+  const isSuperAdmin = authUser.role === 'super_admin';
+  const resultCreationEnabled = settings.resultCreationEnabled ?? true;
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [activeResultId, setActiveResultId] = useState<string | null>(editingResult?.id ?? null);
+  const isNewResultBlocked = !activeResultId && !resultCreationEnabled;
   const [linkedStudentId, setLinkedStudentId] = useState<string>(
     editingResult?.studentId ?? prefillStudent?.id ?? ''
   );
@@ -579,6 +586,13 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
 
   const handleSave = async () => {
     setFeedback(null);
+    if (!activeResultId && !resultCreationEnabled) {
+      setFeedback({
+        type: 'error',
+        text: 'Create Result abhi OFF hai. Naya result banane ke liye Super Admin ko ise ON karna hoga.',
+      });
+      return;
+    }
     if (!draft.studentName.trim()) {
       setFeedback({ type: 'error', text: "Please enter the Student's Name before saving." });
       return;
@@ -670,23 +684,96 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
   return (
     <div className="space-y-4">
       {/* Sticky Top Back Bar (always visible while scrolling) */}
-      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-2.5 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onBackToList}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-xs sm:text-sm font-bold text-[#0b245b] hover:bg-blue-50 transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back
-        </button>
-        <span className="text-xs font-semibold text-slate-600 truncate">
-          {activeResultId
-            ? `Editing Saved Result · ${draft.studentName || 'Student'} · Roll ${draft.rollNo || '—'}`
-            : draft.studentName
-              ? `Creating Result · ${draft.studentName}`
-              : 'Create Result Card'}
-        </span>
+      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-2.5 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBackToList}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-xs sm:text-sm font-bold text-[#0b245b] hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <span className="text-xs font-semibold text-slate-600 truncate">
+            {activeResultId
+              ? `Editing Saved Result · ${draft.studentName || 'Student'} · Roll ${draft.rollNo || '—'}`
+              : draft.studentName
+                ? `Creating Result · ${draft.studentName}`
+                : 'Create Result Card'}
+          </span>
+        </div>
+
+        {/* Super Admin Only: Direct Create Result ON / OFF Switch */}
+        {isSuperAdmin && onToggleResultCreation ? (
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
+              Create Result:
+            </span>
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                disabled={togglingResultCreation || resultCreationEnabled}
+                onClick={() => void onToggleResultCreation(true)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold transition-colors cursor-pointer disabled:cursor-default ${
+                  resultCreationEnabled
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                ON
+              </button>
+              <button
+                type="button"
+                disabled={togglingResultCreation || !resultCreationEnabled}
+                onClick={() => void onToggleResultCreation(false)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold transition-colors cursor-pointer disabled:cursor-default ${
+                  !resultCreationEnabled
+                    ? 'bg-red-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                OFF
+              </button>
+            </div>
+          </div>
+        ) : !resultCreationEnabled ? (
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-700 shrink-0">
+            <Lock className="w-3.5 h-3.5" />
+            Create Result OFF (Locked by Super Admin)
+          </span>
+        ) : null}
       </div>
+
+      {/* Prominent Locked Banner when Create Result is OFF for New Results */}
+      {isNewResultBlocked && (
+        <div className="no-print bg-red-50 border border-red-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold text-red-900">
+                Create Result abhi OFF hai — Naya Result nahi banega
+              </div>
+              <p className="text-xs text-red-800/90 mt-0.5">
+                {isSuperAdmin
+                  ? 'Aapne Create Result ko OFF kar rakha hai. Naya result save karne ke liye ise ON karein.'
+                  : 'Super Admin ne abhi Create Result ko OFF kar rakha hai. Naya result banane ke liye Super Admin se ise ON karwayein.'}
+              </p>
+            </div>
+          </div>
+          {isSuperAdmin && onToggleResultCreation && (
+            <button
+              type="button"
+              disabled={togglingResultCreation}
+              onClick={() => void onToggleResultCreation(true)}
+              className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {togglingResultCreation ? 'Turning ON...' : 'Turn ON Create Result'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Main Two-Column Workspace matching Screenshot 2 */}
       <div className="flex flex-col xl:flex-row items-start justify-center gap-6">
@@ -1411,12 +1498,30 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || isNewResultBlocked}
                 onClick={handleSave}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] transition-colors cursor-pointer disabled:opacity-60"
+                title={
+                  isNewResultBlocked
+                    ? 'Create Result is currently OFF (Super Admin control)'
+                    : 'Save Result Card'
+                }
+                className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                  isNewResultBlocked
+                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    : 'bg-[#0b245b] text-white hover:bg-[#081b45] cursor-pointer disabled:opacity-60'
+                }`}
               >
-                <Save className="w-3.5 h-3.5" />
-                {saving ? 'Saving...' : 'Save'}
+                {isNewResultBlocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    Result OFF
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    {saving ? 'Saving...' : 'Save'}
+                  </>
+                )}
               </button>
 
               <button
