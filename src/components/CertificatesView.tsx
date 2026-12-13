@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Download,
   Eye,
+  Image as ImageIcon,
   Medal,
   Printer,
   RotateCcw,
@@ -36,6 +37,7 @@ import {
 import {
   downloadBulkCertificatesPdf,
   downloadSingleCertificatePdf,
+  downloadSingleCertificatePng,
 } from '../utils/certificatePdf';
 
 interface CertificatesViewProps {
@@ -384,11 +386,29 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
     setExportProgress({ current: 1, total: 1, name: entry.studentName });
     try {
       await downloadSingleCertificatePdf(entry, settings, config);
-      showToast('success', `A4 Certificate downloaded for ${entry.studentName}.`);
+      showToast('success', `A4 Certificate PDF downloaded for ${entry.studentName}.`);
     } catch (err) {
       showToast(
         'error',
         err instanceof Error ? err.message : 'Unable to generate certificate PDF.'
+      );
+    } finally {
+      setExporting(false);
+      setExportProgress(null);
+    }
+  };
+
+  const handleDownloadSinglePng = async (entry: CertificateStudentEntry) => {
+    if (exporting) return;
+    setExporting(true);
+    setExportProgress({ current: 1, total: 1, name: entry.studentName });
+    try {
+      await downloadSingleCertificatePng(entry, settings, config);
+      showToast('success', `HD Certificate PNG image downloaded for ${entry.studentName}.`);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Unable to generate certificate PNG.'
       );
     } finally {
       setExporting(false);
@@ -869,6 +889,19 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
                         disabled={exporting}
                         onClick={(e) => {
                           e.stopPropagation();
+                          handleDownloadSinglePng(entry);
+                        }}
+                        title="Download HD PNG Image"
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 text-[#0b245b] text-[11px] font-bold cursor-pointer"
+                      >
+                        <ImageIcon className="w-3 h-3 text-sky-600" />
+                        PNG
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exporting}
+                        onClick={(e) => {
+                          e.stopPropagation();
                           handleDownloadSingle(entry);
                         }}
                         title="Download A4 PDF"
@@ -903,7 +936,7 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -911,6 +944,15 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
                   >
                     <Printer className="w-3.5 h-3.5" />
                     Print A4
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={() => handleDownloadSinglePng(activeEntry)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 text-[#0b245b] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-sky-600" />
+                    Download PNG
                   </button>
                   <button
                     type="button"

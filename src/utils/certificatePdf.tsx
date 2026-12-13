@@ -101,7 +101,7 @@ async function captureCertificateCanvas(
     canvasWidth: Math.round(CERT_WIDTH_PX * pixelRatio),
     canvasHeight: Math.round(CERT_HEIGHT_PX * pixelRatio),
     pixelRatio,
-    backgroundColor: '#fffdf8',
+    backgroundColor: '#ffffff',
     cacheBust: false,
     skipAutoScale: true,
   };
@@ -139,7 +139,7 @@ export async function downloadBulkCertificatesPdf(
   host.style.overflow = 'hidden';
   host.style.pointerEvents = 'none';
   host.style.zIndex = '-9999';
-  host.style.backgroundColor = '#fffdf8';
+  host.style.backgroundColor = '#ffffff';
   document.body.appendChild(host);
 
   const root = createRoot(host);
@@ -205,4 +205,79 @@ export async function downloadSingleCertificatePdf(
     entry.className
   )}`;
   await downloadBulkCertificatesPdf([entry], settings, config, fileName);
+}
+
+/**
+ * Generates and downloads a crisp high-resolution PNG image of a single student's
+ * Appreciation Certificate for instant digital sharing or printing.
+ */
+export async function downloadSingleCertificatePng(
+  entry: CertificateStudentEntry,
+  settings: SchoolSettings,
+  config: CertificateTemplateConfig
+): Promise<void> {
+  const logoDataUrl = await preloadSchoolLogo();
+
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.position = 'fixed';
+  host.style.left = '-14000px';
+  host.style.top = '0';
+  host.style.width = `${CERT_WIDTH_PX}px`;
+  host.style.height = `${CERT_HEIGHT_PX}px`;
+  host.style.overflow = 'hidden';
+  host.style.pointerEvents = 'none';
+  host.style.zIndex = '-9999';
+  host.style.backgroundColor = '#ffffff';
+  document.body.appendChild(host);
+
+  const root = createRoot(host);
+  const pixelRatio = 2.4;
+
+  try {
+    root.render(
+      <CertificatePreview
+        entry={entry}
+        settings={settings}
+        config={config}
+        logoOverride={logoDataUrl}
+        a4Mode
+      />
+    );
+
+    await waitForAssets(host);
+
+    const certEl = host.firstElementChild as HTMLElement | null;
+    if (!certEl) {
+      throw new Error('Could not render certificate for PNG export.');
+    }
+
+    const dataUrl = await toPng(certEl, {
+      width: CERT_WIDTH_PX,
+      height: CERT_HEIGHT_PX,
+      canvasWidth: Math.round(CERT_WIDTH_PX * pixelRatio),
+      canvasHeight: Math.round(CERT_HEIGHT_PX * pixelRatio),
+      pixelRatio,
+      backgroundColor: '#ffffff',
+      cacheBust: false,
+      skipAutoScale: true,
+      quality: 1,
+    });
+
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = `SV_Gurukulam_Certificate_${sanitizeFileName(entry.studentName)}_${sanitizeFileName(
+      entry.className
+    )}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    try {
+      root.unmount();
+    } catch {
+      // Ignore unmount error
+    }
+    host.remove();
+  }
 }
