@@ -31,6 +31,7 @@ import {
   ALL_GRADES,
   AttendanceRecord,
   AuthUser,
+  ClassFeeConfig,
   DEFAULT_CLASS_NAMES,
   ExaminationRecord,
   GradeValue,
@@ -38,11 +39,18 @@ import {
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
+  StudentFeeRecord,
   StudentRecord,
   TeacherAttendanceRecord,
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
+import {
+  ErpBootstrapPayload,
+  hasAnyPermission,
+  hasUserPermission,
+  isSuperDesignation,
+} from '../types/erp';
 
 const GRADE_COLUMN_META: Record<
   GradeValue,
@@ -115,6 +123,9 @@ interface DashboardViewProps {
   teacherAttendance: TeacherAttendanceRecord[];
   exams: ExaminationRecord[];
   settings: SchoolSettings;
+  classFees?: ClassFeeConfig[];
+  studentFees?: StudentFeeRecord[];
+  erp?: ErpBootstrapPayload;
   seeding: boolean;
   onNavigate: (tab: NavTab) => void;
   onCreateResult: () => void;
@@ -132,6 +143,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   teacherAttendance,
   exams,
   settings,
+  classFees = [],
+  studentFees = [],
+  erp,
   seeding,
   onNavigate,
   onCreateResult,
@@ -139,12 +153,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSeedSampleData,
 }) => {
   const today = todayIsoDate();
-  const isSuperAdmin = authUser.role === 'super_admin';
+  const isSuperAdmin =
+    authUser.role === 'super_admin' ||
+    Boolean(authUser.isDirectorOrPrincipal) ||
+    isSuperDesignation(authUser.designation);
+  const canManageHostel = hasUserPermission(authUser, 'manage_hostel');
+  const canManageFees = hasUserPermission(authUser, 'manage_fees');
+  const canManageStaff = hasUserPermission(authUser, 'manage_staff');
+  const canApprove = hasUserPermission(authUser, 'approve');
+  const canMarkAttendance = hasUserPermission(authUser, 'mark_attendance');
+  const canManageExams = hasUserPermission(authUser, 'manage_exams');
+  const isHostelOnlyRole =
+    !isSuperAdmin &&
+    authUser.department === 'Hostel Management' &&
+    !hasAnyPermission(authUser, ['manage_school', 'manage_students', 'manage_exams']);
+
+  const [commandMode, setCommandMode] = useState<'combined' | 'school' | 'hostel'>(
+    isHostelOnlyRole ? 'hostel' : 'combined'
+  );
   const resultCreationEnabled = settings.resultCreationEnabled ?? true;
   const [gradeClassFilter, setGradeClassFilter] = useState<string>('ALL');
   const [gradeExamFilter, setGradeExamFilter] = useState<string>('ALL');
   const [gradeSearch, setGradeSearch] = useState('');
   const [expandedGrade, setExpandedGrade] = useState<GradeValue | null>(null);
+
+  // Unified School & Hostel KPI calculations
+  const erpMetrics = useMemo(() => {
+    const hostel = erp?.hostel;
+    const activeHostelers = (hostel?.allocations || []).filter((a) => a.status === 'Active');
+    const activeRooms = (hostel?.rooms || []).filter((r) => r.status === 'Active');
+    const totalBeds = activeRooms.reduce((sum, r) => sum + (r.totalBeds || 0), 0);
+    const availableBeds = Math.max(0, totalBeds - activeHostelers.length);
+    const hostelFeeCollected = (hostel?.fees || []).reduce((sum, f) => sum + (f.paidAmount || 0), 0);
+    const hostelFeePending = activeHostelers.reduce((sum, alloc) => {
+      const f = (hostel?.fees || []).find((x) => x.studentId === alloc.studentId);
+      const due = f?.annualDue ?? alloc.monthlyHostelFee * 12;
+      return sum + Math.max(0, due - (f?.discount ?? 0) - (f?.paidAmount ?? 0));
+    }, 0);
+    const hostelExpenses = (hostel?.expenses || []).reduce((sum, e) => sum + (e.amount || 0), 0);
+    const hostelTodayAtt = (hostel?.attendance || []).find((a) => a.date === today);
+    const hostelOpenComplaints = (hostel?.complaints || []).filter((c) => c.status !== 'Resolved').length;
+    const hostelStaffCount = (erp?.staffAccounts || []).filter(
+      (s) => s.active && (s.department !== 'School Management' || /warden|hostel/i.test(s.designation))
+    ).length;
+
+    const schoolFeeCollected = studentFees.reduce(
+      (sum, rec) => sum + (rec.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0),
+      0
+    );
+    const feeByClass = new Map<string, number>();
+    classFees.forEach((cf) => feeByClass.set(cf.className.toLowerCase(), cf.totalFee || 0));
+    const schoolFeePending = students.reduce((sum, stu) => {
+      const rec = studentFees.find((f) => f.studentId === stu.id);
+      const totalFee =
+        rec?.customTotalFee != null
+          ? rec.customTotalFee
+          : feeByClass.get(stu.className.toLowerCase()) || 0;
+      const paid = (rec?.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      return sum + Math.max(0, totalFee - (rec?.discount || 0) - paid);
+    }, 0);
+
+    const pendingApprovals = (erp?.approvalRequests || []).filter(
+      (r) => r.status === 'Pending' || r.status === 'Partially Approved'
+    ).length;
+    const pendingCorrections = (erp?.attendanceCorrections || []).filter(
+      (c) => c.status === 'Pending'
+    ).length;
+    const activeStaffAccounts = (erp?.staffAccounts || []).filter((s) => s.active).length;
+
+    return {
+      activeHostelersCount: activeHostelers.length,
+      totalRooms: hostel?.rooms.length || 0,
+      totalBeds,
+      availableBeds,
+      hostelFeeCollected,
+      hostelFeePending,
+      hostelExpenses,
+      hostelTodayAtt,
+      hostelOpenComplaints,
+      hostelStaffCount,
+      hostelVisitorsCount: hostel?.visitors.length || 0,
+      schoolFeeCollected,
+      schoolFeePending,
+      combinedRevenue: schoolFeeCollected + hostelFeeCollected,
+      pendingApprovals,
+      pendingCorrections,
+      totalPendingGovernance: pendingApprovals + pendingCorrections,
+      activeStaffAccounts,
+      activeHomework: (erp?.homework || []).filter((h) => h.status === 'Active').length,
+      timetableCount: (erp?.timetable || []).length,
+    };
+  }, [erp, studentFees, classFees, students, today]);
 
   const totalClassesCount = classes.length > 0 ? classes.length : DEFAULT_CLASS_NAMES.length;
   const totalStudentsCount = Math.max(students.length, results.length);
@@ -302,11 +401,324 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-8">
+      {/* Unified Director/Principal Command Center OR Role-Based Staff Dashboard */}
+      {isSuperAdmin ? (
+        <section className="bg-white border border-slate-200 rounded-[26px] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#0b245b]">
+                {authUser.designation || 'Super Admin'} · Unified School &amp; Hostel Command Center
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-black text-[#0f1b33] mt-0.5">
+                Welcome, {authUser.name}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Single login access across School Management, Hostel Management, Staff Credentials, Finance, and Approvals.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 self-start">
+              {(
+                [
+                  { id: 'combined', label: 'Combined Overview' },
+                  { id: 'school', label: 'School Dashboard' },
+                  { id: 'hostel', label: 'Hostel Dashboard' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setCommandMode(m.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    commandMode === m.id
+                      ? 'bg-[#0b245b] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-[#0f1b33]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {commandMode === 'combined' && (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('students')}
+                className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-[#0b245b]/40 transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-bold uppercase text-slate-500">Total Students</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">
+                  {totalStudentsCount}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Common DB</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('staff')}
+                className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-[#0b245b]/40 transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-bold uppercase text-slate-500">Staff &amp; Teachers</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">
+                  {Math.max(teachers.length, erpMetrics.activeStaffAccounts)}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  {erpMetrics.activeStaffAccounts} login accounts
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('hostel')}
+                className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-[#0b245b]/40 transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Residents</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">
+                  {erpMetrics.activeHostelersCount}
+                </div>
+                <div className="text-[11px] text-emerald-700 font-semibold mt-0.5 tabular-nums">
+                  {erpMetrics.availableBeds} beds available
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('fees')}
+                className="text-left p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 hover:border-emerald-400 transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-bold uppercase text-emerald-800">Total Collection</div>
+                <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">
+                  ₹{Math.round(erpMetrics.combinedRevenue).toLocaleString('en-IN')}
+                </div>
+                <div className="text-[11px] text-emerald-700 mt-0.5">School + Hostel</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('approvals')}
+                className="text-left p-4 rounded-2xl bg-amber-50/80 border border-amber-200 hover:border-amber-400 transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-bold uppercase text-amber-800">Pending Approvals</div>
+                <div className="mt-1 font-display text-2xl font-black text-amber-900 tabular-nums">
+                  {erpMetrics.totalPendingGovernance}
+                </div>
+                <div className="text-[11px] text-amber-800 mt-0.5 tabular-nums">
+                  {erpMetrics.pendingApprovals} workflow · {erpMetrics.pendingCorrections} att.
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('roles-permissions')}
+                className="text-left p-4 rounded-2xl bg-[#0b245b] text-white hover:bg-[#081b45] transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-bold uppercase text-[#fff1b8]">Access Control</div>
+                <div className="mt-1 font-display text-2xl font-black text-white tabular-nums">
+                  {erp?.roles.length || 27}
+                </div>
+                <div className="text-[11px] text-blue-200 mt-0.5">Roles &amp; Permissions →</div>
+              </button>
+            </div>
+          )}
+
+          {commandMode === 'school' && (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+              <button type="button" onClick={() => onNavigate('students')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">School Students</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{totalStudentsCount}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{totalClassesCount} classes</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('teachers')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Teaching Staff</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{teachers.length}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{todayTeacherAttendance ? `${todayTeacherAttendance.present} present today` : 'Mark attendance'}</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees Collected</div>
+                <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">₹{Math.round(erpMetrics.schoolFeeCollected).toLocaleString('en-IN')}</div>
+                <div className="text-[11px] text-emerald-700 mt-0.5">Pending ₹{Math.round(erpMetrics.schoolFeePending).toLocaleString('en-IN')}</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('homework')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Homework &amp; Timetable</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{erpMetrics.activeHomework}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{erpMetrics.timetableCount} scheduled periods</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('examinations')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Exams &amp; Results</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{results.length}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Avg {schoolAverage}% · {exams.length} exams</div>
+              </button>
+            </div>
+          )}
+
+          {commandMode === 'hostel' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Students</div>
+                  <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{erpMetrics.activeHostelersCount}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Linked to master DB</div>
+                </button>
+                <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-emerald-800">Rooms &amp; Free Beds</div>
+                  <div className="mt-1 font-display text-2xl font-black text-emerald-800 tabular-nums">{erpMetrics.availableBeds}</div>
+                  <div className="text-[11px] text-emerald-700 mt-0.5">of {erpMetrics.totalBeds} beds ({erpMetrics.totalRooms} rooms)</div>
+                </button>
+                <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Fee Collection</div>
+                  <div className="mt-1 font-display text-xl font-black text-emerald-700 tabular-nums">₹{Math.round(erpMetrics.hostelFeeCollected).toLocaleString('en-IN')}</div>
+                  <div className="text-[11px] text-amber-700 font-semibold mt-0.5">Pending ₹{Math.round(erpMetrics.hostelFeePending).toLocaleString('en-IN')}</div>
+                </button>
+                <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Ops &amp; Expenses</div>
+                  <div className="mt-1 font-display text-xl font-black text-[#0f1b33] tabular-nums">₹{Math.round(erpMetrics.hostelExpenses).toLocaleString('en-IN')}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {erpMetrics.hostelStaffCount} wardens/staff · {erpMetrics.hostelVisitorsCount} visitors · {erpMetrics.hostelOpenComplaints} open issues
+                  </div>
+                </button>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('hostel')}
+                  className="px-4 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
+                >
+                  Open Complete Hostel Management →
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : (
+        /* Role-Based Dashboard Workspace for Vice Principal, School Admin, Hostel Admin, Office Assistant, Accountant, Teachers, Hostel Warden, etc. */
+        <section className="bg-white border border-slate-200 rounded-[26px] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#0b245b]">
+                {authUser.designation || 'Staff Dashboard'} · {authUser.department || 'School Management'}
+              </div>
+              <h2 className="font-display text-xl font-black text-[#0f1b33] mt-0.5">
+                Welcome, {authUser.classTeacherName || authUser.name}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {authUser.employeeId ? `Employee ID: ${authUser.employeeId} · ` : ''}
+                {authUser.assignedClass && authUser.assignedClass !== 'ALL'
+                  ? `Assigned Class: ${authUser.assignedClass}`
+                  : 'Authorized multi-class workspace'}
+                {authUser.assignedSubjects && authUser.assignedSubjects.length > 0
+                  ? ` · Subjects: ${authUser.assignedSubjects.join(', ')}`
+                  : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {canMarkAttendance && !isHostelOnlyRole && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('attendance')}
+                  className="px-3.5 py-2 rounded-xl bg-[#0b245b] text-white text-xs font-bold cursor-pointer"
+                >
+                  Mark Student Attendance
+                </button>
+              )}
+              {canManageHostel && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('hostel')}
+                  className="px-3.5 py-2 rounded-xl bg-[#0b245b] text-white text-xs font-bold cursor-pointer"
+                >
+                  Open Hostel Management
+                </button>
+              )}
+              {canManageFees && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('fees')}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Fees &amp; Accounts
+                </button>
+              )}
+              {canManageStaff && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('staff')}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-[#0f1b33] text-xs font-bold cursor-pointer"
+                >
+                  Staff Accounts
+                </button>
+              )}
+              {canApprove && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('approvals')}
+                  className="px-3.5 py-2 rounded-xl bg-[#e5a91f] text-[#0b245b] text-xs font-extrabold cursor-pointer"
+                >
+                  Approvals ({erpMetrics.totalPendingGovernance})
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {canManageHostel && (
+              <>
+                <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Students</div>
+                  <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{erpMetrics.activeHostelersCount}</div>
+                  <div className="text-[11px] text-emerald-700 mt-0.5">{erpMetrics.availableBeds} free beds</div>
+                </button>
+                <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Fees</div>
+                  <div className="mt-1 font-display text-xl font-black text-emerald-700 tabular-nums">₹{Math.round(erpMetrics.hostelFeeCollected).toLocaleString('en-IN')}</div>
+                  <div className="text-[11px] text-amber-700 mt-0.5">Due ₹{Math.round(erpMetrics.hostelFeePending).toLocaleString('en-IN')}</div>
+                </button>
+              </>
+            )}
+            {canManageFees && (
+              <>
+                <button type="button" onClick={() => onNavigate('fees')} className="text-left p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees Collected</div>
+                  <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">₹{Math.round(erpMetrics.schoolFeeCollected).toLocaleString('en-IN')}</div>
+                  <div className="text-[11px] text-emerald-700 mt-0.5">Open fee ledger</div>
+                </button>
+                <button type="button" onClick={() => onNavigate('fees')} className="text-left p-3.5 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-amber-800">Pending School Fees</div>
+                  <div className="mt-1 font-display text-xl font-black text-amber-900 tabular-nums">₹{Math.round(erpMetrics.schoolFeePending).toLocaleString('en-IN')}</div>
+                  <div className="text-[11px] text-amber-800 mt-0.5">Due balance</div>
+                </button>
+              </>
+            )}
+            {!isHostelOnlyRole && (
+              <>
+                <button type="button" onClick={() => onNavigate('homework')} className="text-left p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">Active Homework</div>
+                  <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{erpMetrics.activeHomework}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Assign &amp; review</div>
+                </button>
+                <button type="button" onClick={() => onNavigate('timetable')} className="text-left p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">Timetable Slots</div>
+                  <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{erpMetrics.timetableCount}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">View weekly periods</div>
+                </button>
+              </>
+            )}
+            {canManageExams && (
+              <button type="button" onClick={() => onNavigate('results')} className="text-left p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Saved Results</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{results.length}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Avg {schoolAverage}%</div>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Sibaq Concave-Tabbed Grey Overview Panel with Alternating Vermilion & Golden KPI Cards */}
+      {!isHostelOnlyRole && (
       <section>
         <div className="flex justify-center">
           <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33]">
-            {isSuperAdmin ? 'School Overview' : `${authUser.assignedClass} Overview`}
+            {isSuperAdmin
+              ? 'School Academic Overview'
+              : authUser.assignedClass && authUser.assignedClass !== 'ALL'
+                ? `${authUser.assignedClass} Overview`
+                : `${authUser.designation || 'School'} Overview`}
           </div>
         </div>
         <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-7 space-y-5">
@@ -469,6 +881,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </section>
+      )}
 
       {/* Middle Row: Today's Attendance (Students & Teachers) & Upcoming Exams */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

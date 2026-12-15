@@ -437,7 +437,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                               type="button"
                               onClick={() => {
                                 setEditingRecordId(rec.id);
-                                setEditStatus(rec.status);
+                                setEditStatus(rec.status === 'Leave' ? 'Absent' : rec.status);
                               }}
                               title="Edit Attendance"
                               className="p-1.5 rounded-md text-slate-600 hover:text-[#0b245b] hover:bg-blue-50 cursor-pointer"

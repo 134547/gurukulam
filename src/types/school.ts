@@ -1,13 +1,19 @@
 import type { PortalSettingsConfig } from './portalSettings';
+import type { DepartmentScope, ErpBootstrapPayload, PermissionKey } from './erp';
 
 export type NavTab =
   | 'super-admin'
   | 'dashboard'
   | 'students'
+  | 'staff'
   | 'teachers'
+  | 'staff-attendance'
   | 'classes'
   | 'subjects'
   | 'syllabus'
+  | 'timetable'
+  | 'homework'
+  | 'fees'
   | 'attendance'
   | 'examinations'
   | 'results'
@@ -15,7 +21,10 @@ export type NavTab =
   | 'grade'
   | 'upload'
   | 'result-maker'
+  | 'hostel'
+  | 'approvals'
   | 'reports'
+  | 'roles-permissions'
   | 'rank-holders'
   | 'certificates'
   | 'activity-logs'
@@ -32,6 +41,15 @@ export interface AuthUser {
   assignedClass: string;
   classTeacherName: string;
   photoDataUrl?: string;
+  // Extended Staff / RBAC identity (optional for backward compatibility)
+  employeeId?: string;
+  designation?: string;
+  department?: DepartmentScope;
+  assignedClasses?: string[];
+  assignedSubjects?: string[];
+  permissions?: PermissionKey[];
+  isDirectorOrPrincipal?: boolean;
+  accountType?: 'primary_super_admin' | 'staff' | 'class_admin';
 }
 
 export interface ClassAdminAccount {
@@ -144,7 +162,7 @@ export interface TeacherAttendanceRecord {
   teacherId: string;
   teacherName: string;
   assignedClass: string;
-  status: 'Present' | 'Absent' | 'Late';
+  status: 'Present' | 'Absent' | 'Late' | 'Leave';
   verifiedByFace: boolean;
   confidence?: number;
   markedAt: string;
@@ -200,7 +218,7 @@ export interface AttendanceEntry {
   studentId: string;
   studentName: string;
   rollNo: string;
-  status: 'Present' | 'Absent' | 'Late';
+  status: 'Present' | 'Absent' | 'Late' | 'Leave';
 }
 
 export interface AttendanceRecord {
@@ -327,6 +345,7 @@ export interface SchoolBootstrapData {
   studentFees?: StudentFeeRecord[];
   syllabus?: SyllabusEntry[];
   portalSettings?: PortalSettingsConfig;
+  erp?: ErpBootstrapPayload;
 }
 
 export const DEFAULT_SUBJECT_NAMES: string[] = [

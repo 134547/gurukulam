@@ -44,11 +44,13 @@ import {
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
+  StudentFeeRecord,
   StudentRecord,
   TeacherAttendanceRecord,
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
+import type { HostelModuleData } from '../types/erp';
 import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { ReportCardPreview } from './ReportCardPreview';
@@ -161,6 +163,9 @@ interface StudentsViewProps {
   onRefreshData: () => Promise<void>;
   onMakeResultForStudent: (student: StudentRecord) => void;
   onEditResult: (res: ResultCardRecord) => void;
+  hostel?: HostelModuleData;
+  studentFees?: StudentFeeRecord[];
+  onOpenHostel?: () => void;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
@@ -175,6 +180,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onRefreshData,
   onMakeResultForStudent,
   onEditResult,
+  hostel,
+  studentFees = [],
+  onOpenHostel,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
   const [studentSubTab, setStudentSubTab] = useState<'directory' | 'upload'>('directory');
@@ -1435,6 +1443,77 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           </button>
                         </div>
                       ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Linked School Fee & Hostel Information (Common Student Database) */}
+              {(() => {
+                const schoolFee = studentFees.find((f) => f.studentId === viewingStudent.id);
+                const schoolFeePaid = (schoolFee?.payments || []).reduce(
+                  (sum, p) => sum + (Number(p.amount) || 0),
+                  0
+                );
+                const activeHostel = hostel?.allocations.find(
+                  (a) => a.studentId === viewingStudent.id && a.status === 'Active'
+                );
+                const hostelFeeRec = hostel?.fees.find((f) => f.studentId === viewingStudent.id);
+                const hostelVisitorsCount =
+                  hostel?.visitors.filter((v) => v.studentId === viewingStudent.id).length || 0;
+                const hostelLeavesCount =
+                  hostel?.leaves.filter((l) => l.studentId === viewingStudent.id).length || 0;
+
+                return (
+                  <div className="col-span-2 pt-3 border-t border-slate-100 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[11px] font-bold uppercase text-[#0b245b]">
+                        School Fee &amp; Hostel Information (Common Profile)
+                      </div>
+                      {onOpenHostel && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewingStudent(null);
+                            onOpenHostel();
+                          }}
+                          className="text-[11px] font-bold text-[#0b245b] hover:underline cursor-pointer"
+                        >
+                          Open Hostel Module
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-xs space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">
+                          School Fees
+                        </div>
+                        <div className="font-bold text-[#0f1b33] tabular-nums">
+                          Paid: ₹{schoolFeePaid.toLocaleString('en-IN')}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {schoolFee?.payments?.length || 0} receipt(s) recorded
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-[#fffbf0] border border-[#e5a91f]/40 p-3 text-xs space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-amber-800">
+                          Hostel Residency
+                        </div>
+                        {activeHostel ? (
+                          <>
+                            <div className="font-bold text-[#0b245b]">
+                              Room {activeHostel.roomNo} · {activeHostel.bedNo} ({activeHostel.wingBlock})
+                            </div>
+                            <div className="text-[11px] text-slate-600 tabular-nums">
+                              Hostel Fee Paid: ₹{(hostelFeeRec?.paidAmount || 0).toLocaleString('en-IN')} · {hostelVisitorsCount} visits · {hostelLeavesCount} leaves
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[11px] font-medium text-slate-600">
+                            Day Scholar (Not currently allocated to a hostel room)
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

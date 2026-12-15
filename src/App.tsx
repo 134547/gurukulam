@@ -4,25 +4,33 @@ import {
   ArrowRight,
   Award,
   BarChart3,
+  BedDouble,
   BookMarked,
   BookOpen,
   Building2,
   CalendarCheck,
+  CalendarClock,
+  ClipboardCheck,
   ClipboardList,
   Crown,
   FileSpreadsheet,
   GraduationCap,
+  IndianRupee,
+  KeyRound,
   LayoutDashboard,
   LayoutGrid,
   Lock,
   LogOut,
   Medal,
+  NotebookPen,
   Plus,
   Settings,
   ShieldCheck,
   Trophy,
   Upload,
+  UserCheck,
   UserCircle2,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
@@ -80,36 +88,229 @@ import { ReportsAnalyticsView } from './components/ReportsAnalyticsView';
 import { RankHoldersView } from './components/RankHoldersView';
 import { CertificatesView } from './components/CertificatesView';
 import { SyllabusView } from './components/SyllabusView';
+import { StaffManagementView } from './components/StaffManagementView';
+import { RolesPermissionsView } from './components/RolesPermissionsView';
+import { ApprovalsCenterView } from './components/ApprovalsCenterView';
+import { HostelManagementView } from './components/HostelManagementView';
+import { HomeworkView, TimetableView } from './components/AcademicsExtraView';
+import { StaffAttendancePageView } from './components/StaffAttendancePageView';
+import { FeesManagementSection } from './components/FeesManagementSection';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { initGoogleDriveAuth } from './services/googleDriveService';
+import {
+  ErpBootstrapPayload,
+  hasAnyPermission,
+  hasUserPermission,
+  isSuperDesignation,
+} from './types/erp';
+
+const EMPTY_ERP_PAYLOAD: ErpBootstrapPayload = {
+  staffAccounts: [],
+  roles: [],
+  loginHistory: [],
+  attendanceCorrections: [],
+  hostel: {
+    rooms: [],
+    allocations: [],
+    attendance: [],
+    fees: [],
+    meals: [],
+    visitors: [],
+    leaves: [],
+    complaints: [],
+    expenses: [],
+  },
+  approvalRules: [],
+  approvalRequests: [],
+  homework: [],
+  timetable: [],
+};
 
 interface NavItem {
   id: NavTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  superAdminOnly?: boolean;
+  canAccess: (user: AuthUser) => boolean;
 }
 
+const isUserSuper = (u: AuthUser): boolean =>
+  u.role === 'super_admin' || Boolean(u.isDirectorOrPrincipal) || isSuperDesignation(u.designation);
+
+const isUserSchoolScope = (u: AuthUser): boolean =>
+  isUserSuper(u) || u.department !== 'Hostel Management';
+
 const PORTAL_NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'upload', label: 'Upload', icon: Upload, superAdminOnly: true },
-  { id: 'students', label: 'Students', icon: GraduationCap },
-  { id: 'results', label: 'Results', icon: Trophy },
-  { id: 'result-view', label: 'Result View', icon: FileSpreadsheet },
-  { id: 'grade', label: 'Grade', icon: Award },
-  { id: 'classes', label: 'Classes', icon: Building2 },
-  { id: 'teachers', label: 'Teachers', icon: Users },
-  { id: 'subjects', label: 'Subjects', icon: BookMarked, superAdminOnly: true },
-  { id: 'syllabus', label: 'Syllabus', icon: BookOpen },
-  { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-  { id: 'examinations', label: 'Examinations', icon: ClipboardList },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
-  { id: 'rank-holders', label: 'Rank Holders', icon: Crown, superAdminOnly: true },
-  { id: 'certificates', label: 'Certificates', icon: Medal, superAdminOnly: true },
-  { id: 'super-admin', label: 'Super Admin', icon: ShieldCheck, superAdminOnly: true },
-  { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
-  { id: 'settings', label: 'Settings', icon: Settings },
-  { id: 'profile', label: 'My Profile', icon: UserCircle2 },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, canAccess: () => true },
+  {
+    id: 'students',
+    label: 'Students',
+    icon: GraduationCap,
+    canAccess: (u) =>
+      isUserSuper(u) ||
+      hasAnyPermission(u, ['manage_students', 'mark_attendance', 'manage_exams', 'manage_school', 'manage_fees', 'manage_hostel']),
+  },
+  {
+    id: 'staff',
+    label: 'Staff & User Management',
+    icon: UserCog,
+    canAccess: (u) => hasUserPermission(u, 'manage_staff'),
+  },
+  {
+    id: 'teachers',
+    label: 'Teachers',
+    icon: Users,
+    canAccess: (u) =>
+      isUserSuper(u) || hasAnyPermission(u, ['manage_teachers', 'manage_school', 'manage_staff']),
+  },
+  {
+    id: 'staff-attendance',
+    label: 'Staff Attendance',
+    icon: UserCheck,
+    canAccess: (u) =>
+      isUserSuper(u) || hasAnyPermission(u, ['mark_attendance', 'manage_teachers', 'manage_staff']),
+  },
+  {
+    id: 'attendance',
+    label: 'Student Attendance',
+    icon: CalendarCheck,
+    canAccess: (u) =>
+      isUserSchoolScope(u) &&
+      (isUserSuper(u) || hasAnyPermission(u, ['mark_attendance', 'manage_students', 'manage_school'])),
+  },
+  {
+    id: 'classes',
+    label: 'Classes',
+    icon: Building2,
+    canAccess: (u) =>
+      isUserSchoolScope(u) &&
+      (isUserSuper(u) || hasAnyPermission(u, ['manage_school', 'manage_students', 'manage_teachers', 'mark_attendance'])),
+  },
+  {
+    id: 'subjects',
+    label: 'Subjects',
+    icon: BookMarked,
+    canAccess: (u) => isUserSuper(u) || hasAnyPermission(u, ['manage_school', 'manage_exams']),
+  },
+  {
+    id: 'timetable',
+    label: 'Timetable',
+    icon: CalendarClock,
+    canAccess: (u) => isUserSchoolScope(u),
+  },
+  {
+    id: 'homework',
+    label: 'Homework',
+    icon: NotebookPen,
+    canAccess: (u) => isUserSchoolScope(u),
+  },
+  {
+    id: 'syllabus',
+    label: 'Syllabus',
+    icon: BookOpen,
+    canAccess: (u) => isUserSchoolScope(u),
+  },
+  {
+    id: 'fees',
+    label: 'Fees & Accounts',
+    icon: IndianRupee,
+    canAccess: (u) => hasUserPermission(u, 'manage_fees'),
+  },
+  {
+    id: 'examinations',
+    label: 'Examinations',
+    icon: ClipboardList,
+    canAccess: (u) =>
+      isUserSchoolScope(u) && (isUserSuper(u) || hasAnyPermission(u, ['manage_exams', 'manage_school'])),
+  },
+  {
+    id: 'results',
+    label: 'Results',
+    icon: Trophy,
+    canAccess: (u) =>
+      isUserSchoolScope(u) &&
+      (isUserSuper(u) || u.role === 'class_admin' || hasAnyPermission(u, ['manage_exams', 'manage_school'])),
+  },
+  {
+    id: 'result-view',
+    label: 'Result View',
+    icon: FileSpreadsheet,
+    canAccess: (u) =>
+      isUserSchoolScope(u) &&
+      (isUserSuper(u) || u.role === 'class_admin' || hasAnyPermission(u, ['manage_exams', 'manage_school', 'download_reports'])),
+  },
+  {
+    id: 'grade',
+    label: 'Grade',
+    icon: Award,
+    canAccess: (u) =>
+      isUserSchoolScope(u) &&
+      (isUserSuper(u) || u.role === 'class_admin' || hasAnyPermission(u, ['manage_exams', 'manage_school'])),
+  },
+  {
+    id: 'hostel',
+    label: 'Hostel Management',
+    icon: BedDouble,
+    canAccess: (u) => hasUserPermission(u, 'manage_hostel'),
+  },
+  {
+    id: 'approvals',
+    label: 'Approvals',
+    icon: ClipboardCheck,
+    canAccess: (u) =>
+      isUserSuper(u) ||
+      hasAnyPermission(u, ['approve', 'manage_staff', 'mark_attendance', 'manage_fees', 'manage_hostel']),
+  },
+  {
+    id: 'reports',
+    label: 'Reports',
+    icon: BarChart3,
+    canAccess: (u) =>
+      isUserSuper(u) || hasAnyPermission(u, ['manage_reports', 'download_reports', 'export_data']),
+  },
+  {
+    id: 'rank-holders',
+    label: 'Rank Holders',
+    icon: Crown,
+    canAccess: (u) => isUserSuper(u) || hasUserPermission(u, 'manage_exams'),
+  },
+  {
+    id: 'certificates',
+    label: 'Certificates',
+    icon: Medal,
+    canAccess: (u) =>
+      isUserSuper(u) || hasAnyPermission(u, ['manage_exams', 'manage_students']),
+  },
+  {
+    id: 'upload',
+    label: 'Upload PDF',
+    icon: Upload,
+    canAccess: (u) => isUserSuper(u),
+  },
+  {
+    id: 'roles-permissions',
+    label: 'Roles & Permissions',
+    icon: KeyRound,
+    canAccess: (u) => isUserSuper(u) || hasUserPermission(u, 'manage_staff'),
+  },
+  {
+    id: 'super-admin',
+    label: 'Super Admin',
+    icon: ShieldCheck,
+    canAccess: (u) => isUserSuper(u),
+  },
+  {
+    id: 'activity-logs',
+    label: 'Activity Logs',
+    icon: Activity,
+    canAccess: (u) => isUserSuper(u) || hasAnyPermission(u, ['manage_reports', 'manage_settings']),
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: Settings,
+    canAccess: (u) => isUserSuper(u) || hasUserPermission(u, 'manage_settings'),
+  },
+  { id: 'profile', label: 'My Profile', icon: UserCircle2, canAccess: () => true },
 ];
 
 function SchoolPortalApp() {
@@ -215,10 +416,14 @@ function SchoolPortalApp() {
     );
   }
 
-  const isSuperAdmin = authUser.role === 'super_admin';
-  const visibleNavItems = PORTAL_NAV_ITEMS.filter(
-    (item) => !item.superAdminOnly || isSuperAdmin
-  );
+  const isSuperAdmin = isUserSuper(authUser);
+  const visibleNavItems = PORTAL_NAV_ITEMS.filter((item) => item.canAccess(authUser));
+  const roleBadgeLabel =
+    authUser.designation || (isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`);
+  const canCreateOrManageResults =
+    isSuperAdmin ||
+    authUser.role === 'class_admin' ||
+    hasAnyPermission(authUser, ['manage_exams', 'manage_school']);
 
   const mobilePrimaryTabs: Array<{
     id: NavTab;
@@ -227,10 +432,14 @@ function SchoolPortalApp() {
   }> = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'students', label: 'Students', icon: GraduationCap },
-    { id: 'results', label: 'Results', icon: Trophy },
+    hasUserPermission(authUser, 'manage_hostel') && !isUserSchoolScope(authUser)
+      ? { id: 'hostel', label: 'Hostel', icon: BedDouble }
+      : { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
     isSuperAdmin
-      ? { id: 'upload', label: 'Upload', icon: Upload }
-      : { id: 'result-view', label: 'View All', icon: FileSpreadsheet },
+      ? { id: 'staff', label: 'Staff', icon: UserCog }
+      : hasUserPermission(authUser, 'manage_fees')
+        ? { id: 'fees', label: 'Fees', icon: IndianRupee }
+        : { id: 'results', label: 'Results', icon: Trophy },
   ];
 
   const activeScreenTitle =
@@ -327,9 +536,13 @@ function SchoolPortalApp() {
     studentFees = [],
     syllabus = [],
     portalSettings,
+    erp = EMPTY_ERP_PAYLOAD,
   } = data;
 
   const resultCreationEnabled = settings.resultCreationEnabled ?? true;
+  const pendingApprovalBadge =
+    erp.approvalRequests.filter((r) => r.status === 'Pending' || r.status === 'Partially Approved').length +
+    erp.attendanceCorrections.filter((c) => c.status === 'Pending').length;
 
   return (
     <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex">
@@ -361,7 +574,7 @@ function SchoolPortalApp() {
                   {settings.shortName || 'SV Gurukulam'}
                 </div>
                 <div className="text-[11px] text-[#fff1b8] font-semibold truncate mt-0.5">
-                  {isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`}
+                  {roleBadgeLabel}
                 </div>
               </div>
             </button>
@@ -392,6 +605,11 @@ function SchoolPortalApp() {
                       />
                       <span className="truncate">{item.label}</span>
                     </span>
+                    {item.id === 'approvals' && pendingApprovalBadge > 0 && !isActive && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#e5a91f] text-[#0b245b] text-[10px] font-black tabular-nums shrink-0">
+                        {pendingApprovalBadge}
+                      </span>
+                    )}
                     {isActive && (
                       <span className="w-5 h-5 rounded-full bg-[#e5a91f] text-[#0b245b] flex items-center justify-center shrink-0">
                         <ArrowRight className="w-3 h-3" />
@@ -472,8 +690,7 @@ function SchoolPortalApp() {
                   {activeScreenTitle}
                 </div>
                 <div className="text-[10px] font-semibold text-slate-500 leading-tight truncate">
-                  {settings.shortName || 'SV Gurukulam'} ·{' '}
-                  {isSuperAdmin ? 'Super Admin' : authUser.assignedClass}
+                  {settings.shortName || 'SV Gurukulam'} · {roleBadgeLabel}
                 </div>
               </div>
             </button>
@@ -533,13 +750,14 @@ function SchoolPortalApp() {
                     {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
                   </div>
                   <div className="text-xs text-[#fff1b8] font-semibold truncate">
-                    {isSuperAdmin ? 'Super Admin Portal' : `${authUser.assignedClass} Admin Portal`} ·{' '}
-                    Session {settings.defaultSession || '2026-27'}
+                    {roleBadgeLabel}
+                    {authUser.department ? ` · ${authUser.department}` : ''} · Session{' '}
+                    {settings.defaultSession || '2026-27'}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0">
-                  {activeTab !== 'result-maker' && (
+                  {activeTab !== 'result-maker' && canCreateOrManageResults && (
                     <button
                       type="button"
                       onClick={handleCreateResult}
@@ -595,11 +813,100 @@ function SchoolPortalApp() {
               teacherAttendance={teacherAttendance}
               exams={exams}
               settings={settings}
+              classFees={classFees}
+              studentFees={studentFees}
+              erp={erp}
               seeding={seeding}
               onNavigate={setActiveTab}
               onCreateResult={handleCreateResult}
               onOpenResult={handleEditResult}
               onSeedSampleData={handleSeedSampleData}
+            />
+          )}
+
+          {activeTab === 'staff' && hasUserPermission(authUser, 'manage_staff') && (
+            <StaffManagementView
+              authUser={authUser}
+              staffAccounts={erp.staffAccounts}
+              roles={erp.roles}
+              loginHistory={erp.loginHistory}
+              classes={classes}
+              teacherAttendance={teacherAttendance}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'roles-permissions' &&
+            (isSuperAdmin || hasUserPermission(authUser, 'manage_staff')) && (
+              <RolesPermissionsView
+                roles={erp.roles}
+                staffAccounts={erp.staffAccounts}
+                onRefreshData={refreshData}
+              />
+            )}
+
+          {activeTab === 'staff-attendance' &&
+            (isSuperAdmin ||
+              hasAnyPermission(authUser, ['mark_attendance', 'manage_teachers', 'manage_staff'])) && (
+              <StaffAttendancePageView
+                authUser={authUser}
+                teachers={teachers}
+                teacherAttendance={teacherAttendance}
+                attendanceCorrections={erp.attendanceCorrections}
+                settings={settings}
+                onRefreshData={refreshData}
+              />
+            )}
+
+          {activeTab === 'timetable' && (
+            <TimetableView
+              authUser={authUser}
+              classes={classes}
+              teachers={teachers}
+              timetable={erp.timetable}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'homework' && (
+            <HomeworkView
+              authUser={authUser}
+              classes={classes}
+              homework={erp.homework}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'fees' && hasUserPermission(authUser, 'manage_fees') && (
+            <FeesManagementSection
+              students={students}
+              classes={classes}
+              classFees={classFees}
+              studentFees={studentFees}
+              settings={settings}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'hostel' && hasUserPermission(authUser, 'manage_hostel') && (
+            <HostelManagementView
+              authUser={authUser}
+              hostel={erp.hostel}
+              students={students}
+              staffAccounts={erp.staffAccounts}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'approvals' && (
+            <ApprovalsCenterView
+              authUser={authUser}
+              approvalRules={erp.approvalRules}
+              approvalRequests={erp.approvalRequests}
+              attendanceCorrections={erp.attendanceCorrections}
+              students={students}
+              teachers={teachers}
+              onRefreshData={refreshData}
             />
           )}
 
@@ -695,6 +1002,13 @@ function SchoolPortalApp() {
               onRefreshData={refreshData}
               onMakeResultForStudent={handleMakeResultForStudent}
               onEditResult={handleEditResult}
+              hostel={erp.hostel}
+              studentFees={studentFees}
+              onOpenHostel={
+                hasUserPermission(authUser, 'manage_hostel')
+                  ? () => handleSelectTab('hostel')
+                  : undefined
+              }
             />
           )}
 
@@ -737,13 +1051,14 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'subjects' && isSuperAdmin && (
-            <SubjectsView
-              classes={classes}
-              settings={settings}
-              onRefreshData={refreshData}
-            />
-          )}
+          {activeTab === 'subjects' &&
+            (isSuperAdmin || hasAnyPermission(authUser, ['manage_school', 'manage_exams'])) && (
+              <SubjectsView
+                classes={classes}
+                settings={settings}
+                onRefreshData={refreshData}
+              />
+            )}
 
           {activeTab === 'syllabus' && (
             <SyllabusView
@@ -812,33 +1127,35 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'rank-holders' && isSuperAdmin && (
-            <RankHoldersView
-              students={students}
-              results={results}
-              classes={classes}
-              exams={exams}
-              settings={settings}
-              onOpenResult={handleEditResult}
-              onOpenCertificate={(studentName, className) => {
-                setCertJumpTarget({ studentName, className });
-                setActiveTab('certificates');
-              }}
-            />
-          )}
+          {activeTab === 'rank-holders' &&
+            (isSuperAdmin || hasUserPermission(authUser, 'manage_exams')) && (
+              <RankHoldersView
+                students={students}
+                results={results}
+                classes={classes}
+                exams={exams}
+                settings={settings}
+                onOpenResult={handleEditResult}
+                onOpenCertificate={(studentName, className) => {
+                  setCertJumpTarget({ studentName, className });
+                  setActiveTab('certificates');
+                }}
+              />
+            )}
 
-          {activeTab === 'certificates' && isSuperAdmin && (
-            <CertificatesView
-              students={students}
-              results={results}
-              classes={classes}
-              exams={exams}
-              settings={settings}
-              portalSettings={portalSettings}
-              initialStudentSearch={certJumpTarget?.studentName}
-              initialClassName={certJumpTarget?.className}
-            />
-          )}
+          {activeTab === 'certificates' &&
+            (isSuperAdmin || hasAnyPermission(authUser, ['manage_exams', 'manage_students'])) && (
+              <CertificatesView
+                students={students}
+                results={results}
+                classes={classes}
+                exams={exams}
+                settings={settings}
+                portalSettings={portalSettings}
+                initialStudentSearch={certJumpTarget?.studentName}
+                initialClassName={certJumpTarget?.className}
+              />
+            )}
 
           {activeTab === 'activity-logs' && <ActivityLogsView logs={logs} />}
 
@@ -1062,7 +1379,7 @@ function SchoolPortalApp() {
                   </div>
                   <div className="text-xs text-[#fff1b8] font-semibold truncate">
                     {authUser.classTeacherName || authUser.name} · @{authUser.username} ·{' '}
-                    {isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`}
+                    {roleBadgeLabel}
                   </div>
                 </div>
               </button>

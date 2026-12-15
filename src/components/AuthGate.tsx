@@ -142,7 +142,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           <p className="text-xs text-[#fff1b8] mt-1 font-semibold">
             {isSetupMode
               ? 'One-Time Super Admin Account Setup'
-              : 'Super Admin & Class Admin Portal Sign In'}
+              : 'Director, Principal, Admin & Staff Portal Sign In'}
           </p>
         </div>
 

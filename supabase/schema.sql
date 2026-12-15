@@ -439,3 +439,76 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('result-pdfs', 'result-pdfs', FALSE, 10485760)
 ON CONFLICT (id) DO NOTHING;
+
+-- ============================================================================
+-- MASTER UPDATE: Unified School & Hostel Staff, Roles, Approvals & Academics
+-- Safe to run on existing databases (IF NOT EXISTS / non-destructive)
+-- ============================================================================
+
+-- 22. Staff & User Accounts (Director, Principal, Vice Principal, School Admin, Hostel Admin, Teachers & Staff)
+CREATE TABLE IF NOT EXISTS public.staff_accounts (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL,
+  father_name TEXT NOT NULL DEFAULT '',
+  mobile TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  designation TEXT NOT NULL DEFAULT 'Assistant Teacher',
+  role_category TEXT NOT NULL DEFAULT 'Teaching Staff',
+  department TEXT NOT NULL DEFAULT 'School Management',
+  assigned_class TEXT NOT NULL DEFAULT '',
+  assigned_classes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  assigned_subjects JSONB NOT NULL DEFAULT '[]'::jsonb,
+  joining_date TEXT NOT NULL DEFAULT '',
+  photo_data_url TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL DEFAULT '',
+  has_login_account BOOLEAN NOT NULL DEFAULT TRUE,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  use_custom_permissions BOOLEAN NOT NULL DEFAULT FALSE,
+  custom_permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  linked_teacher_id TEXT NOT NULL DEFAULT '',
+  last_login_at TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT 'Super Admin',
+  created_at TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 23. Role Definitions & Default Permissions
+CREATE TABLE IF NOT EXISTS public.role_permissions (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  category TEXT NOT NULL DEFAULT 'Custom',
+  department TEXT NOT NULL DEFAULT 'School Management',
+  is_system BOOLEAN NOT NULL DEFAULT FALSE,
+  permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  description TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+-- 24. Staff & Admin Login History
+CREATE TABLE IF NOT EXISTS public.login_history (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  username TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  designation TEXT NOT NULL DEFAULT '',
+  department TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Success',
+  timestamp_label TEXT NOT NULL DEFAULT '',
+  iso_timestamp TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_staff_accounts_username ON public.staff_accounts (username);
+CREATE INDEX IF NOT EXISTS idx_staff_accounts_designation ON public.staff_accounts (designation);
+CREATE INDEX IF NOT EXISTS idx_login_history_user ON public.login_history (user_id);
+
+ALTER TABLE public.staff_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.role_permissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.login_history ENABLE ROW LEVEL SECURITY;
+
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+NOTIFY pgrst, 'reload schema';
+

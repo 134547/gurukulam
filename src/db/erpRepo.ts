@@ -1,0 +1,785 @@
+import { getSupabaseClient } from './supabaseClient.ts';
+import {
+  ensureResultPdfBucket,
+  ensureSchoolInitialized,
+  makeSafeId,
+  nowLabel,
+  RESULT_PDF_BUCKET,
+} from './schoolRepo.ts';
+import type {
+  ApprovalActionType,
+  ApprovalRequestRecord,
+  ApprovalRule,
+  AttendanceCorrectionRequest,
+  DepartmentScope,
+  ErpBootstrapPayload,
+  HomeworkRecord,
+  HostelAllocation,
+  HostelAttendanceRecord,
+  HostelComplaintRecord,
+  HostelExpenseRecord,
+  HostelFeePayment,
+  HostelFeeRecord,
+  HostelLeaveRecord,
+  HostelMealRecord,
+  HostelModuleData,
+  HostelRoom,
+  HostelVisitorRecord,
+  LoginHistoryRecord,
+  PermissionKey,
+  RoleDefinition,
+  StaffAccountRecord,
+  TimetableSlot,
+} from '../types/erp.ts';
+import {
+  ALL_PERMISSION_KEYS,
+  DEFAULT_APPROVAL_RULES,
+  isSuperDesignation,
+  PRESET_ROLE_DEFINITIONS,
+} from '../types/erp.ts';
+import { sanitizeStr } from '../types/school.ts';
+
+export interface StoredStaffAccount extends StaffAccountRecord {
+  passwordHash: string;
+}
+
+const ERP_PREFIX = 'erp';
+const PATHS = {
+  staff: `${ERP_PREFIX}/staff-accounts.json`,
+  roles: `${ERP_PREFIX}/role-definitions.json`,
+  loginHistory: `${ERP_PREFIX}/login-history.json`,
+  attendanceCorrections: `${ERP_PREFIX}/attendance-corrections.json`,
+  hostel: `${ERP_PREFIX}/hostel-data.json`,
+  approvalRules: `${ERP_PREFIX}/approval-rules.json`,
+  approvalRequests: `${ERP_PREFIX}/approval-requests.json`,
+  homework: `${ERP_PREFIX}/homework.json`,
+  timetable: `${ERP_PREFIX}/timetable.json`,
+} as const;
+
+const writeQueues = new Map<string, Promise<unknown>>();
+
+function enqueueWrite<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const prev = writeQueues.get(key) ?? Promise.resolve();
+  const next = prev.then(task, task);
+  writeQueues.set(
+    key,
+    next.catch(() => {})
+  );
+  return next;
+}
+
+async function readJsonFromStorage<T>(storagePath: string, fallback: T): Promise<T> {
+  try {
+    await ensureSchoolInitialized();
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.storage.from(RESULT_PDF_BUCKET).download(storagePath);
+    if (error || !data) return fallback;
+    const text = await data.text();
+    if (!text.trim()) return fallback;
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function writeJsonToStorage<T>(storagePath: string, payload: T): Promise<void> {
+  await ensureSchoolInitialized();
+  await ensureResultPdfBucket();
+  const supabase = getSupabaseClient();
+  const buf = Buffer.from(JSON.stringify(payload), 'utf8');
+  const { error } = await supabase.storage.from(RESULT_PDF_BUCKET).upload(storagePath, buf, {
+    contentType: 'application/json',
+    upsert: true,
+  });
+  if (error) throw error;
+}
+
+function isMissingTableOrCol(error: unknown): boolean {
+  const pgErr = error as { code?: string; message?: string } | null;
+  const code = String(pgErr?.code || '');
+  const msg = String(pgErr?.message || '');
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    code === '42703' ||
+    code === 'PGRST204' ||
+    /does not exist|Could not find the table|Could not find the.*column/i.test(msg)
+  );
+}
+
+// ---------- SANITIZED PUBLIC PROJECTION ----------
+
+export function toPublicStaffAccount(staff: StoredStaffAccount): StaffAccountRecord {
+  const { passwordHash: _omitted, ...publicFields } = staff;
+  return publicFields;
+}
+
+// ---------- ROLE DEFINITIONS & PERMISSIONS ----------
+
+function mergePresetRoles(stored: RoleDefinition[]): RoleDefinition[] {
+  const byName = new Map<string, RoleDefinition>();
+  for (const preset of PRESET_ROLE_DEFINITIONS) {
+    byName.set(preset.name.toLowerCase(), { ...preset });
+  }
+  for (const item of stored) {
+    if (!item || !item.name) continue;
+    const key = item.name.toLowerCase();
+    const preset = byName.get(key);
+    const validPerms = Array.isArray(item.permissions)
+      ? item.permissions.filter((p): p is PermissionKey =>
+          ALL_PERMISSION_KEYS.includes(p as PermissionKey)
+        )
+      : preset?.permissions || ['view'];
+    byName.set(key, {
+      id: item.id || preset?.id || makeSafeId('role'),
+      name: sanitizeStr(item.name, 80),
+      category: item.category || preset?.category || 'Custom',
+      department: item.department || preset?.department || 'School Management',
+      isSystem: Boolean(preset?.isSystem),
+      isSuperRole: Boolean(preset?.isSuperRole || isSuperDesignation(item.name)),
+      permissions:
+        preset?.isSuperRole || isSuperDesignation(item.name)
+          ? [...ALL_PERMISSION_KEYS]
+          : Array.from(new Set(validPerms)),
+      description: sanitizeStr(item.description || preset?.description || '', 240),
+      updatedAt: item.updatedAt,
+    });
+  }
+  return Array.from(byName.values());
+}
+
+export async function listRoleDefinitions(): Promise<RoleDefinition[]> {
+  const stored = await readJsonFromStorage<RoleDefinition[]>(PATHS.roles, []);
+  return mergePresetRoles(Array.isArray(stored) ? stored : []);
+}
+
+export async function upsertRoleDefinition(role: RoleDefinition): Promise<RoleDefinition> {
+  return enqueueWrite('roles', async () => {
+    const roles = await listRoleDefinitions();
+    const isSuper = isSuperDesignation(role.name);
+    const normalized: RoleDefinition = {
+      id: role.id || makeSafeId('role'),
+      name: sanitizeStr(role.name, 80),
+      category: role.category || 'Custom',
+      department: role.department || 'School Management',
+      isSystem: Boolean(role.isSystem),
+      isSuperRole: isSuper,
+      permissions: isSuper
+        ? [...ALL_PERMISSION_KEYS]
+        : Array.from(
+            new Set(
+              (role.permissions || []).filter((p): p is PermissionKey =>
+                ALL_PERMISSION_KEYS.includes(p as PermissionKey)
+              )
+            )
+          ),
+      description: sanitizeStr(role.description || '', 240),
+      updatedAt: nowLabel(),
+    };
+
+    const idx = roles.findIndex(
+      (r) => r.id === normalized.id || r.name.toLowerCase() === normalized.name.toLowerCase()
+    );
+    if (idx >= 0) {
+      roles[idx] = { ...roles[idx], ...normalized, isSystem: roles[idx].isSystem };
+    } else {
+      roles.push(normalized);
+    }
+
+    const supabase = getSupabaseClient();
+    const { error: sqlErr } = await supabase.from('role_permissions').upsert({
+      id: normalized.id,
+      name: normalized.name,
+      category: normalized.category,
+      department: normalized.department,
+      is_system: normalized.isSystem,
+      permissions: normalized.permissions,
+      description: normalized.description || '',
+      updated_at: normalized.updatedAt || nowLabel(),
+    });
+    if (sqlErr && !isMissingTableOrCol(sqlErr)) {
+      console.error('upsertRoleDefinition SQL warning:', sqlErr);
+    }
+
+    await writeJsonToStorage(PATHS.roles, roles);
+    return normalized;
+  });
+}
+
+export async function deleteCustomRoleDefinition(roleId: string): Promise<RoleDefinition | null> {
+  return enqueueWrite('roles', async () => {
+    const roles = await listRoleDefinitions();
+    const target = roles.find((r) => r.id === roleId);
+    if (!target || target.isSystem) return null;
+    const remaining = roles.filter((r) => r.id !== roleId);
+
+    const supabase = getSupabaseClient();
+    const { error: sqlErr } = await supabase.from('role_permissions').delete().eq('id', roleId);
+    if (sqlErr && !isMissingTableOrCol(sqlErr)) {
+      console.error('deleteCustomRoleDefinition SQL warning:', sqlErr);
+    }
+
+    await writeJsonToStorage(PATHS.roles, remaining);
+    return target;
+  });
+}
+
+export async function resolveEffectivePermissionsForStaff(
+  staff: Pick<StaffAccountRecord, 'designation' | 'useCustomPermissions' | 'customPermissions'>
+): Promise<PermissionKey[]> {
+  if (isSuperDesignation(staff.designation)) {
+    return [...ALL_PERMISSION_KEYS];
+  }
+  if (staff.useCustomPermissions) {
+    return Array.from(
+      new Set(
+        (staff.customPermissions || []).filter((p): p is PermissionKey =>
+          ALL_PERMISSION_KEYS.includes(p as PermissionKey)
+        )
+      )
+    );
+  }
+  const roles = await listRoleDefinitions();
+  const matched = roles.find(
+    (r) => r.name.toLowerCase() === (staff.designation || '').trim().toLowerCase()
+  );
+  return matched ? [...matched.permissions] : ['view'];
+}
+
+// ---------- STAFF ACCOUNTS ----------
+
+export async function listStoredStaffAccounts(): Promise<StoredStaffAccount[]> {
+  const list = await readJsonFromStorage<StoredStaffAccount[]>(PATHS.staff, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function getStaffById(id: string): Promise<StoredStaffAccount | null> {
+  const list = await listStoredStaffAccounts();
+  return list.find((s) => s.id === id) ?? null;
+}
+
+export async function getStaffByUsername(username: string): Promise<StoredStaffAccount | null> {
+  const norm = username.trim().toLowerCase();
+  if (!norm) return null;
+  const list = await listStoredStaffAccounts();
+  return list.find((s) => s.username.toLowerCase() === norm && s.hasLoginAccount) ?? null;
+}
+
+export async function generateNextEmployeeId(): Promise<string> {
+  const list = await listStoredStaffAccounts();
+  const year = new Date().getFullYear();
+  let maxNum = 0;
+  for (const s of list) {
+    const m = String(s.employeeId || '').match(/(\d+)$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `EMP-${year}-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+async function mirrorStaffRowToSql(record: StoredStaffAccount): Promise<void> {
+  try {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('staff_accounts').upsert({
+      id: record.id,
+      employee_id: record.employeeId,
+      full_name: record.fullName,
+      father_name: record.fatherName,
+      mobile: record.mobile,
+      email: record.email,
+      designation: record.designation,
+      role_category: record.roleCategory,
+      department: record.department,
+      assigned_class: record.assignedClass,
+      assigned_classes: record.assignedClasses,
+      assigned_subjects: record.assignedSubjects,
+      joining_date: record.joiningDate,
+      photo_data_url: record.photoDataUrl || '',
+      username: record.username,
+      password_hash: record.passwordHash,
+      has_login_account: record.hasLoginAccount,
+      active: record.active,
+      use_custom_permissions: record.useCustomPermissions,
+      custom_permissions: record.customPermissions,
+      linked_teacher_id: record.linkedTeacherId || '',
+      last_login_at: record.lastLoginAt || '',
+      created_by: record.createdBy,
+      created_at: record.createdAt,
+      updated_at: record.updatedAt,
+    });
+    if (error && !isMissingTableOrCol(error)) {
+      console.error('mirrorStaffRowToSql warning:', error);
+    }
+  } catch {
+    // Non-fatal mirror
+  }
+}
+
+export async function saveStaffAccount(record: StoredStaffAccount): Promise<StoredStaffAccount> {
+  return enqueueWrite('staff', async () => {
+    const list = await listStoredStaffAccounts();
+    const idx = list.findIndex((s) => s.id === record.id);
+    if (idx >= 0) {
+      list[idx] = record;
+    } else {
+      list.unshift(record);
+    }
+    await writeJsonToStorage(PATHS.staff, list);
+    await mirrorStaffRowToSql(record);
+    return record;
+  });
+}
+
+export async function updateStaffLastLogin(staffId: string, stamp: string): Promise<void> {
+  await enqueueWrite('staff', async () => {
+    const list = await listStoredStaffAccounts();
+    const idx = list.findIndex((s) => s.id === staffId);
+    if (idx < 0) return;
+    list[idx] = { ...list[idx], lastLoginAt: stamp };
+    await writeJsonToStorage(PATHS.staff, list);
+    await mirrorStaffRowToSql(list[idx]);
+  });
+}
+
+export async function updateStaffPasswordHash(
+  staffId: string,
+  passwordHash: string
+): Promise<StoredStaffAccount | null> {
+  return enqueueWrite('staff', async () => {
+    const list = await listStoredStaffAccounts();
+    const idx = list.findIndex((s) => s.id === staffId);
+    if (idx < 0) return null;
+    list[idx] = {
+      ...list[idx],
+      passwordHash,
+      hasLoginAccount: true,
+      updatedAt: nowLabel(),
+    };
+    await writeJsonToStorage(PATHS.staff, list);
+    await mirrorStaffRowToSql(list[idx]);
+    return list[idx];
+  });
+}
+
+export async function updateStaffProfilePhoto(
+  staffId: string,
+  photoDataUrl: string
+): Promise<void> {
+  await enqueueWrite('staff', async () => {
+    const list = await listStoredStaffAccounts();
+    const idx = list.findIndex((s) => s.id === staffId);
+    if (idx < 0) return;
+    list[idx] = { ...list[idx], photoDataUrl, updatedAt: nowLabel() };
+    await writeJsonToStorage(PATHS.staff, list);
+    await mirrorStaffRowToSql(list[idx]);
+  });
+}
+
+export async function deleteStaffAccount(staffId: string): Promise<StoredStaffAccount | null> {
+  return enqueueWrite('staff', async () => {
+    const list = await listStoredStaffAccounts();
+    const found = list.find((s) => s.id === staffId) ?? null;
+    if (!found) return null;
+    const remaining = list.filter((s) => s.id !== staffId);
+    await writeJsonToStorage(PATHS.staff, remaining);
+    try {
+      const supabase = getSupabaseClient();
+      const { error } = await supabase.from('staff_accounts').delete().eq('id', staffId);
+      if (error && !isMissingTableOrCol(error)) {
+        console.error('deleteStaffAccount SQL warning:', error);
+      }
+    } catch {
+      // Non-fatal
+    }
+    return found;
+  });
+}
+
+// ---------- LOGIN HISTORY ----------
+
+export async function listLoginHistory(limit = 200): Promise<LoginHistoryRecord[]> {
+  const list = await readJsonFromStorage<LoginHistoryRecord[]>(PATHS.loginHistory, []);
+  return (Array.isArray(list) ? list : []).slice(0, limit);
+}
+
+export async function appendLoginHistory(
+  entry: Omit<LoginHistoryRecord, 'id' | 'timestamp' | 'isoTimestamp'>
+): Promise<LoginHistoryRecord> {
+  return enqueueWrite('loginHistory', async () => {
+    const list = await listLoginHistory(500);
+    const full: LoginHistoryRecord = {
+      ...entry,
+      id: makeSafeId('lgn'),
+      timestamp: nowLabel(),
+      isoTimestamp: new Date().toISOString(),
+    };
+    const next = [full, ...list].slice(0, 500);
+    await writeJsonToStorage(PATHS.loginHistory, next);
+    try {
+      const supabase = getSupabaseClient();
+      const { error } = await supabase.from('login_history').insert({
+        id: full.id,
+        user_id: full.userId,
+        username: full.username,
+        full_name: full.fullName,
+        designation: full.designation,
+        department: full.department,
+        status: full.status,
+        timestamp_label: full.timestamp,
+        iso_timestamp: full.isoTimestamp,
+        user_agent: full.userAgent || '',
+      });
+      if (error && !isMissingTableOrCol(error)) {
+        console.error('appendLoginHistory SQL warning:', error);
+      }
+    } catch {
+      // Non-fatal
+    }
+    return full;
+  });
+}
+
+// ---------- ATTENDANCE CORRECTION REQUESTS ----------
+
+export async function listAttendanceCorrections(): Promise<AttendanceCorrectionRequest[]> {
+  const list = await readJsonFromStorage<AttendanceCorrectionRequest[]>(
+    PATHS.attendanceCorrections,
+    []
+  );
+  return Array.isArray(list) ? list : [];
+}
+
+export async function createAttendanceCorrection(
+  req: AttendanceCorrectionRequest
+): Promise<AttendanceCorrectionRequest> {
+  return enqueueWrite('attendanceCorrections', async () => {
+    const list = await listAttendanceCorrections();
+    const next = [req, ...list].slice(0, 500);
+    await writeJsonToStorage(PATHS.attendanceCorrections, next);
+    return req;
+  });
+}
+
+export async function updateAttendanceCorrection(
+  id: string,
+  updater: (prev: AttendanceCorrectionRequest) => AttendanceCorrectionRequest
+): Promise<AttendanceCorrectionRequest | null> {
+  return enqueueWrite('attendanceCorrections', async () => {
+    const list = await listAttendanceCorrections();
+    const idx = list.findIndex((c) => c.id === id);
+    if (idx < 0) return null;
+    list[idx] = updater(list[idx]);
+    await writeJsonToStorage(PATHS.attendanceCorrections, list);
+    return list[idx];
+  });
+}
+
+// ---------- HOSTEL MANAGEMENT (LINKED TO COMMON STUDENT DATABASE) ----------
+
+export function createEmptyHostelData(): HostelModuleData {
+  return {
+    rooms: [],
+    allocations: [],
+    attendance: [],
+    fees: [],
+    meals: [],
+    visitors: [],
+    leaves: [],
+    complaints: [],
+    expenses: [],
+  };
+}
+
+export async function getHostelData(): Promise<HostelModuleData> {
+  const raw = await readJsonFromStorage<Partial<HostelModuleData>>(PATHS.hostel, {});
+  const empty = createEmptyHostelData();
+  const data: HostelModuleData = {
+    rooms: Array.isArray(raw.rooms) ? raw.rooms : empty.rooms,
+    allocations: Array.isArray(raw.allocations) ? raw.allocations : empty.allocations,
+    attendance: Array.isArray(raw.attendance) ? raw.attendance : empty.attendance,
+    fees: Array.isArray(raw.fees) ? raw.fees : empty.fees,
+    meals: Array.isArray(raw.meals) ? raw.meals : empty.meals,
+    visitors: Array.isArray(raw.visitors) ? raw.visitors : empty.visitors,
+    leaves: Array.isArray(raw.leaves) ? raw.leaves : empty.leaves,
+    complaints: Array.isArray(raw.complaints) ? raw.complaints : empty.complaints,
+    expenses: Array.isArray(raw.expenses) ? raw.expenses : empty.expenses,
+  };
+  return data;
+}
+
+export async function mutateHostelData<T>(
+  mutator: (current: HostelModuleData) => { next: HostelModuleData; result: T }
+): Promise<T> {
+  return enqueueWrite('hostel', async () => {
+    const current = await getHostelData();
+    const { next, result } = mutator(current);
+    await writeJsonToStorage(PATHS.hostel, next);
+    return result;
+  });
+}
+
+export async function mirrorHostelAllocationToSql(alloc: HostelAllocation): Promise<void> {
+  try {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('hostel_allocations').upsert({
+      id: alloc.id,
+      student_id: alloc.studentId,
+      student_name: alloc.studentName,
+      class_name: alloc.className,
+      wing_block: alloc.wingBlock,
+      room_no: alloc.roomNo,
+      bed_no: alloc.bedNo,
+      monthly_hostel_fee: alloc.monthlyHostelFee,
+      status: alloc.status,
+      admitted_on: alloc.admittedOn,
+      updated_at: alloc.updatedAt,
+    });
+    if (error && !isMissingTableOrCol(error)) {
+      console.error('mirrorHostelAllocationToSql warning:', error);
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function recordHostelFeePaymentRepo(
+  studentId: string,
+  monthlyFee: number,
+  payment: HostelFeePayment,
+  discount?: number,
+  annualDue?: number
+): Promise<HostelFeeRecord> {
+  return mutateHostelData((current) => {
+    const fees = [...current.fees];
+    const idx = fees.findIndex((f) => f.studentId === studentId);
+    const prev: HostelFeeRecord =
+      idx >= 0
+        ? { ...fees[idx], payments: [...fees[idx].payments] }
+        : {
+            studentId,
+            monthlyFee,
+            annualDue: annualDue ?? monthlyFee * 12,
+            discount: discount ?? 0,
+            paidAmount: 0,
+            payments: [],
+            updatedAt: nowLabel(),
+          };
+
+    const nextPayments = [payment, ...prev.payments].slice(0, 200);
+    const paidAmount =
+      Math.round(nextPayments.reduce((sum, p) => sum + Math.max(0, Number(p.amount) || 0), 0) * 100) /
+      100;
+
+    const updated: HostelFeeRecord = {
+      studentId,
+      monthlyFee: monthlyFee || prev.monthlyFee,
+      annualDue: annualDue !== undefined ? annualDue : prev.annualDue,
+      discount: discount !== undefined ? discount : prev.discount,
+      paidAmount,
+      payments: nextPayments,
+      updatedAt: nowLabel(),
+    };
+    if (idx >= 0) fees[idx] = updated;
+    else fees.push(updated);
+
+    return { next: { ...current, fees }, result: updated };
+  });
+}
+
+// ---------- APPROVAL RULES & WORKFLOW ----------
+
+export async function listApprovalRules(): Promise<ApprovalRule[]> {
+  const stored = await readJsonFromStorage<ApprovalRule[]>(PATHS.approvalRules, []);
+  const map = new Map<ApprovalActionType, ApprovalRule>();
+  for (const r of DEFAULT_APPROVAL_RULES) {
+    map.set(r.actionType, { ...r });
+  }
+  if (Array.isArray(stored)) {
+    for (const item of stored) {
+      if (item && item.actionType && map.has(item.actionType)) {
+        map.set(item.actionType, {
+          ...map.get(item.actionType)!,
+          ...item,
+        });
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
+export async function saveApprovalRules(rules: ApprovalRule[]): Promise<ApprovalRule[]> {
+  return enqueueWrite('approvalRules', async () => {
+    const stamp = nowLabel();
+    const existing = await listApprovalRules();
+    const map = new Map<ApprovalActionType, ApprovalRule>();
+    for (const r of existing) map.set(r.actionType, r);
+    for (const r of rules) {
+      if (map.has(r.actionType)) {
+        map.set(r.actionType, {
+          ...map.get(r.actionType)!,
+          mode: r.mode,
+          department: (r.department || map.get(r.actionType)!.department) as DepartmentScope,
+          updatedAt: stamp,
+        });
+      }
+    }
+    const merged = Array.from(map.values());
+    await writeJsonToStorage(PATHS.approvalRules, merged);
+    return merged;
+  });
+}
+
+export async function listApprovalRequests(): Promise<ApprovalRequestRecord[]> {
+  const list = await readJsonFromStorage<ApprovalRequestRecord[]>(PATHS.approvalRequests, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function createApprovalRequest(
+  record: ApprovalRequestRecord
+): Promise<ApprovalRequestRecord> {
+  return enqueueWrite('approvalRequests', async () => {
+    const list = await listApprovalRequests();
+    const next = [record, ...list].slice(0, 500);
+    await writeJsonToStorage(PATHS.approvalRequests, next);
+    return record;
+  });
+}
+
+export async function updateApprovalRequest(
+  id: string,
+  updater: (prev: ApprovalRequestRecord) => ApprovalRequestRecord
+): Promise<ApprovalRequestRecord | null> {
+  return enqueueWrite('approvalRequests', async () => {
+    const list = await listApprovalRequests();
+    const idx = list.findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    list[idx] = updater(list[idx]);
+    await writeJsonToStorage(PATHS.approvalRequests, list);
+    return list[idx];
+  });
+}
+
+// ---------- HOMEWORK & TIMETABLE ----------
+
+export async function listHomeworkRecords(): Promise<HomeworkRecord[]> {
+  const list = await readJsonFromStorage<HomeworkRecord[]>(PATHS.homework, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function upsertHomeworkRecord(record: HomeworkRecord): Promise<HomeworkRecord> {
+  return enqueueWrite('homework', async () => {
+    const list = await listHomeworkRecords();
+    const idx = list.findIndex((h) => h.id === record.id);
+    if (idx >= 0) list[idx] = record;
+    else list.unshift(record);
+    await writeJsonToStorage(PATHS.homework, list.slice(0, 500));
+    return record;
+  });
+}
+
+export async function deleteHomeworkRecord(id: string): Promise<HomeworkRecord | null> {
+  return enqueueWrite('homework', async () => {
+    const list = await listHomeworkRecords();
+    const found = list.find((h) => h.id === id) ?? null;
+    if (!found) return null;
+    await writeJsonToStorage(
+      PATHS.homework,
+      list.filter((h) => h.id !== id)
+    );
+    return found;
+  });
+}
+
+export async function listTimetableSlots(): Promise<TimetableSlot[]> {
+  const list = await readJsonFromStorage<TimetableSlot[]>(PATHS.timetable, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function upsertTimetableSlot(slot: TimetableSlot): Promise<TimetableSlot> {
+  return enqueueWrite('timetable', async () => {
+    const list = await listTimetableSlots();
+    const idx = list.findIndex((t) => t.id === slot.id);
+    if (idx >= 0) list[idx] = slot;
+    else list.push(slot);
+    await writeJsonToStorage(PATHS.timetable, list);
+    return slot;
+  });
+}
+
+export async function deleteTimetableSlot(id: string): Promise<TimetableSlot | null> {
+  return enqueueWrite('timetable', async () => {
+    const list = await listTimetableSlots();
+    const found = list.find((t) => t.id === id) ?? null;
+    if (!found) return null;
+    await writeJsonToStorage(
+      PATHS.timetable,
+      list.filter((t) => t.id !== id)
+    );
+    return found;
+  });
+}
+
+// ---------- COMBINED ERP BOOTSTRAP HELPER ----------
+
+export async function loadErpBootstrap(options: {
+  includeStaff: boolean;
+  includeRoles: boolean;
+  includeLoginHistory: boolean;
+  includeHostel: boolean;
+  includeApprovals: boolean;
+  userId: string;
+}): Promise<ErpBootstrapPayload> {
+  const [
+    staffRaw,
+    roles,
+    loginHistory,
+    attendanceCorrections,
+    hostel,
+    approvalRules,
+    approvalRequests,
+    homework,
+    timetable,
+  ] = await Promise.all([
+    options.includeStaff ? listStoredStaffAccounts() : Promise.resolve([]),
+    options.includeRoles ? listRoleDefinitions() : Promise.resolve([]),
+    options.includeLoginHistory ? listLoginHistory(200) : Promise.resolve([]),
+    listAttendanceCorrections(),
+    options.includeHostel ? getHostelData() : Promise.resolve(createEmptyHostelData()),
+    listApprovalRules(),
+    listApprovalRequests(),
+    listHomeworkRecords(),
+    listTimetableSlots(),
+  ]);
+
+  return {
+    staffAccounts: staffRaw.map(toPublicStaffAccount),
+    roles,
+    loginHistory,
+    attendanceCorrections: options.includeApprovals
+      ? attendanceCorrections
+      : attendanceCorrections.filter((c) => c.requestedById === options.userId),
+    hostel,
+    approvalRules,
+    approvalRequests: options.includeApprovals
+      ? approvalRequests
+      : approvalRequests.filter((r) => r.requestedById === options.userId),
+    homework,
+    timetable,
+  };
+}
+
+export type {
+  HostelRoom,
+  HostelAllocation,
+  HostelAttendanceRecord,
+  HostelFeeRecord,
+  HostelFeePayment,
+  HostelMealRecord,
+  HostelVisitorRecord,
+  HostelLeaveRecord,
+  HostelComplaintRecord,
+  HostelExpenseRecord,
+};

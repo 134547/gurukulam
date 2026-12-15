@@ -495,8 +495,10 @@ function mapTeacherRow(row: DbTeacherRow): TeacherRecord {
 }
 
 function mapTeacherAttendanceRow(row: DbTeacherAttendanceRow): TeacherAttendanceRecord {
-  const status: 'Present' | 'Absent' | 'Late' =
-    row.status === 'Absent' || row.status === 'Late' ? row.status : 'Present';
+  const status: 'Present' | 'Absent' | 'Late' | 'Leave' =
+    row.status === 'Absent' || row.status === 'Late' || row.status === 'Leave'
+      ? row.status
+      : 'Present';
   return {
     id: row.id,
     date: row.date,
@@ -2204,10 +2206,10 @@ export async function resetSchoolRecords(): Promise<void> {
 
 // ---------- UPLOADED RESULT PDF ARCHIVE (SUPABASE STORAGE) ----------
 
-const RESULT_PDF_BUCKET = 'result-pdfs';
+export const RESULT_PDF_BUCKET = 'result-pdfs';
 let pdfBucketReadyPromise: Promise<void> | null = null;
 
-async function ensureResultPdfBucket(): Promise<void> {
+export async function ensureResultPdfBucket(): Promise<void> {
   if (!pdfBucketReadyPromise) {
     pdfBucketReadyPromise = (async () => {
       const supabase = getSupabaseClient();
