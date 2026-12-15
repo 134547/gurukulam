@@ -8,6 +8,7 @@ import {
   SchoolSettings,
 } from '../types/school';
 import { ReportCardDraft, ReportCardPreview } from '../components/ReportCardPreview';
+import { getSafeFontEmbedCss } from './fontEmbedCss';
 
 const A4_WIDTH_PX = 794;
 const A4_HEIGHT_PX = 1123;
@@ -108,7 +109,8 @@ function ensureNoA4Overflow(cardEl: HTMLElement): void {
 
 async function captureA4CardImage(
   cardEl: HTMLElement,
-  pixelRatio: number
+  pixelRatio: number,
+  fontEmbedCSS: string
 ): Promise<{ dataUrl: string; format: 'JPEG' | 'PNG' }> {
   const options = {
     width: A4_WIDTH_PX,
@@ -119,6 +121,7 @@ async function captureA4CardImage(
     backgroundColor: '#fffdf7',
     cacheBust: false,
     skipAutoScale: true,
+    fontEmbedCSS,
   };
 
   try {
@@ -152,10 +155,11 @@ export async function downloadBulkReportCardsPdf(
 ): Promise<void> {
   if (!drafts.length) return;
 
-  // Preload header & footer artwork once into memory for rapid, reliable multi-page capture
-  const [headerDataUrl, footerDataUrl] = await Promise.all([
+  // Preload header, footer artwork & safe CORS font CSS once into memory
+  const [headerDataUrl, footerDataUrl, fontEmbedCSS] = await Promise.all([
     fetchAsDataUrl(REPORT_CARD_HEADER_URL),
     fetchAsDataUrl(REPORT_CARD_FOOTER_URL),
+    getSafeFontEmbedCss(),
   ]);
 
   const host = document.createElement('div');
@@ -206,7 +210,7 @@ export async function downloadBulkReportCardsPdf(
       ensureNoA4Overflow(cardEl);
       await waitFrames(1);
 
-      const { dataUrl, format } = await captureA4CardImage(cardEl, pixelRatio);
+      const { dataUrl, format } = await captureA4CardImage(cardEl, pixelRatio, fontEmbedCSS);
 
       if (i > 0) {
         pdf.addPage('a4', 'portrait');

@@ -8,6 +8,7 @@ import {
   CertificateStudentEntry,
   CertificateTemplateConfig,
 } from '../components/CertificatePreview';
+import { getSafeFontEmbedCss } from './fontEmbedCss';
 
 const CERT_WIDTH_PX = 1123;
 const CERT_HEIGHT_PX = 794;
@@ -93,7 +94,8 @@ function sanitizeFileName(raw: string): string {
 
 async function captureCertificateCanvas(
   el: HTMLElement,
-  pixelRatio: number
+  pixelRatio: number,
+  fontEmbedCSS: string
 ): Promise<{ dataUrl: string; format: 'JPEG' | 'PNG' }> {
   const options = {
     width: CERT_WIDTH_PX,
@@ -104,6 +106,7 @@ async function captureCertificateCanvas(
     backgroundColor: '#ffffff',
     cacheBust: false,
     skipAutoScale: true,
+    fontEmbedCSS,
   };
   try {
     const dataUrl = await toJpeg(el, { ...options, quality: 0.96 });
@@ -127,7 +130,10 @@ export async function downloadBulkCertificatesPdf(
 ): Promise<void> {
   if (!entries.length) return;
 
-  const logoDataUrl = await preloadSchoolLogo();
+  const [logoDataUrl, fontEmbedCSS] = await Promise.all([
+    preloadSchoolLogo(),
+    getSafeFontEmbedCss(),
+  ]);
 
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
@@ -174,7 +180,7 @@ export async function downloadBulkCertificatesPdf(
         throw new Error('Could not render certificate for PDF export.');
       }
 
-      const { dataUrl, format } = await captureCertificateCanvas(certEl, pixelRatio);
+      const { dataUrl, format } = await captureCertificateCanvas(certEl, pixelRatio, fontEmbedCSS);
 
       if (i > 0) {
         pdf.addPage('a4', 'landscape');
@@ -216,7 +222,10 @@ export async function downloadSingleCertificatePng(
   settings: SchoolSettings,
   config: CertificateTemplateConfig
 ): Promise<void> {
-  const logoDataUrl = await preloadSchoolLogo();
+  const [logoDataUrl, fontEmbedCSS] = await Promise.all([
+    preloadSchoolLogo(),
+    getSafeFontEmbedCss(),
+  ]);
 
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
@@ -261,6 +270,7 @@ export async function downloadSingleCertificatePng(
       backgroundColor: '#ffffff',
       cacheBust: false,
       skipAutoScale: true,
+      fontEmbedCSS,
       quality: 1,
     });
 
