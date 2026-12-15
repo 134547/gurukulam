@@ -129,39 +129,125 @@ const LEADERSHIP_PRESETS: Array<{
   label: string;
   designation: string;
   department: DepartmentScope;
+  defaultUsername: string;
+  defaultFullName: string;
   hint: string;
 }> = [
   {
-    label: 'Add Director',
+    label: 'President',
+    designation: 'President',
+    department: 'Both (School & Hostel)',
+    defaultUsername: 'president',
+    defaultFullName: 'School President',
+    hint: 'Top Governance · School & Hostel Super Admin',
+  },
+  {
+    label: 'Vice President',
+    designation: 'Vice President',
+    department: 'Both (School & Hostel)',
+    defaultUsername: 'vice.president',
+    defaultFullName: 'Vice President',
+    hint: 'Executive Governance & Approvals (School + Hostel)',
+  },
+  {
+    label: 'Director',
     designation: 'Director',
     department: 'Both (School & Hostel)',
+    defaultUsername: 'director',
+    defaultFullName: 'School Director',
     hint: 'Full Super Admin (School + Hostel)',
   },
   {
-    label: 'Add Principal',
+    label: 'Principal',
     designation: 'Principal',
     department: 'Both (School & Hostel)',
-    hint: 'Full Super Admin (School + Hostel)',
+    defaultUsername: 'principal',
+    defaultFullName: 'School Principal',
+    hint: 'Academic & Campus Super Admin (School + Hostel)',
   },
   {
-    label: 'Add Vice Principal',
+    label: 'Vice Principal',
     designation: 'Vice Principal',
     department: 'Both (School & Hostel)',
-    hint: 'Configurable School & Hostel permissions',
+    defaultUsername: 'vice.principal',
+    defaultFullName: 'Vice Principal',
+    hint: 'Academic, Teacher & Attendance Monitoring',
   },
   {
-    label: 'Add School Admin',
+    label: 'School Admin',
     designation: 'School Admin',
     department: 'School Management',
-    hint: 'School operations only',
+    defaultUsername: 'school.admin',
+    defaultFullName: 'School Admin',
+    hint: 'School Department Only (Dedicated Dashboard)',
   },
   {
-    label: 'Add Hostel Admin',
+    label: 'Hostel Admin',
     designation: 'Hostel Admin',
     department: 'Hostel Management',
-    hint: 'Hostel operations only',
+    defaultUsername: 'hostel.admin',
+    defaultFullName: 'Hostel Admin',
+    hint: 'Hostel Department Only (Dedicated Dashboard)',
+  },
+  {
+    label: 'Hostel Warden',
+    designation: 'Hostel Warden',
+    department: 'Hostel Management',
+    defaultUsername: 'hostel.warden',
+    defaultFullName: 'Hostel Warden',
+    hint: 'Rooms, Roll Call, Mess, Visitors & Leaves',
+  },
+  {
+    label: 'Accountant',
+    designation: 'Accountant',
+    department: 'Both (School & Hostel)',
+    defaultUsername: 'accountant',
+    defaultFullName: 'School Accountant',
+    hint: 'School & Hostel Fees, Dues & Financial Reports',
+  },
+  {
+    label: 'Office Assistant',
+    designation: 'Office Assistant',
+    department: 'School Management',
+    defaultUsername: 'office.assistant',
+    defaultFullName: 'Office Assistant',
+    hint: 'Student Admissions, Fees & Certificates',
+  },
+  {
+    label: 'Class Teacher',
+    designation: 'Class Teacher',
+    department: 'School Management',
+    defaultUsername: 'class.teacher',
+    defaultFullName: 'Class Teacher',
+    hint: 'Assigned Class Attendance, Homework & Results',
+  },
+  {
+    label: 'Assistant Teacher',
+    designation: 'Assistant Teacher',
+    department: 'School Management',
+    defaultUsername: 'assistant.teacher',
+    defaultFullName: 'Assistant Teacher',
+    hint: 'Attendance, Homework, Timetable & Students',
   },
 ];
+
+interface BatchRoleDraft {
+  selected: boolean;
+  designation: string;
+  department: DepartmentScope;
+  fullName: string;
+  username: string;
+  password: string;
+}
+
+interface BatchCreatedCredential {
+  designation: string;
+  department: DepartmentScope;
+  fullName: string;
+  employeeId: string;
+  username: string;
+  password: string;
+}
 
 export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   authUser,
@@ -234,6 +320,128 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Batch Multi-Role Admin ID & Password Setup modal
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchDrafts, setBatchDrafts] = useState<BatchRoleDraft[]>([]);
+  const [batchCreating, setBatchCreating] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchCreatedSheet, setBatchCreatedSheet] = useState<BatchCreatedCredential[] | null>(null);
+  const [copiedBatchAll, setCopiedBatchAll] = useState(false);
+
+  const openBatchSetupModal = () => {
+    setBatchError(null);
+    const existingDesignations = new Set(
+      staffAccounts.filter((s) => s.hasLoginAccount).map((s) => s.designation.toLowerCase())
+    );
+    const existingUsernames = new Set(
+      staffAccounts.map((s) => s.username.toLowerCase()).filter(Boolean)
+    );
+    const drafts: BatchRoleDraft[] = LEADERSHIP_PRESETS.map((preset) => {
+      const alreadyExists = existingDesignations.has(preset.designation.toLowerCase());
+      let candidateUser = preset.defaultUsername;
+      let suffix = 2;
+      while (existingUsernames.has(candidateUser.toLowerCase())) {
+        candidateUser = `${preset.defaultUsername}${suffix}`;
+        suffix += 1;
+      }
+      return {
+        selected: !alreadyExists,
+        designation: preset.designation,
+        department: preset.department,
+        fullName: preset.defaultFullName,
+        username: candidateUser,
+        password: generateSecurePassword(10),
+      };
+    });
+    setBatchDrafts(drafts);
+    setBatchModalOpen(true);
+  };
+
+  const handleBatchCreateAccounts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBatchError(null);
+    const chosen = batchDrafts.filter((d) => d.selected);
+    if (chosen.length === 0) {
+      setBatchError('Please select at least one role to create.');
+      return;
+    }
+    for (const row of chosen) {
+      if (!row.fullName.trim()) {
+        setBatchError(`Full Name is required for ${row.designation}.`);
+        return;
+      }
+      if (!row.username.trim() || row.username.trim().length < 3) {
+        setBatchError(`Username must be at least 3 characters for ${row.designation}.`);
+        return;
+      }
+      if (row.password.length < 6) {
+        setBatchError(`Password must be at least 6 characters for ${row.designation}.`);
+        return;
+      }
+    }
+
+    setBatchCreating(true);
+    const createdList: BatchCreatedCredential[] = [];
+    const failures: string[] = [];
+    try {
+      for (const row of chosen) {
+        const matchedRole = effectiveRoles.find(
+          (r) => r.name.toLowerCase() === row.designation.toLowerCase()
+        );
+        try {
+          const res = await createStaffAccountApi({
+            fullName: row.fullName.trim(),
+            fatherName: '',
+            mobile: '',
+            email: '',
+            designation: row.designation,
+            roleCategory: matchedRole?.category || 'Management & Administration',
+            department: row.department,
+            assignedClass: isSuperDesignation(row.designation) ? 'ALL' : '',
+            assignedClasses: [],
+            assignedSubjects: [],
+            joiningDate: todayIsoDate(),
+            username: row.username.trim().toLowerCase(),
+            password: row.password,
+            hasLoginAccount: true,
+            active: true,
+            useCustomPermissions: false,
+            customPermissions: matchedRole ? [...matchedRole.permissions] : ['view'],
+            syncToTeachersDirectory: matchedRole?.category === 'Teaching Staff',
+          });
+          createdList.push({
+            designation: res.staff.designation,
+            department: res.staff.department,
+            fullName: res.staff.fullName,
+            employeeId: res.staff.employeeId,
+            username: res.staff.username,
+            password: row.password,
+          });
+        } catch (err) {
+          failures.push(
+            `${row.designation}: ${err instanceof Error ? err.message : 'Failed to create'}`
+          );
+        }
+      }
+
+      if (createdList.length > 0) {
+        await onRefreshData();
+        setBatchCreatedSheet(createdList);
+        setBatchModalOpen(false);
+        showToast(
+          `Created ${createdList.length} role login account(s).${
+            failures.length > 0 ? ` (${failures.length} skipped)` : ''
+          }`
+        );
+      }
+      if (failures.length > 0 && createdList.length === 0) {
+        setBatchError(failures.join(' | '));
+      }
+    } finally {
+      setBatchCreating(false);
+    }
+  };
+
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 4000);
@@ -275,10 +483,12 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   const openCreateModal = async (preset?: {
     designation: string;
     department: DepartmentScope;
+    defaultUsername?: string;
+    defaultFullName?: string;
   }) => {
     setEditingStaff(null);
     setFormError(null);
-    setFullName('');
+    setFullName(preset?.defaultFullName || '');
     setFatherName('');
     setMobile('');
     setEmail('');
@@ -294,7 +504,7 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
     setJoiningDate(todayIsoDate());
     setPhotoDataUrl('');
     setHasLoginAccount(true);
-    setUsername('');
+    setUsername(preset?.defaultUsername || '');
     const genPass = generateSecurePassword(10);
     setPassword(genPass);
     setConfirmPassword(genPass);
@@ -573,35 +783,111 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
 
       {/* Quick Leadership & Department Admin Account Setup */}
       {(authUser.isDirectorOrPrincipal || authUser.role === 'super_admin') && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <div className="text-xs font-bold text-slate-500 mb-3">
-            Quick Create Leadership & Department Login Accounts
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-extrabold text-[#0b245b]">
+                Separate Role Admin IDs &amp; Passwords (President, Vice President, Hostel, School &amp; Staff)
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Each designation gets its own unique login ID, hashed password, and dedicated role dashboard.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openBatchSetupModal}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <KeyRound className="w-4 h-4" />
+              Setup All Role IDs &amp; Passwords
+            </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
             {LEADERSHIP_PRESETS.map((preset) => {
-              const existingCount = staffAccounts.filter(
+              const matchingAccounts = staffAccounts.filter(
                 (s) => s.designation.toLowerCase() === preset.designation.toLowerCase()
-              ).length;
+              );
+              const primaryAccount = matchingAccounts[0] || null;
               return (
-                <button
+                <div
                   key={preset.designation}
-                  type="button"
-                  onClick={() =>
-                    void openCreateModal({
-                      designation: preset.designation,
-                      department: preset.department,
-                    })
-                  }
-                  className="text-left p-3 rounded-xl border border-slate-200 hover:border-[#0b245b] hover:bg-slate-50 transition-colors cursor-pointer"
+                  className={`p-3 rounded-xl border transition-colors flex flex-col justify-between gap-2 ${
+                    primaryAccount
+                      ? 'border-emerald-200 bg-emerald-50/35'
+                      : 'border-slate-200 bg-white hover:border-[#0b245b]/50'
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#0b245b]">{preset.label}</span>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                      {existingCount} created
-                    </span>
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#0b245b]">
+                        {preset.label}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums ${
+                          primaryAccount
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {primaryAccount ? `${matchingAccounts.length} active` : 'Not set'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1">{preset.hint}</div>
+                    {primaryAccount && (
+                      <div className="mt-1.5 text-[11px] font-mono text-slate-700 truncate">
+                        @{primaryAccount.username || 'no-login'} · {primaryAccount.fullName}
+                      </div>
+                    )}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-1">{preset.hint}</div>
-                </button>
+
+                  <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                    {primaryAccount ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(primaryAccount);
+                            setResetPasswordVal(generateSecurePassword(10));
+                            setResetError(null);
+                          }}
+                          className="flex-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-[#0b245b] cursor-pointer"
+                        >
+                          Reset Pass
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void openCreateModal({
+                              designation: preset.designation,
+                              department: preset.department,
+                              defaultUsername: `${preset.defaultUsername}${matchingAccounts.length + 1}`,
+                              defaultFullName: '',
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
+                        >
+                          + Add
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openCreateModal({
+                            designation: preset.designation,
+                            department: preset.department,
+                            defaultUsername: preset.defaultUsername,
+                            defaultFullName: preset.defaultFullName,
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b245b] hover:bg-[#081b45] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Set ID &amp; Password
+                      </button>
+                    )}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -1565,6 +1851,249 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
                 className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
               >
                 {deleting ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BATCH MULTI-ROLE ADMIN ID & PASSWORD SETUP MODAL */}
+      {batchModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleBatchCreateAccounts}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-[#0b245b] text-white">
+              <div>
+                <h3 className="font-display text-lg font-black">
+                  Setup Separate Admin &amp; Staff IDs / Passwords
+                </h3>
+                <p className="text-xs text-[#fff1b8] mt-0.5">
+                  Select roles to provision, customize names/usernames/passwords, and generate a one-time credentials sheet.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchModalOpen(false)}
+                className="p-1.5 rounded-lg text-white/80 hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {batchError && (
+              <div className="mx-5 mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
+                {batchError}
+              </div>
+            )}
+
+            <div className="p-5 overflow-y-auto flex-1">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2.5 font-bold">Select</th>
+                      <th className="px-3 py-2.5 font-bold">Role &amp; Department</th>
+                      <th className="px-3 py-2.5 font-bold">Full Name</th>
+                      <th className="px-3 py-2.5 font-bold">Login Username</th>
+                      <th className="px-3 py-2.5 font-bold">Password (Hashed on Save)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {batchDrafts.map((row, idx) => (
+                      <tr key={row.designation} className={row.selected ? 'bg-blue-50/35' : 'opacity-65'}>
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={row.selected}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, selected: e.target.checked } : item
+                                )
+                              )
+                            }
+                            className="w-4 h-4 accent-[#0b245b] cursor-pointer"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-extrabold text-[#0b245b]">{row.designation}</div>
+                          <div className="text-[10px] text-slate-500">{row.department}</div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="text"
+                            value={row.fullName}
+                            disabled={!row.selected}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, fullName: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="w-full min-w-[140px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="text"
+                            value={row.username}
+                            disabled={!row.selected}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, username: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="w-full min-w-[130px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={row.password}
+                              disabled={!row.selected}
+                              onChange={(e) =>
+                                setBatchDrafts((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, password: e.target.value } : item
+                                  )
+                                )
+                              }
+                              className="w-full min-w-[120px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={!row.selected}
+                              onClick={() =>
+                                setBatchDrafts((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? { ...item, password: generateSecurePassword(10) }
+                                      : item
+                                  )
+                                )
+                              }
+                              title="Generate New Secure Password"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer disabled:opacity-40"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-600">
+                Selected: <strong>{batchDrafts.filter((d) => d.selected).length}</strong> role account(s) · Passwords are hashed securely on the server.
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={batchCreating}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {batchCreating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {batchCreating ? 'Creating Accounts...' : 'Create Selected Login Accounts'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ONE-TIME MASTER CREDENTIALS SHEET (AFTER BATCH CREATION) */}
+      {batchCreatedSheet && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 border-b border-slate-200 bg-emerald-700 text-white flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-lg font-black">
+                  One-Time Login Credentials Sheet ({batchCreatedSheet.length} Accounts Created)
+                </h3>
+                <p className="text-xs text-emerald-100 mt-0.5">
+                  Copy or print these credentials now. Passwords are stored hashed and cannot be viewed again after closing.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchCreatedSheet(null)}
+                className="p-1.5 rounded-lg text-white/85 hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto flex-1">
+              <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5 font-bold">Role</th>
+                    <th className="px-3 py-2.5 font-bold">Name &amp; Emp ID</th>
+                    <th className="px-3 py-2.5 font-bold">Username</th>
+                    <th className="px-3 py-2.5 font-bold">One-Time Password</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {batchCreatedSheet.map((c) => (
+                    <tr key={c.employeeId}>
+                      <td className="px-3 py-2.5">
+                        <div className="font-extrabold text-[#0b245b]">{c.designation}</div>
+                        <div className="text-[10px] text-slate-500">{c.department}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-bold text-slate-800">{c.fullName}</div>
+                        <div className="text-[10px] font-mono text-slate-500">{c.employeeId}</div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono font-bold text-[#0f1b33]">{c.username}</td>
+                      <td className="px-3 py-2.5 font-mono font-bold text-emerald-700">{c.password}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = batchCreatedSheet
+                    .map(
+                      (c) =>
+                        `${c.designation} (${c.department}) | Name: ${c.fullName} | Emp ID: ${c.employeeId} | Username: ${c.username} | Password: ${c.password}`
+                    )
+                    .join('\n');
+                  void navigator.clipboard.writeText(text);
+                  setCopiedBatchAll(true);
+                  window.setTimeout(() => setCopiedBatchAll(false), 2500);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
+              >
+                {copiedBatchAll ? <Check className="w-4 h-4 text-[#e5a91f]" /> : <Copy className="w-4 h-4 text-[#e5a91f]" />}
+                {copiedBatchAll ? 'Copied All Credentials!' : 'Copy All Credentials'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBatchCreatedSheet(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Done &amp; Close
               </button>
             </div>
           </div>

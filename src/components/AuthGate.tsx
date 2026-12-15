@@ -142,7 +142,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           <p className="text-xs text-[#fff1b8] mt-1 font-semibold">
             {isSetupMode
               ? 'One-Time Super Admin Account Setup'
-              : 'Director, Principal, Admin & Staff Portal Sign In'}
+              : 'President, Vice President, Director, Principal, Hostel & Staff Login'}
           </p>
         </div>
 
@@ -285,9 +285,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
               </button>
 
               {!isSetupMode && (
-                <p className="text-[11px] text-center text-stone-500 pt-1">
-                  Class Admins receive their username &amp; password from the Super Admin.
-                </p>
+                <div className="rounded-xl bg-white/80 border border-stone-200 px-3.5 py-2.5 text-[11px] text-stone-600 text-center leading-relaxed">
+                  <span className="font-bold text-[#0b245b]">Separate Role Logins:</span>{' '}
+                  President, Vice President, Director, Principal, Vice Principal, School Admin,
+                  Hostel Admin, Hostel Warden, Accountant, Office Staff &amp; Teachers sign in with
+                  their individual Username &amp; Password to open their dedicated dashboard.
+                </div>
               )}
             </form>
           )}

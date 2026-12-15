@@ -64,6 +64,41 @@ export interface RoleDefinition {
 export const PRESET_ROLE_DEFINITIONS: RoleDefinition[] = [
   // Management & Administration
   {
+    id: 'role_president',
+    name: 'President',
+    category: 'Management & Administration',
+    department: 'Both (School & Hostel)',
+    isSystem: true,
+    isSuperRole: true,
+    permissions: [...ALL_PERMISSION_KEYS],
+    description: 'Top Institutional Governance Super Admin with complete School, Hostel, Finance, Staff & Approval control.',
+  },
+  {
+    id: 'role_vice_president',
+    name: 'Vice President',
+    category: 'Management & Administration',
+    department: 'Both (School & Hostel)',
+    isSystem: true,
+    permissions: [
+      'view',
+      'add',
+      'edit',
+      'approve',
+      'download_reports',
+      'export_data',
+      'mark_attendance',
+      'manage_students',
+      'manage_teachers',
+      'manage_fees',
+      'manage_exams',
+      'manage_school',
+      'manage_hostel',
+      'manage_staff',
+      'manage_reports',
+    ],
+    description: 'Executive Governance & Operations leadership across School and Hostel departments with approval authority.',
+  },
+  {
     id: 'role_director',
     name: 'Director',
     category: 'Management & Administration',
@@ -732,7 +767,12 @@ export interface ErpBootstrapPayload {
 
 export function isSuperDesignation(designation?: string): boolean {
   const norm = (designation || '').trim().toLowerCase();
-  return norm === 'director' || norm === 'principal' || norm === 'super admin';
+  return (
+    norm === 'president' ||
+    norm === 'director' ||
+    norm === 'principal' ||
+    norm === 'super admin'
+  );
 }
 
 export function hasUserPermission(

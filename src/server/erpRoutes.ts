@@ -173,7 +173,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
 
       const designation = sanitizeStr(String(body.designation || 'Assistant Teacher'), 80);
       if (isSuperDesignation(designation) && !actor.isDirectorOrPrincipal && actor.role !== 'super_admin') {
-        res.status(403).json({ error: 'Only Director or Principal can create Director/Principal accounts.' });
+        res.status(403).json({ error: 'Only President, Director, or Principal can create top governance accounts.' });
         return;
       }
 
@@ -1521,10 +1521,11 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
 
           if (prev.requiredMode === 'both_required') {
             const approvedList = decisions.filter((d) => d.decision === 'Approved');
+            const hasPresident = approvedList.some((d) => /^president$/i.test(d.approverDesignation.trim()));
             const hasDirector = approvedList.some((d) => /director/i.test(d.approverDesignation));
             const hasPrincipal = approvedList.some((d) => /principal/i.test(d.approverDesignation));
             const uniqueApprovers = new Set(approvedList.map((d) => d.approverId)).size;
-            if ((hasDirector && hasPrincipal) || uniqueApprovers >= 2) {
+            if (hasPresident || (hasDirector && hasPrincipal) || uniqueApprovers >= 2) {
               return { ...prev, decisions, status: 'Approved', finalizedAt: stamp };
             }
             return { ...prev, decisions, status: 'Partially Approved' };
