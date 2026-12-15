@@ -90,7 +90,7 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
     customTitle: '',
     customCitation: '',
     issueDate: todayIsoDate(),
-    principalName: portalSettings?.general?.principalName || 'Principal',
+    principalName: portalSettings?.general?.principalName || 'Shamshad Ansari',
     directorLabel: 'Class Teacher / Coordinator',
     showMarksDetails: true,
     showRankMedallion: true,

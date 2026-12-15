@@ -53,31 +53,31 @@ export const CERTIFICATE_TEMPLATE_PRESETS: Record<
   }
 > = {
   appreciation: {
-    label: 'Certificate of Appreciation',
-    heading: 'CERTIFICATE OF APPRECIATION',
-    pillText: 'Of APPRECIATION',
-    subheading: 'In Recognition of Outstanding Academic Dedication & Performance',
-    badgeText: 'APPRECIATION',
+    label: 'Certificate of Academic Excellence',
+    heading: 'CERTIFICATE OF ACADEMIC EXCELLENCE',
+    pillText: 'OF ACADEMIC EXCELLENCE',
+    subheading: 'RECOGNITION OF OUTSTANDING ACHIEVEMENT',
+    badgeText: 'EXCELLENCE',
   },
   excellence: {
-    label: 'Academic Excellence',
-    heading: 'CERTIFICATE OF EXCELLENCE',
-    pillText: 'Of EXCELLENCE',
-    subheading: 'Awarded for Exemplary Scholastic Achievement & Perseverance',
-    badgeText: 'EXCELLENCE',
+    label: 'Certificate of Appreciation',
+    heading: 'CERTIFICATE OF APPRECIATION',
+    pillText: 'OF APPRECIATION',
+    subheading: 'RECOGNITION OF OUTSTANDING ACHIEVEMENT',
+    badgeText: 'APPRECIATION',
   },
   merit_rank: {
     label: 'Merit Rank Holder',
     heading: 'CERTIFICATE OF MERIT',
-    pillText: 'Of MERIT',
-    subheading: 'Honoring Top Academic Rank & Distinguished Examination Results',
+    pillText: 'OF MERIT',
+    subheading: 'HONORING TOP ACADEMIC RANK & DISTINCTION',
     badgeText: 'MERIT RANK',
   },
   discipline: {
     label: 'Best Conduct & Discipline',
     heading: 'CERTIFICATE OF HONOR',
-    pillText: 'Of HONOR',
-    subheading: 'Recognizing Ideal Discipline, Values & All-Round Excellence',
+    pillText: 'OF HONOR',
+    subheading: 'RECOGNIZING IDEAL DISCIPLINE & ALL-ROUND EXCELLENCE',
     badgeText: 'HONOR ROLL',
   },
 };
@@ -97,34 +97,47 @@ export function formatOrdinalRank(rank: number): string {
   }
 }
 
+function toTitleCaseExam(raw: string): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned) return 'Annual Examination';
+  return cleaned.toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function formatFullAcademicSession(session: string): string {
+  const cleaned = (session || '2026-27').trim();
+  const shortMatch = cleaned.match(/^(\d{4})\s*[-–]\s*(\d{2})$/);
+  if (shortMatch) {
+    const startYear = shortMatch[1];
+    const century = startYear.slice(0, 2);
+    return `${startYear}–${century}${shortMatch[2]}`;
+  }
+  return cleaned.replace(/-/g, '–');
+}
+
+function formatShortClassValue(className: string): string {
+  const cleaned = (className || '').trim();
+  if (!cleaned) return '—';
+  if (/^class\s+/i.test(cleaned)) {
+    return cleaned.replace(/^class\s+/i, '').trim();
+  }
+  if (/^nursery$/i.test(cleaned)) return 'Nursery';
+  return cleaned;
+}
+
 export function buildAutoCitationText(
   entry: CertificateStudentEntry,
   templateType: CertificateTemplateType
 ): string {
-  const examPart = entry.examName ? `in the ${entry.examName}` : 'during the academic session';
-  const sessionPart = entry.session ? `(${entry.session})` : '';
+  const examTitle = toTitleCaseExam(entry.examName || 'Annual Examination');
+  const fullSession = formatFullAcademicSession(entry.session);
+  const achievement =
+    entry.rank !== null
+      ? `${formatOrdinalRank(entry.rank)} Rank`
+      : templateType === 'discipline'
+        ? 'Exemplary Discipline & Merit'
+        : 'Outstanding Academic Achievement';
 
-  if (entry.rank !== null && entry.percentage !== null) {
-    const ord = formatOrdinalRank(entry.rank);
-    const pctStr = `${entry.percentage.toFixed(1)}%`;
-    const gradePart = entry.grade ? ` with Grade ${entry.grade}` : '';
-
-    if (templateType === 'discipline') {
-      return `for exemplary conduct, sincere discipline, and commendable academic performance, securing ${ord} Position in ${entry.className} ${examPart} ${sessionPart} with ${pctStr}${gradePart}. We deeply appreciate this dedication and wish continued success ahead.`;
-    }
-    if (templateType === 'excellence') {
-      return `for demonstrating outstanding scholastic excellence and securing ${ord} Rank in ${entry.className} ${examPart} ${sessionPart}, scoring ${entry.totalObtained}/${entry.totalMax} (${pctStr})${gradePart}. We commend this remarkable effort and bright potential.`;
-    }
-    if (templateType === 'merit_rank') {
-      return `for achieving ${ord} Rank in ${entry.className} ${examPart} ${sessionPart} with an impressive score of ${pctStr}${gradePart}. This honor celebrates consistent hard work, focus, and academic merit.`;
-    }
-    return `in sincere appreciation of commendable academic achievement and dedication, having secured ${ord} Rank in ${entry.className} ${examPart} ${sessionPart} with ${pctStr}${gradePart}. We applaud this accomplishment and wish every success in future endeavors.`;
-  }
-
-  if (templateType === 'discipline') {
-    return `in sincere appreciation of exemplary discipline, positive character, and active participation as a valued student of ${entry.className} during academic session ${entry.session}. We commend your dedication and wish you a bright future.`;
-  }
-  return `in sincere appreciation of consistent dedication, earnest participation, and commendable progress in ${entry.className} during academic session ${entry.session}. We applaud your commitment to learning and wish you continued success.`;
+  return `In sincere recognition of outstanding academic performance, dedication and hard work, this certificate is awarded to ${entry.studentName} for achieving ${achievement} in the ${examTitle} during the academic session ${fullSession}.`;
 }
 
 function formatReadableDate(iso: string): string {
@@ -140,8 +153,19 @@ function formatReadableDate(iso: string): string {
 
 function formatCertificateSchoolName(rawName?: string): string {
   const cleaned = (rawName || '').trim();
-  if (!cleaned) return 'S.V. Gurukulam Residential School';
-  return cleaned.replace(/^swami\s+vivekananda?\b/i, 'S.V.');
+  if (!cleaned) return 'S.V.N GURUKULAM RESIDENTIAL SCHOOL';
+  return cleaned
+    .replace(/^swami\s+vivekananda?\b/i, 'S.V.N')
+    .replace(/^s\.?\s*v\.?\s+(?=gurukulam)/i, 'S.V.N ')
+    .toUpperCase();
+}
+
+function formatCertificateSchoolTitleCase(rawName?: string): string {
+  const cleaned = (rawName || '').trim();
+  if (!cleaned) return 'S.V.N Gurukulam Residential School';
+  return cleaned
+    .replace(/^swami\s+vivekananda?\b/i, 'S.V.N')
+    .replace(/^s\.?\s*v\.?\s+(?=gurukulam)/i, 'S.V.N ');
 }
 
 function resolvePillSubtitle(
@@ -152,9 +176,6 @@ function resolvePillSubtitle(
   if (!cleaned) return fallbackPill;
   const stripped = cleaned.replace(/^certificate\s+/i, '').trim();
   if (!stripped) return fallbackPill;
-  if (/^of\s+/i.test(stripped)) {
-    return `Of ${stripped.slice(3).trim().toUpperCase()}`;
-  }
   return stripped.toUpperCase();
 }
 
@@ -175,16 +196,14 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
 }) => {
   const preset = CERTIFICATE_TEMPLATE_PRESETS[config.templateType];
   const pillSubtitle = resolvePillSubtitle(config.customTitle || '', preset.pillText);
-  const citationText =
-    (config.customCitation || '').trim() ||
-    buildAutoCitationText(entry, config.templateType);
+  const customCitationTrimmed = (config.customCitation || '').trim();
 
   const relationLabel =
     entry.gender === 'Female'
-      ? 'Daughter of'
+      ? 'Daughter of:'
       : entry.gender === 'Male'
-        ? 'Son of'
-        : 'Ward of';
+        ? 'Son of:'
+        : 'Son / Daughter of:';
 
   const parentLine =
     entry.fatherName && entry.motherName
@@ -195,10 +214,41 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
           ? `Smt. ${entry.motherName}`
           : '—';
 
-  const rankDisplay =
-    entry.rank !== null ? `${formatOrdinalRank(entry.rank)} Rank` : 'Appreciation';
+  const rankValue = entry.rank !== null ? formatOrdinalRank(entry.rank) : 'Merit';
+  const rankBadgeDisplay = entry.rank !== null ? `${formatOrdinalRank(entry.rank)} Rank` : 'Excellence';
+  const examTitle = toTitleCaseExam(entry.examName || 'Annual Examination');
+  const fullSession = formatFullAcademicSession(entry.session);
   const issueDateDisplay = formatReadableDate(config.issueDate);
   const logoSrc = logoOverride || SCHOOL_EMBLEM_URL;
+
+  const schoolHeadingUpper = formatCertificateSchoolName(settings.schoolName);
+  const schoolSubtitle = formatCertificateSchoolTitleCase(settings.schoolName);
+  const shortClassVal = formatShortClassValue(entry.className);
+  const classSectionDisplay = entry.section ? `${shortClassVal} (${entry.section})` : shortClassVal;
+
+  const marksDisplay =
+    entry.totalObtained !== null && entry.totalMax !== null
+      ? `${entry.totalObtained} / ${entry.totalMax}`
+      : '—';
+  const pctDisplay = entry.percentage !== null ? `${entry.percentage.toFixed(1)}%` : '—';
+  const gradeDisplay = entry.grade || '—';
+
+  const achievementInline =
+    entry.rank !== null
+      ? `${formatOrdinalRank(entry.rank)} Rank`
+      : config.templateType === 'discipline'
+        ? 'Exemplary Discipline & Merit'
+        : 'Outstanding Academic Achievement';
+
+  const trimmedPrincipal = (config.principalName || '').trim();
+  const principalLine =
+    trimmedPrincipal && !/^principal$/i.test(trimmedPrincipal)
+      ? `PRINCIPAL (${trimmedPrincipal.toUpperCase()})`
+      : 'PRINCIPAL';
+
+  const coordinatorLine = (
+    (config.directorLabel || '').trim() || 'CLASS TEACHER / COORDINATOR'
+  ).toUpperCase();
 
   return (
     <div
@@ -216,10 +266,9 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
         preserveAspectRatio="none"
         aria-hidden="true"
       >
-        {/* Crisp pure white canvas */}
         <rect x="0" y="0" width="1123" height="794" fill="#ffffff" />
 
-        {/* Thin sky-blue outer border frame */}
+        {/* Thin sky-blue outer rectangular frame */}
         <rect
           x="12"
           y="12"
@@ -231,25 +280,15 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
         />
 
         {/* Top-left sunburst ribbons converging cleanly at apex (242, 206) */}
-        {/* Lower-left sky-blue ray */}
         <polygon points="0,126 0,164 242,206" fill="#7bc9ec" />
-        {/* Middle-left golden-yellow ray */}
         <polygon points="0,76 0,108 242,206" fill="#f8b600" />
-        {/* Upper-left slim golden-yellow ray along wedge */}
         <polygon points="0,20 0,42 242,206" fill="#f8b600" />
-
-        {/* Main top-left sky-blue wedge holding "Certificate" title */}
         <polygon points="0,0 526,0 242,206 0,18" fill="#7bc9ec" />
 
-        {/* Right-side inner golden-yellow ray hugging the main wedge */}
+        {/* Right-side sweeping golden & sky-blue ribbons */}
         <polygon points="518,0 554,0 242,206" fill="#f8b600" />
-        {/* Hairline sky-blue accent beside the inner gold ray */}
         <polygon points="554,0 568,0 242,206" fill="#7bc9ec" />
-
-        {/* Middle-right golden-yellow sweeping ray */}
         <polygon points="622,0 732,0 242,206" fill="#f8b600" />
-
-        {/* Outer-right wide sweeping sky-blue ribbon reaching toward top-right */}
         <polygon points="804,0 1026,0 242,206" fill="#7bc9ec" />
 
         {/* Bottom-right bold beveled Jet-Black outer L-corner */}
@@ -265,27 +304,26 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
         />
       </svg>
 
-      {/* Top-Left Title & Overlapping Crest + Sky-Blue/Gold Pill Lockup */}
+      {/* Top-Left "CERTIFICATE" Title Inside Sky-Blue Wedge */}
       <div
         className="absolute z-20 pointer-events-none"
-        style={{ left: '104px', top: '52px', width: '286px' }}
+        style={{ left: '90px', top: '54px', width: '312px' }}
       >
         <div
-          className="text-center font-bold italic text-[#0a0a0a] leading-none"
+          className="text-center font-black text-[#0a0a0a] leading-none tracking-[0.06em]"
           style={{
             fontFamily: "'Georgia', 'Times New Roman', serif",
-            fontSize: '50px',
-            letterSpacing: '-0.015em',
+            fontSize: '36px',
           }}
         >
-          Certificate
+          CERTIFICATE
         </div>
       </div>
 
-      {/* Gurukulam Circular Logo Overlapping the Sky-Blue / Gold Badge */}
+      {/* Gurukulam Circular Logo Overlapping Sky-Blue / Gold Title Pill */}
       <div
         className="absolute z-20 flex items-center"
-        style={{ left: '112px', top: '162px' }}
+        style={{ left: '104px', top: '160px' }}
       >
         <div className="relative z-20 w-[82px] h-[82px] rounded-full bg-white p-[2.5px] shadow-xs border border-[#0b245b]/25 flex items-center justify-center shrink-0 overflow-hidden">
           <img
@@ -297,45 +335,44 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
         </div>
         <div
           className="relative z-10 -ml-[20px] pl-[28px] pr-[20px] py-[8px] rounded-[11px] bg-[#7bc9ec] border-[2.5px] border-[#f8b600] shadow-2xs"
-          style={{ minWidth: '210px' }}
+          style={{ minWidth: '235px' }}
         >
-          <span className="block text-[15px] font-black tracking-[0.04em] text-[#0a0a0a] leading-none whitespace-nowrap">
+          <span className="block text-[14px] font-black tracking-[0.04em] text-[#0a0a0a] leading-none whitespace-nowrap">
             {pillSubtitle}
           </span>
         </div>
       </div>
 
-      {/* Top-Right Institutional Header (Cleanly clear of top sweeping ribbons) */}
+      {/* Top-Right Institutional Header */}
       <div
         className="absolute z-20 text-right"
-        style={{ top: '86px', right: '42px', maxWidth: '580px' }}
+        style={{ top: '74px', right: '40px', maxWidth: '620px' }}
       >
-        <div className="font-display text-[24px] font-black text-[#0b245b] tracking-tight leading-tight">
-          {formatCertificateSchoolName(settings.schoolName)}
+        <div className="font-display text-[23px] font-black text-[#0b245b] tracking-[0.02em] leading-tight">
+          {schoolHeadingUpper}
         </div>
-        <div className="text-[12.5px] font-semibold text-slate-600 mt-1">
-          {settings.address || 'Chainpur, Palamu, Jharkhand'}
-          {settings.affiliationNo ? ` • Aff. No: ${settings.affiliationNo}` : ''}
+        <div className="text-[12.5px] italic font-semibold text-slate-600 mt-1">
+          {settings.address || 'Near Block, Behind the Pintu Hotel, Chainpur, Palamu, Jharkhand'}
         </div>
-        <div className="mt-2 inline-flex items-center justify-end gap-3 text-[11.5px] font-bold text-[#0b245b]/85 font-mono-num">
+        <div className="mt-2 inline-flex flex-wrap items-center justify-end gap-x-3 gap-y-0.5 text-[11px] font-bold text-[#0b245b]/85 font-mono-num">
           <span>
-            Cert. No: <strong className="text-[#0b245b]">{entry.certificateNo}</strong>
+            CERTIFICATE NO.: <strong className="text-[#0b245b]">{entry.certificateNo}</strong>
           </span>
           <span className="text-[#f8b600]" aria-hidden="true">|</span>
           <span>
-            Session: <strong className="text-[#0b245b]">{entry.session}</strong>
+            ACADEMIC SESSION: <strong className="text-[#0b245b]">{fullSession}</strong>
           </span>
         </div>
-        <div className="mt-2 ml-auto w-[280px] h-[2.5px] bg-gradient-to-l from-[#0b245b] via-[#4db8e8] to-transparent rounded-full" />
+        <div className="mt-2 ml-auto w-[310px] h-[2.5px] bg-gradient-to-l from-[#0b245b] via-[#4db8e8] to-transparent rounded-full" />
       </div>
 
-      {/* Optional Official Gold & Navy Rank Medallion (Positioned above right L-corner) */}
+      {/* Optional Gold & Navy Rank Medallion (Positioned cleanly above right L-corner) */}
       {config.showRankMedallion && (
         <div
           className="absolute z-20 flex flex-col items-center"
-          style={{ right: '48px', top: '214px' }}
+          style={{ right: '46px', top: '206px' }}
         >
-          <div className="relative w-[104px] h-[104px] flex items-center justify-center">
+          <div className="relative w-[102px] h-[102px] flex items-center justify-center">
             <svg viewBox="0 0 120 120" className="w-full h-full" aria-hidden="true">
               <circle cx="60" cy="60" r="54" fill="#0b245b" stroke="#f8b600" strokeWidth="4" />
               <circle
@@ -353,10 +390,10 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center pt-5 text-center px-2">
-              <div className="font-display text-[16px] font-black text-white leading-tight tabular-nums">
-                {rankDisplay}
+              <div className="font-display text-[15px] font-black text-white leading-tight tabular-nums">
+                {rankBadgeDisplay}
               </div>
-              <div className="text-[8px] font-extrabold tracking-widest uppercase text-[#ffe48a] mt-0.5">
+              <div className="text-[7.5px] font-extrabold tracking-widest uppercase text-[#ffe48a] mt-0.5">
                 {preset.badgeText}
               </div>
             </div>
@@ -368,136 +405,201 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
         </div>
       )}
 
-      {/* Center Awardee Details Body (Balanced with right clearance for L-corner) */}
+      {/* Center Certificate Body */}
       <div
         className="absolute z-10 flex flex-col items-center text-center"
         style={{
-          top: '266px',
-          left: '64px',
-          right: config.showRankMedallion ? '176px' : '116px',
+          top: '234px',
+          left: '58px',
+          right: config.showRankMedallion ? '170px' : '112px',
         }}
       >
-        <div className="text-[12.5px] font-extrabold tracking-[0.22em] uppercase text-[#0284c7]">
-          This Certificate is Proudly Presented To
+        <div className="text-[11.5px] font-extrabold tracking-[0.2em] uppercase text-[#0284c7]">
+          {preset.subheading}
+        </div>
+        <div className="mt-1.5 text-[12px] font-extrabold tracking-[0.14em] uppercase text-slate-600">
+          THIS CERTIFICATE IS PROUDLY PRESENTED TO
         </div>
 
-        {/* Recipient Name */}
-        <div className="mt-2.5 px-8 pb-2 min-w-[460px] max-w-[760px] border-b-[2.5px] border-[#f8b600] relative">
-          <div className="font-display text-[42px] font-black text-[#0b245b] tracking-tight leading-tight">
+        {/* Recipient Full Name */}
+        <div className="mt-1.5 px-8 pb-1.5 min-w-[440px] max-w-[760px] border-b-[2.5px] border-[#f8b600]">
+          <div className="font-display text-[38px] font-black text-[#0b245b] tracking-[0.03em] leading-tight uppercase">
             {entry.studentName}
           </div>
           <div
-            className="mx-auto mt-1 h-[3px] w-24 rounded-full bg-[#4db8e8]"
+            className="mx-auto mt-1 h-[2.5px] w-24 rounded-full bg-[#4db8e8]"
             aria-hidden="true"
           />
         </div>
 
-        {/* Father & Mother Name */}
-        <div className="mt-3 text-[16px] text-slate-700 font-medium">
-          {relationLabel}{' '}
+        {/* Parent / Guardian Name */}
+        <div className="mt-2 text-[14.5px] text-slate-700 font-semibold">
+          <strong className="text-[#0b245b]">{relationLabel}</strong>{' '}
           <span className="font-extrabold text-[#0b245b]">{parentLine}</span>
         </div>
 
-        {/* Auto-Filled Student Academic Details Strip */}
-        <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[13.5px] font-bold text-[#0b245b] bg-[#f0f9ff] border border-[#7bc9ec] px-6 py-2.5 rounded-xl tabular-nums">
-          <span>
-            Class: <strong className="font-black">{entry.className}</strong>
-            {entry.section ? ` (${entry.section})` : ''}
-          </span>
-          <span className="text-[#f8b600] font-black" aria-hidden="true">|</span>
-          <span>
-            Roll No: <strong className="font-black">{entry.rollNo || '—'}</strong>
-          </span>
-          {entry.admissionNo && (
-            <>
-              <span className="text-[#f8b600] font-black" aria-hidden="true">|</span>
-              <span>
-                Adm. No: <strong className="font-black">{entry.admissionNo}</strong>
-              </span>
-            </>
-          )}
-          {config.showMarksDetails && entry.rank !== null && (
-            <>
-              <span className="text-[#f8b600] font-black" aria-hidden="true">|</span>
-              <span className="text-[#b87b00]">
-                Rank:{' '}
-                <strong className="font-black text-[#0b245b]">
-                  {formatOrdinalRank(entry.rank)}
-                </strong>
-              </span>
-            </>
-          )}
-          {config.showMarksDetails && entry.percentage !== null && (
-            <>
-              <span className="text-[#f8b600] font-black" aria-hidden="true">|</span>
-              <span>
-                Score: <strong className="font-black">{entry.percentage.toFixed(1)}%</strong>
-                {entry.grade ? ` (Grade ${entry.grade})` : ''}
-              </span>
-            </>
-          )}
+        {/* Structured 5-Metric Academic Summary Bar */}
+        <div className="mt-3 w-full max-w-[780px] bg-[#f0f9ff] border border-[#7bc9ec] rounded-xl overflow-hidden tabular-nums">
+          <div
+            className={`grid divide-x divide-[#7bc9ec]/60 ${
+              config.showMarksDetails ? 'grid-cols-5' : 'grid-cols-2'
+            }`}
+          >
+            <div className="px-3 py-2 text-center">
+              <div className="text-[9.5px] font-extrabold tracking-wider uppercase text-slate-500">
+                CLASS
+              </div>
+              <div className="text-[13.5px] font-black text-[#0b245b] mt-0.5">
+                {classSectionDisplay}
+              </div>
+            </div>
+
+            <div className="px-3 py-2 text-center">
+              <div className="text-[9.5px] font-extrabold tracking-wider uppercase text-slate-500">
+                RANK
+              </div>
+              <div className="text-[13.5px] font-black text-[#b87b00] mt-0.5">
+                {rankValue}
+              </div>
+            </div>
+
+            {config.showMarksDetails && (
+              <>
+                <div className="px-3 py-2 text-center">
+                  <div className="text-[9.5px] font-extrabold tracking-wider uppercase text-slate-500">
+                    MARKS OBTAINED
+                  </div>
+                  <div className="text-[13.5px] font-black text-[#0b245b] mt-0.5">
+                    {marksDisplay}
+                  </div>
+                </div>
+
+                <div className="px-3 py-2 text-center">
+                  <div className="text-[9.5px] font-extrabold tracking-wider uppercase text-slate-500">
+                    PERCENTAGE
+                  </div>
+                  <div className="text-[13.5px] font-black text-[#0b245b] mt-0.5">
+                    {pctDisplay}
+                  </div>
+                </div>
+
+                <div className="px-3 py-2 text-center">
+                  <div className="text-[9.5px] font-extrabold tracking-wider uppercase text-slate-500">
+                    GRADE
+                  </div>
+                  <div className="text-[13.5px] font-black text-emerald-700 mt-0.5">
+                    {gradeDisplay}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
-        {/* Appreciation Citation Paragraph */}
-        <p className="mt-4 max-w-[740px] text-[15.5px] leading-[1.68] text-slate-700 font-medium">
-          {citationText}
-        </p>
+        {/* Two-Paragraph Formal Appreciation Citation */}
+        <div className="mt-3 max-w-[770px] space-y-1.5 text-[13.2px] leading-[1.55] text-slate-700 font-medium">
+          {customCitationTrimmed ? (
+            <p>{customCitationTrimmed}</p>
+          ) : (
+            <p>
+              In sincere recognition of outstanding academic performance, dedication and hard work,
+              this certificate is awarded to{' '}
+              <strong className="font-extrabold text-[#0b245b]">{entry.studentName}</strong> for
+              achieving{' '}
+              <strong className="font-extrabold text-[#0b245b]">{achievementInline}</strong> in the{' '}
+              <strong className="font-extrabold text-[#0b245b]">{examTitle}</strong> during the
+              academic session{' '}
+              <strong className="font-extrabold text-[#0b245b]">{fullSession}</strong>.
+            </p>
+          )}
+          <p className="text-slate-600">
+            We appreciate this remarkable accomplishment and encourage the student to continue
+            striving for excellence in all future endeavours.
+          </p>
+        </div>
 
-        {/* Subheading Motto Line */}
-        <div className="mt-3 text-[12px] font-bold tracking-wider uppercase text-[#0284c7]">
-          {preset.subheading}
+        {/* Motivational Slogan */}
+        <div className="mt-2.5 text-[12px] font-black tracking-[0.2em] uppercase text-[#0b245b]">
+          KEEP LEARNING <span className="text-[#f8b600] mx-1">•</span> KEEP GROWING{' '}
+          <span className="text-[#f8b600] mx-1">•</span> KEEP ACHIEVING
         </div>
       </div>
 
-      {/* Bottom Date & Signature Row (Constrained left of bottom-right Black & Red L-corner) */}
+      {/* Bottom Date, Signatories & Official School Seal Row (Clear of bottom-right L-corner) */}
       <div
-        className="absolute z-20 grid grid-cols-3 items-end gap-7"
+        className="absolute z-20 grid grid-cols-[1fr_1.2fr_1.2fr_0.92fr] items-end gap-5"
         style={{
-          left: '56px',
-          right: '306px',
-          bottom: '44px',
+          left: '48px',
+          right: '298px',
+          bottom: '54px',
         }}
       >
         {/* Date of Issue */}
         <div className="text-center">
-          <div className="text-[13.5px] font-extrabold text-[#0b245b] pb-1.5 border-b-[1.5px] border-[#0b245b]/65">
+          <div className="text-[12.5px] font-extrabold text-[#0b245b] pb-1.5 border-b-[1.5px] border-[#0b245b]/65">
             {issueDateDisplay || '—'}
           </div>
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mt-1.5">
-            Date of Issue
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#0b245b] mt-1.5">
+            DATE OF ISSUE
           </div>
-          {entry.classTeacher ? (
-            <div className="text-[10.5px] font-semibold text-slate-600 mt-0.5 truncate">
-              Class Teacher: {entry.classTeacher}
-            </div>
-          ) : (
-            <div className="text-[10.5px] font-semibold text-slate-400 mt-0.5">
-              {entry.examName}
-            </div>
-          )}
-        </div>
-
-        {/* Class Teacher / Coordinator Signature */}
-        <div className="text-center">
-          <div className="h-[26px] border-b-[1.5px] border-[#0b245b]/65" />
-          <div className="text-[12px] font-extrabold text-[#0b245b] mt-1.5 truncate">
-            {config.directorLabel || 'Class Teacher / Coordinator'}
-          </div>
-          <div className="text-[10.5px] font-semibold text-slate-500 truncate">
-            S.V. Gurukulam
+          <div className="text-[9.5px] font-semibold text-slate-500 mt-0.5 truncate">
+            Roll: {entry.rollNo || '—'}
+            {entry.admissionNo ? ` · Adm: ${entry.admissionNo}` : ''}
           </div>
         </div>
 
-        {/* Principal Signature */}
+        {/* Class Teacher / Coordinator */}
         <div className="text-center">
-          <div className="h-[26px] border-b-[1.5px] border-[#0b245b]/65" />
-          <div className="text-[12px] font-extrabold text-[#0b245b] mt-1.5">
-            Principal
+          <div className="h-[24px] border-b-[1.5px] border-[#0b245b]/65" />
+          <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#0b245b] mt-1.5 truncate">
+            {coordinatorLine}
           </div>
-          <div className="text-[10.5px] font-semibold text-slate-500 truncate">
-            {config.principalName || 'S.V. Gurukulam'}
+          <div className="text-[9.5px] font-semibold text-slate-500 mt-0.5 truncate">
+            {schoolSubtitle}
           </div>
         </div>
+
+        {/* Principal */}
+        <div className="text-center">
+          <div className="h-[24px] border-b-[1.5px] border-[#0b245b]/65" />
+          <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#0b245b] mt-1.5 truncate">
+            {principalLine}
+          </div>
+          <div className="text-[9.5px] font-semibold text-slate-500 mt-0.5 truncate">
+            {schoolSubtitle}
+          </div>
+        </div>
+
+        {/* Official School Seal Stamp Circle */}
+        <div className="flex flex-col items-center justify-end">
+          <div className="w-[74px] h-[74px] rounded-full border-[1.8px] border-dashed border-[#0b245b]/55 bg-[#f8fbff] flex flex-col items-center justify-center text-center p-1.5">
+            <img
+              src={logoSrc}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 object-contain opacity-30 mb-0.5"
+            />
+            <span className="text-[7px] font-black uppercase tracking-wider text-[#0b245b]/80 leading-tight">
+              OFFICIAL
+              <br />
+              SCHOOL SEAL
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Institutional Motto Strip */}
+      <div
+        className="absolute z-20 text-center italic text-[11px] font-semibold text-slate-600 tracking-wide"
+        style={{
+          left: '48px',
+          right: '300px',
+          bottom: '22px',
+        }}
+      >
+        Excellence in Education <span className="text-[#f8b600] mx-1">•</span> Discipline in Life{' '}
+        <span className="text-[#f8b600] mx-1">•</span> Success in Future
       </div>
     </div>
   );
