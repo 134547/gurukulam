@@ -138,6 +138,12 @@ function formatReadableDate(iso: string): string {
   });
 }
 
+function formatCertificateSchoolName(rawName?: string): string {
+  const cleaned = (rawName || '').trim();
+  if (!cleaned) return 'S.V. Gurukulam Residential School';
+  return cleaned.replace(/^swami\s+vivekananda?\b/i, 'S.V.');
+}
+
 function resolvePillSubtitle(
   customTitle: string,
   fallbackPill: string
@@ -304,8 +310,8 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
         className="absolute z-20 text-right"
         style={{ top: '86px', right: '42px', maxWidth: '580px' }}
       >
-        <div className="font-display text-[23px] font-black text-[#0b245b] tracking-tight leading-tight">
-          {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+        <div className="font-display text-[24px] font-black text-[#0b245b] tracking-tight leading-tight">
+          {formatCertificateSchoolName(settings.schoolName)}
         </div>
         <div className="text-[12.5px] font-semibold text-slate-600 mt-1">
           {settings.address || 'Chainpur, Palamu, Jharkhand'}
@@ -478,7 +484,7 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
             {config.directorLabel || 'Class Teacher / Coordinator'}
           </div>
           <div className="text-[10.5px] font-semibold text-slate-500 truncate">
-            {settings.shortName || 'S.V.N Gurukulam'}
+            S.V. Gurukulam
           </div>
         </div>
 
@@ -489,7 +495,7 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
             Principal
           </div>
           <div className="text-[10.5px] font-semibold text-slate-500 truncate">
-            {config.principalName || settings.shortName || 'Swami Vivekanand Gurukulam'}
+            {config.principalName || 'S.V. Gurukulam'}
           </div>
         </div>
       </div>
