@@ -23,6 +23,7 @@ import {
 } from '../types/school';
 import { CircularProgressRing } from './CircularProgressRing';
 import { formatOrdinalRank } from './CertificatePreview';
+import { MobileActionMenu } from './MobileActionMenu';
 
 interface RankHoldersViewProps {
   students: StudentRecord[];
@@ -370,21 +371,44 @@ export const RankHoldersView: React.FC<RankHoldersViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="no-print flex items-start sm:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="font-display text-2xl font-black text-[#0b245b] tracking-tight">
+          <h1 className="font-display text-xl sm:text-2xl font-black text-[#0b245b] tracking-tight">
             Rank Holders &amp; Merit List
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500">
-            <span>Super Admin Merit Directory</span>
-            <span aria-hidden="true">·</span>
-            <span>{settings.schoolName}</span>
-            <span aria-hidden="true">·</span>
             <span>Session {settings.defaultSession || '2026-27'}</span>
+            <span className="hidden sm:inline" aria-hidden="true">·</span>
+            <span className="hidden sm:inline">Super Admin Merit Directory</span>
+            <span className="hidden sm:inline" aria-hidden="true">·</span>
+            <span className="hidden sm:inline">{settings.schoolName}</span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Mobile 3-Dots Menu */}
+        <MobileActionMenu
+          label="Rank holders options"
+          items={[
+            {
+              id: 'export-rank-excel',
+              label: 'Export Excel (.xlsx)',
+              icon: <FileSpreadsheet className="w-4 h-4 text-emerald-700" />,
+              tone: 'emerald',
+              disabled: filteredEntries.length === 0,
+              onClick: handleExportExcel,
+            },
+            {
+              id: 'print-merit-list',
+              label: 'Print Merit List',
+              icon: <Printer className="w-4 h-4 text-[#0b245b]" />,
+              disabled: filteredEntries.length === 0,
+              onClick: () => window.print(),
+            },
+          ]}
+        />
+
+        {/* Desktop Full Actions */}
+        <div className="hidden sm:flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportExcel}

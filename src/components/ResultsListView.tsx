@@ -22,6 +22,7 @@ import {
 } from '../types/school';
 import { CircularProgressRing } from './CircularProgressRing';
 import { ReportCardPreview } from './ReportCardPreview';
+import { MobileActionMenu } from './MobileActionMenu';
 import {
   downloadBulkReportCardsPdf,
   downloadSingleReportCardPdf,
@@ -189,19 +190,98 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   const isBusy = Boolean(exportState);
 
   return (
-    <div className="space-y-5">
-      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold text-[#0f1b33] tracking-tight">Results</h1>
-            <p className="text-xs font-medium text-stone-500 mt-0.5">
-              {!isSuperAdmin
-                ? `${authUser.assignedClass} · Roll Nos auto-ranked by total marks (highest = Roll 01)`
-                : 'Roll Nos auto-update per class by total marks (highest = Roll 01)'}
+    <div className="space-y-4 sm:space-y-5">
+      <div className="no-print lg:sticky lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5">
+        <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0f1b33] tracking-tight">Results</h1>
+            <p className="text-xs font-medium text-stone-500 mt-0.5 tabular-nums">
+              <span className="sm:hidden">
+                {filteredResults.length} {filteredResults.length === 1 ? 'result' : 'results'}
+                {!isSuperAdmin ? ` · ${authUser.assignedClass}` : ''}
+                {selectedStatus !== 'ALL' ? ` · ${selectedStatus} Only` : ''}
+              </span>
+              <span className="hidden sm:inline">
+                {!isSuperAdmin
+                  ? `${authUser.assignedClass} · Roll Nos auto-ranked by total marks (highest = Roll 01)`
+                  : 'Roll Nos auto-update per class by total marks (highest = Roll 01)'}
+              </span>
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Mobile Compact Header Actions: Create + 3-Dots */}
+          <div className="flex sm:hidden items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onCreateResult}
+              className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                resultCreationEnabled
+                  ? 'bg-[#0b245b] text-white hover:bg-[#081b45]'
+                  : 'bg-red-100 text-red-800 border border-red-200'
+              }`}
+            >
+              {resultCreationEnabled ? (
+                <FilePlus2 className="w-4 h-4" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+              {resultCreationEnabled ? 'Create' : 'OFF'}
+            </button>
+
+            <MobileActionMenu
+              label="Result options"
+              items={[
+                {
+                  id: 'download-all-pdf',
+                  label:
+                    exportState?.scope === 'all'
+                      ? `Exporting ${exportState.current}/${exportState.total}...`
+                      : `Download All A4 PDF (${filteredResults.length})`,
+                  icon: <Download className="w-4 h-4 text-amber-700" />,
+                  tone: 'amber',
+                  disabled: isBusy,
+                  hidden: filteredResults.length === 0,
+                  onClick: () => void handleDownloadAllPdf(),
+                },
+                {
+                  id: 'auto-rank-rolls',
+                  label: recalculating ? 'Ranking Roll Nos...' : 'Auto-Rank Roll Nos',
+                  icon: <ArrowUpDown className="w-4 h-4 text-[#0b245b]" />,
+                  disabled: recalculating,
+                  hidden: !onRecalculateRolls || results.length === 0,
+                  onClick: () => void handleAutoRankRolls(),
+                },
+                {
+                  id: 'print-list',
+                  label: 'Print Results List',
+                  icon: <Printer className="w-4 h-4 text-[#0b245b]" />,
+                  onClick: handlePrintList,
+                },
+                {
+                  id: 'status-all',
+                  label: 'Status: All Results',
+                  active: selectedStatus === 'ALL',
+                  dividerBefore: true,
+                  onClick: () => setSelectedStatus('ALL'),
+                },
+                {
+                  id: 'status-pass',
+                  label: `Status: Pass Only (≥${settings.passPercentage}%)`,
+                  active: selectedStatus === 'Pass',
+                  onClick: () => setSelectedStatus('Pass'),
+                },
+                {
+                  id: 'status-fail',
+                  label: `Status: Fail Only (<${settings.passPercentage}%)`,
+                  active: selectedStatus === 'Fail',
+                  onClick: () => setSelectedStatus('Fail'),
+                },
+              ]}
+            />
+          </div>
+
+          {/* Desktop Full Filters & Action Buttons */}
+          <div className="hidden sm:flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -329,6 +409,56 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           </div>
         </div>
 
+        {/* Mobile Compact Essential Filter Bar (Search + Class & Exam only) */}
+        <div className="sm:hidden space-y-2">
+          <div className="relative">
+            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search student name or roll..."
+              className="w-full h-9 pl-9 pr-3 text-xs bg-[#eef1f6]/70 border border-stone-200 rounded-xl text-[#0f1b33] focus:bg-white focus:outline-none focus:border-[#0b245b]"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {isSuperAdmin && (
+              <select
+                value={selectedClass}
+                onChange={(e) => setSelectedClass(e.target.value)}
+                aria-label="Filter by Class"
+                className="h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-semibold focus:outline-none focus:border-[#0b245b] min-w-0"
+              >
+                <option value="ALL">All Classes</option>
+                {classOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              value={selectedExam}
+              onChange={(e) => setSelectedExam(e.target.value)}
+              aria-label="Filter by Examination"
+              className={`h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-semibold focus:outline-none focus:border-[#0b245b] min-w-0 ${
+                !isSuperAdmin ? 'col-span-2' : ''
+              }`}
+            >
+              <option value="ALL">All Exams</option>
+              {examOptions.map((ex) => (
+                <option key={ex} value={ex}>
+                  {ex === 'HALF YEARLY EXAMINATION'
+                    ? 'Half Yearly'
+                    : ex === 'FINAL YEAR EXAMINATION'
+                      ? 'Final Year'
+                      : ex}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
         {exportState && (
           <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#fff8e6] border border-[#e5a91f] text-xs font-bold text-[#0f1b33]">
             <span className="inline-flex items-center gap-2 min-w-0 truncate">
@@ -399,8 +529,106 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <>
+            {/* Mobile Compact Essential Result Cards */}
+            <div className="sm:hidden divide-y divide-stone-100 -mx-2">
+              {filteredResults.map((row) => {
+                const isExportingRow = exportState?.scope === `single:${row.id}`;
+                return (
+                  <div key={row.id} className="py-3 px-2 flex items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-extrabold text-[#0b245b] tabular-nums shrink-0">
+                          #{row.rollNo}
+                        </span>
+                        <span className="text-sm font-extrabold text-[#0f1b33] truncate">
+                          {row.studentName}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 tabular-nums">
+                        <span className="font-semibold text-stone-700">
+                          {row.className} ({row.section})
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-bold text-[#0f1b33]">
+                          {row.totalObtained}/{row.totalMax} ({row.percentage.toFixed(1)}%)
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-extrabold text-[#0b245b]">{row.grade}</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={`font-bold ${
+                            row.status === 'Pass' ? 'text-emerald-600' : 'text-red-600'
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0 no-print">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewResult(row)}
+                        title="View Report Card"
+                        className="w-9 h-9 rounded-lg border border-stone-200 bg-white text-[#0b245b] flex items-center justify-center cursor-pointer"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleSingleDownloadPdf(row)}
+                        title="Download A4 PDF"
+                        className="w-9 h-9 rounded-lg bg-[#0b245b] text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
+                      >
+                        {isExportingRow ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Download className="w-4 h-4" />
+                        )}
+                      </button>
+                      <MobileActionMenu
+                        showAlways
+                        label={`Actions for ${row.studentName}`}
+                        buttonClassName="!w-9 !h-9 !rounded-lg !border-stone-200"
+                        items={[
+                          {
+                            id: 'edit',
+                            label: 'Edit Result',
+                            icon: <Pencil className="w-4 h-4 text-[#0b245b]" />,
+                            onClick: () => onEditResult(row),
+                          },
+                          {
+                            id: 'delete',
+                            label:
+                              confirmDeleteId === row.id
+                                ? 'Tap Again to Confirm Delete'
+                                : 'Delete Result',
+                            icon: <Trash2 className="w-4 h-4 text-red-600" />,
+                            tone: 'danger',
+                            dividerBefore: true,
+                            onClick: () => {
+                              if (confirmDeleteId === row.id) {
+                                void onDeleteResult(row.id, row.studentName).then(() =>
+                                  setConfirmDeleteId(null)
+                                );
+                              } else {
+                                setConfirmDeleteId(row.id);
+                              }
+                            },
+                          },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Full 10-Column Results Table */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#0f1b33] text-white text-xs font-bold">
                   <th className="py-3 px-4 rounded-tl-xl">Roll</th>
@@ -514,6 +742,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

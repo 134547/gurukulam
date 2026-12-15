@@ -33,6 +33,7 @@ import {
   saveClassFeesApi,
   updateStudentFeePlanApi,
 } from '../services/apiClient';
+import { MobileActionMenu } from './MobileActionMenu';
 
 interface FeesManagementSectionProps {
   students: StudentRecord[];
@@ -766,33 +767,82 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
         </div>
 
         {/* Sub-Tabs + Export Excel Button */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5 flex-wrap">
           <div className="inline-flex rounded-full bg-white p-1 border border-slate-200/90 shadow-2xs">
             <button
               type="button"
               onClick={() => setActiveSubTab('class-fees')}
-              className={`px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
                 activeSubTab === 'class-fees'
                   ? 'bg-[#0b245b] text-white shadow-xs'
                   : 'text-slate-600 hover:text-[#0b245b]'
               }`}
             >
-              Class-Wise Fees ({classSummaryRows.length})
+              <span className="sm:hidden">Class Fees</span>
+              <span className="hidden sm:inline">Class-Wise Fees ({classSummaryRows.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('student-fees')}
-              className={`px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
                 activeSubTab === 'student-fees'
                   ? 'bg-[#0b245b] text-white shadow-xs'
                   : 'text-slate-600 hover:text-[#0b245b]'
               }`}
             >
-              Student Fee Payments ({studentLedger.length})
+              <span className="sm:hidden">Students</span>
+              <span className="hidden sm:inline">Student Fee Payments ({studentLedger.length})</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Mobile 3-Dots Actions (or Save/Cancel when bulk editing) */}
+          <div className="flex sm:hidden items-center gap-2 shrink-0">
+            {activeSubTab === 'class-fees' && bulkEditingClasses ? (
+              <>
+                <button
+                  type="button"
+                  disabled={savingClassFees}
+                  onClick={handleSaveAllClasses}
+                  className="inline-flex items-center gap-1 h-9 px-3 rounded-xl bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingClassFees ? '...' : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingClassFees}
+                  onClick={() => setBulkEditingClasses(false)}
+                  className="h-9 px-3 rounded-xl bg-white text-slate-700 border border-slate-200 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <MobileActionMenu
+                label="Fee options"
+                items={[
+                  {
+                    id: 'bulk-edit-fees',
+                    label: 'Set All Class Fees',
+                    icon: <Edit3 className="w-4 h-4 text-amber-700" />,
+                    tone: 'amber',
+                    hidden: activeSubTab !== 'class-fees' || bulkEditingClasses,
+                    onClick: startBulkEditAllClasses,
+                  },
+                  {
+                    id: 'export-fees-excel',
+                    label: 'Export Fees Excel',
+                    icon: <FileSpreadsheet className="w-4 h-4 text-emerald-700" />,
+                    tone: 'emerald',
+                    onClick: handleExportFeesExcel,
+                  },
+                ]}
+              />
+            )}
+          </div>
+
+          {/* Desktop Full Actions */}
+          <div className="hidden sm:flex flex-wrap items-center gap-2">
             {activeSubTab === 'class-fees' && !bulkEditingClasses && (
               <button
                 type="button"

@@ -39,6 +39,7 @@ import {
   downloadSingleCertificatePdf,
   downloadSingleCertificatePng,
 } from '../utils/certificatePdf';
+import { MobileActionMenu } from './MobileActionMenu';
 
 interface CertificatesViewProps {
   students: StudentRecord[];
@@ -479,26 +480,102 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
       )}
 
       {/* Top Header Strip */}
-      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center shrink-0">
-            <Medal className="w-6 h-6" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-black text-[#0b245b] tracking-tight">
-              Student Appreciation Certificates
-            </h1>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 font-medium tabular-nums">
-              <span>{filteredEntries.length} students ready</span>
-              <span aria-hidden="true">·</span>
-              <span>{rankedCount} auto-ranked from results</span>
-              <span aria-hidden="true">·</span>
-              <span>{top3Count} Top-3 rankers</span>
+      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-4">
+        <div className="flex items-start justify-between gap-3 min-w-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center shrink-0">
+              <Medal className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
+            <div className="min-w-0">
+              <h1 className="font-display text-lg sm:text-2xl font-black text-[#0b245b] tracking-tight leading-tight">
+                <span className="sm:hidden">Certificates</span>
+                <span className="hidden sm:inline">Student Appreciation Certificates</span>
+              </h1>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 font-medium tabular-nums">
+                <span>{filteredEntries.length} ready</span>
+                <span aria-hidden="true">·</span>
+                <span>{top3Count} Top-3</span>
+                <span className="hidden sm:inline" aria-hidden="true">·</span>
+                <span className="hidden sm:inline">{rankedCount} auto-ranked from results</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile Compact Actions: Primary PDF + 3-Dots */}
+          <div className="flex sm:hidden items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={exporting || targetBulkEntries.length === 0}
+              onClick={handleDownloadBulk}
+              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl bg-[#0b245b] hover:bg-[#081b45] disabled:opacity-50 text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#e5a91f]" />
+              {exporting && exportProgress
+                ? `${exportProgress.current}/${exportProgress.total}`
+                : checkedInFiltered.length > 0
+                  ? `PDF (${checkedInFiltered.length})`
+                  : `PDF (${filteredEntries.length})`}
+            </button>
+            <MobileActionMenu
+              label="Certificate options"
+              items={[
+                {
+                  id: 'toggle-customize',
+                  label: showCustomize ? 'Hide Text Options' : 'Customize Text & Signatories',
+                  icon: <SlidersHorizontal className="w-4 h-4 text-[#0b245b]" />,
+                  onClick: () => setShowCustomize((v) => !v),
+                },
+                {
+                  id: 'filter-all',
+                  label: 'Filter: All Students',
+                  active: awardeeFilter === 'all',
+                  dividerBefore: true,
+                  onClick: () => {
+                    setAwardeeFilter('all');
+                    setSelectedKeys(new Set());
+                  },
+                },
+                {
+                  id: 'filter-top3',
+                  label: 'Filter: Top 3 Rankers',
+                  active: awardeeFilter === 'top3',
+                  onClick: () => {
+                    setAwardeeFilter('top3');
+                    setSelectedKeys(new Set());
+                  },
+                },
+                {
+                  id: 'filter-top5',
+                  label: 'Filter: Top 5 Rankers',
+                  active: awardeeFilter === 'top5',
+                  onClick: () => {
+                    setAwardeeFilter('top5');
+                    setSelectedKeys(new Set());
+                  },
+                },
+                {
+                  id: 'filter-pass',
+                  label: 'Filter: Passed Only',
+                  active: awardeeFilter === 'pass',
+                  onClick: () => {
+                    setAwardeeFilter('pass');
+                    setSelectedKeys(new Set());
+                  },
+                },
+                {
+                  id: 'reset-filters',
+                  label: 'Reset All Filters',
+                  icon: <RotateCcw className="w-4 h-4 text-slate-600" />,
+                  dividerBefore: true,
+                  onClick: handleResetFilters,
+                },
+              ]}
+            />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Desktop Full Actions */}
+        <div className="hidden sm:flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setShowCustomize((v) => !v)}
@@ -548,8 +625,8 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
       )}
 
       {/* Filter & Awardee Selection Bar */}
-      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3">
+        <div className="hidden sm:flex flex-wrap items-center justify-between gap-3">
           {/* Interactive Awardee Segmented Filter */}
           <div className="flex flex-wrap items-center gap-1 p-1 bg-[#eef1f6] rounded-xl">
             {(

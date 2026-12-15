@@ -40,6 +40,7 @@ import {
   saveSyllabusEntryApi,
   updateSyllabusStatusApi,
 } from '../services/apiClient';
+import { MobileActionMenu } from './MobileActionMenu';
 
 interface SyllabusViewProps {
   authUser: AuthUser;
@@ -1015,30 +1016,72 @@ export const SyllabusView: React.FC<SyllabusViewProps> = ({
       )}
 
       {/* Top Header Strip */}
-      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center shrink-0">
-            <BookOpen className="w-6 h-6" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-black text-[#0b245b] tracking-tight">
-              Class-Wise Academic Syllabus
-            </h1>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 font-medium tabular-nums">
-              <span>{selectedClass}</span>
-              <span aria-hidden="true">·</span>
-              <span>Session {settings.defaultSession || '2026-27'}</span>
-              {activeClassObj?.classTeacher && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Class Teacher: {activeClassObj.classTeacher}</span>
-                </>
-              )}
+      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-4">
+        <div className="flex items-start justify-between gap-3 min-w-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center shrink-0">
+              <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
+            <div className="min-w-0">
+              <h1 className="font-display text-lg sm:text-2xl font-black text-[#0b245b] tracking-tight leading-tight">
+                <span className="sm:hidden">Syllabus</span>
+                <span className="hidden sm:inline">Class-Wise Academic Syllabus</span>
+              </h1>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 font-medium tabular-nums">
+                <span>{selectedClass}</span>
+                <span aria-hidden="true">·</span>
+                <span>{settings.defaultSession || '2026-27'}</span>
+                {activeClassObj?.classTeacher && (
+                  <span className="hidden sm:inline">
+                    · Class Teacher: {activeClassObj.classTeacher}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile Compact Actions: Add + 3-Dots */}
+          <div className="flex sm:hidden items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openAddModal()}
+              className="inline-flex items-center gap-1 h-10 px-3 rounded-xl bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              Add
+            </button>
+            <MobileActionMenu
+              label="Syllabus options"
+              items={[
+                {
+                  id: 'print-syllabus',
+                  label: 'Print A4 Syllabus',
+                  icon: <Printer className="w-4 h-4 text-[#0b245b]" />,
+                  disabled: filteredEntries.length === 0,
+                  onClick: () => window.print(),
+                },
+                {
+                  id: 'export-class-excel',
+                  label: `Export ${selectedClass} Excel`,
+                  icon: <FileSpreadsheet className="w-4 h-4 text-emerald-700" />,
+                  tone: 'emerald',
+                  disabled: filteredEntries.length === 0,
+                  onClick: () => handleExportClassExcel(false),
+                },
+                {
+                  id: 'export-all-excel',
+                  label: 'Export All Classes Excel',
+                  icon: <Download className="w-4 h-4 text-[#0b245b]" />,
+                  hidden: !isSuperAdmin || syllabus.length === 0,
+                  onClick: () => handleExportClassExcel(true),
+                },
+              ]}
+            />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Desktop Full Actions */}
+        <div className="hidden sm:flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => window.print()}

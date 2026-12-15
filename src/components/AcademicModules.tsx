@@ -53,6 +53,7 @@ import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { ReportCardPreview } from './ReportCardPreview';
 import { ResultPdfUploadView } from './ResultPdfUploadView';
+import { MobileActionMenu } from './MobileActionMenu';
 import { downloadSingleReportCardPdf } from '../utils/reportCardPdf';
 import { exportStudentsToExcel } from '../utils/studentExcelExport';
 
@@ -539,30 +540,32 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       : `all ${students.length} enrolled students across all classes`;
 
   return (
-    <div className="space-y-5">
-      <div className="sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-6 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3.5">
-            <div>
-              <h1 className="font-display text-2xl font-black text-[#0f1b33] tracking-tight leading-tight">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="lg:sticky lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-6 px-3.5 sm:px-6 lg:px-7 py-3 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5 sm:space-y-3">
+        <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-3.5 min-w-0">
+            <div className="min-w-0">
+              <h1 className="font-display text-xl sm:text-2xl font-black text-[#0f1b33] tracking-tight leading-tight">
                 Students Directory
               </h1>
               <p className="text-xs sm:text-sm text-stone-500 mt-0.5 tabular-nums">
-                {students.length} enrolled {students.length === 1 ? 'student' : 'students'}
-                {!isSuperAdmin ? ` in ${authUser.assignedClass}` : ''}
+                {students.length} {students.length === 1 ? 'student' : 'students'}
+                {!isSuperAdmin ? ` · ${authUser.assignedClass}` : ''}
                 {studentSubTab === 'directory' && (
                   <>
                     {' '}
                     · <span className="font-semibold text-[#0f1b33]">{studentSummary.activeCount} Active</span>
-                    {' '}
-                    · <span className="font-semibold text-emerald-700">{studentSummary.withResultsCount} Results Saved</span>
+                    <span className="hidden sm:inline">
+                      {' '}
+                      · <span className="font-semibold text-emerald-700">{studentSummary.withResultsCount} Results Saved</span>
+                    </span>
                     {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
                   </>
                 )}
               </p>
             </div>
             {isSuperAdmin && (
-              <div className="inline-flex items-center rounded-full border border-stone-200 bg-[#eef1f6] p-1">
+              <div className="hidden sm:inline-flex items-center rounded-full border border-stone-200 bg-[#eef1f6] p-1">
                 <button
                   type="button"
                   onClick={() => setStudentSubTab('directory')}
@@ -591,9 +594,111 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             )}
           </div>
 
+          {/* Mobile Compact Actions: Primary Add + 3-Dots Overflow Menu */}
+          <div className="flex sm:hidden items-center gap-2 shrink-0">
+            {studentSubTab === 'directory' && (
+              <button
+                type="button"
+                onClick={openNew}
+                className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl bg-[#0b245b] text-white text-xs font-extrabold hover:bg-[#081b45] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Add
+              </button>
+            )}
+            <MobileActionMenu
+              label="Student actions"
+              items={[
+                {
+                  id: 'tab-directory',
+                  label: 'Students List',
+                  icon: <GraduationCap className="w-4 h-4 text-[#0b245b]" />,
+                  active: studentSubTab === 'directory',
+                  hidden: !isSuperAdmin,
+                  onClick: () => setStudentSubTab('directory'),
+                },
+                {
+                  id: 'tab-upload',
+                  label: 'Upload Result PDF',
+                  icon: <Upload className="w-4 h-4 text-[#0b245b]" />,
+                  active: studentSubTab === 'upload',
+                  hidden: !isSuperAdmin,
+                  onClick: () => setStudentSubTab('upload'),
+                },
+                {
+                  id: 'export-excel',
+                  label: `Export Excel (${filtered.length})`,
+                  icon: <FileSpreadsheet className="w-4 h-4 text-emerald-700" />,
+                  tone: 'emerald',
+                  dividerBefore: isSuperAdmin,
+                  hidden: studentSubTab !== 'directory' || filtered.length === 0,
+                  onClick: () => handleExportExcel('filtered'),
+                },
+                {
+                  id: 'export-classwise',
+                  label: `Class-Wise Excel (${studentSummary.classCount})`,
+                  icon: <FileSpreadsheet className="w-4 h-4 text-emerald-700" />,
+                  tone: 'emerald',
+                  hidden:
+                    studentSubTab !== 'directory' ||
+                    filtered.length === 0 ||
+                    studentSummary.classCount <= 1,
+                  onClick: () => handleExportExcel('classwise'),
+                },
+                {
+                  id: 'import-students',
+                  label: 'Import Students',
+                  icon: <Upload className="w-4 h-4 text-[#0b245b]" />,
+                  hidden: studentSubTab !== 'directory',
+                  onClick: () => setShowImportModal(true),
+                },
+                {
+                  id: 'sort-class-roll',
+                  label: 'Sort: Class & Roll',
+                  active: sortBy === 'class-roll',
+                  dividerBefore: true,
+                  hidden: studentSubTab !== 'directory',
+                  onClick: () => setSortBy('class-roll'),
+                },
+                {
+                  id: 'sort-name',
+                  label: 'Sort: Name (A–Z)',
+                  active: sortBy === 'name-asc',
+                  hidden: studentSubTab !== 'directory',
+                  onClick: () => setSortBy('name-asc'),
+                },
+                {
+                  id: 'sort-roll',
+                  label: 'Sort: Roll No.',
+                  active: sortBy === 'roll-asc',
+                  hidden: studentSubTab !== 'directory',
+                  onClick: () => setSortBy('roll-asc'),
+                },
+                {
+                  id: 'delete-all',
+                  label:
+                    effectiveClassFilter !== 'ALL' && !search.trim() && statusFilter === 'ALL'
+                      ? `Delete All (${effectiveClassFilter})`
+                      : 'Delete All Students',
+                  icon: <Trash2 className="w-4 h-4 text-red-600" />,
+                  tone: 'danger',
+                  dividerBefore: true,
+                  hidden: studentSubTab !== 'directory' || filtered.length === 0,
+                  onClick: () =>
+                    setConfirmAction({
+                      type: 'all',
+                      count: filtered.length,
+                      scopeLabel: deleteAllScopeLabel,
+                      filteredOnly: Boolean(search.trim() || statusFilter !== 'ALL'),
+                    }),
+                },
+              ]}
+            />
+          </div>
+
+          {/* Desktop Full Action Toolbar */}
           {studentSubTab === 'directory' && (
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Direct 1-Click Separate Excel Export Buttons (no clipped dropdown) */}
+            <div className="hidden sm:flex flex-wrap items-center gap-2">
               {filtered.length > 0 && (
                 <>
                   <button
@@ -643,9 +748,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
         {/* Filter & Sort Controls Row */}
         {studentSubTab === 'directory' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-              <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 pt-0.5">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 flex-1 min-w-0">
+              <div className="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-xs">
                 <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -656,46 +761,50 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 />
               </div>
 
-              {isSuperAdmin && (
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                {isSuperAdmin && (
+                  <select
+                    value={classFilter}
+                    onChange={(e) => setClassFilter(e.target.value)}
+                    aria-label="Filter by Class"
+                    className="h-9 px-3 sm:px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b] min-w-0"
+                  >
+                    <option value="ALL">All Classes ({students.length})</option>
+                    {classOptions.map((c) => {
+                      const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
+                      return (
+                        <option key={c} value={c}>
+                          {c} ({count})
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
+
                 <select
-                  value={classFilter}
-                  onChange={(e) => setClassFilter(e.target.value)}
-                  aria-label="Filter by Class"
-                  className="h-9 px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'Active' | 'Inactive')}
+                  aria-label="Filter by Status"
+                  className={`h-9 px-3 sm:px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b] min-w-0 ${
+                    !isSuperAdmin ? 'col-span-2 sm:col-span-1' : ''
+                  }`}
                 >
-                  <option value="ALL">All Classes ({students.length})</option>
-                  {classOptions.map((c) => {
-                    const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
-                    return (
-                      <option key={c} value={c}>
-                        {c} ({count})
-                      </option>
-                    );
-                  })}
+                  <option value="ALL">All Status</option>
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
                 </select>
-              )}
 
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'Active' | 'Inactive')}
-                aria-label="Filter by Status"
-                className="h-9 px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
-              >
-                <option value="ALL">All Status</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
-
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as 'class-roll' | 'name-asc' | 'roll-asc')}
-                aria-label="Sort Students"
-                className="h-9 px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
-              >
-                <option value="class-roll">Sort: Class &amp; Roll</option>
-                <option value="name-asc">Sort: Name (A–Z)</option>
-                <option value="roll-asc">Sort: Roll No.</option>
-              </select>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as 'class-roll' | 'name-asc' | 'roll-asc')}
+                  aria-label="Sort Students"
+                  className="hidden sm:block h-9 px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
+                >
+                  <option value="class-roll">Sort: Class &amp; Roll</option>
+                  <option value="name-asc">Sort: Name (A–Z)</option>
+                  <option value="roll-asc">Sort: Roll No.</option>
+                </select>
+              </div>
             </div>
 
             {filtered.length > 0 && (
@@ -709,7 +818,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     filteredOnly: Boolean(search.trim() || statusFilter !== 'ALL'),
                   })
                 }
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 cursor-pointer whitespace-nowrap"
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 cursor-pointer whitespace-nowrap"
                 title="Delete All Students"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1656,15 +1765,69 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Teachers</h1>
-          <p className="text-sm text-slate-500">
-            Faculty directory, Super Admin photo registry, and teacher attendance
+      <div className="flex items-start sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Teachers</h1>
+          <p className="text-xs sm:text-sm text-slate-500">
+            <span className="sm:hidden">
+              {subTab === 'directory' ? 'Faculty directory' : 'Teacher attendance'}
+            </span>
+            <span className="hidden sm:inline">
+              Faculty directory, Super Admin photo registry, and teacher attendance
+            </span>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Mobile Compact Actions */}
+        <div className="flex sm:hidden items-center gap-2 shrink-0">
+          {isSuperAdmin && subTab === 'directory' && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setPhotoError(null);
+                setForm({
+                  name: '',
+                  designation: 'Assistant Teacher',
+                  specialization: '',
+                  assignedClass: '',
+                  phone: '',
+                  email: '',
+                  qualification: '',
+                  photoDataUrl: '',
+                  status: 'Active',
+                });
+                setShowForm(true);
+              }}
+              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              Add
+            </button>
+          )}
+          <MobileActionMenu
+            label="Teacher options"
+            items={[
+              {
+                id: 'faculty-dir',
+                label: 'Faculty Directory',
+                icon: <Users className="w-4 h-4 text-[#0b245b]" />,
+                active: subTab === 'directory',
+                onClick: () => setSubTab('directory'),
+              },
+              {
+                id: 'teacher-att',
+                label: 'Teacher Attendance',
+                icon: <ScanFace className="w-4 h-4 text-[#0b245b]" />,
+                active: subTab === 'face-attendance',
+                onClick: () => setSubTab('face-attendance'),
+              },
+            ]}
+          />
+        </div>
+
+        {/* Desktop Full Actions */}
+        <div className="hidden sm:flex flex-wrap items-center gap-2">
           <div className="inline-flex bg-white border border-slate-200 rounded-lg p-1">
             <button
               type="button"
@@ -2335,10 +2498,10 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Classes</h1>
-          <p className="text-sm text-slate-500">
+      <div className="flex items-start sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Classes</h1>
+          <p className="text-xs sm:text-sm text-slate-500">
             Academic classes, assigned class teachers, and enrolled student rosters
           </p>
         </div>
@@ -2355,10 +2518,11 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
               });
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0b245b] text-white text-sm font-semibold hover:bg-[#081b45] cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 sm:px-4 rounded-xl sm:rounded-lg bg-[#0b245b] text-white text-xs sm:text-sm font-semibold hover:bg-[#081b45] cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
-            Add Class
+            <span className="hidden sm:inline">Add Class</span>
+            <span className="sm:hidden">Add</span>
           </button>
         )}
       </div>
@@ -2971,15 +3135,42 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Attendance</h1>
-          <p className="text-sm text-slate-500">
-            Daily Student Class Attendance &amp; Teacher Attendance (Register + Face Scan)
+      <div className="flex items-start sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Attendance</h1>
+          <p className="text-xs sm:text-sm text-slate-500">
+            <span className="sm:hidden">
+              {mode === 'students' ? 'Daily Student Attendance' : 'Teacher Attendance'}
+            </span>
+            <span className="hidden sm:inline">
+              Daily Student Class Attendance &amp; Teacher Attendance (Register + Face Scan)
+            </span>
           </p>
         </div>
 
-        <div className="inline-flex bg-white border border-slate-200 rounded-lg p-1">
+        {/* Mobile Mode Switcher in 3-Dots */}
+        <MobileActionMenu
+          label="Attendance mode"
+          items={[
+            {
+              id: 'mode-students',
+              label: 'Student Attendance',
+              icon: <CalendarCheck className="w-4 h-4 text-[#0b245b]" />,
+              active: mode === 'students',
+              onClick: () => setMode('students'),
+            },
+            {
+              id: 'mode-teachers',
+              label: 'Teacher Attendance',
+              icon: <ScanFace className="w-4 h-4 text-[#0b245b]" />,
+              active: mode === 'teachers',
+              onClick: () => setMode('teachers'),
+            },
+          ]}
+        />
+
+        {/* Desktop Mode Switcher */}
+        <div className="hidden sm:inline-flex bg-white border border-slate-200 rounded-lg p-1">
           <button
             type="button"
             onClick={() => setMode('students')}
@@ -3019,13 +3210,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         <>
           {/* Live Attendance Time Window Banner */}
           <div
-            className={`rounded-xl px-4 py-3 border flex flex-wrap items-center justify-between gap-3 ${
+            className={`rounded-xl px-4 py-3 border flex flex-wrap items-center justify-between gap-2 ${
               windowStatus.open
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-red-50 border-red-200 text-red-900'
             }`}
           >
-            <div className="flex items-center gap-2 text-sm font-bold">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
               <Clock className="w-4 h-4 shrink-0" />
               <span>
                 {windowStatus.open
@@ -3033,20 +3224,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   : 'Attendance Time Finished (OFF) — Attendance Closed'}
               </span>
             </div>
-            <div className="text-xs font-semibold tabular-nums">
-              Schedule: {settings.attendanceStartTime} – {settings.attendanceEndTime} · Now:{' '}
+            <div className="text-[11px] sm:text-xs font-semibold tabular-nums">
+              {settings.attendanceStartTime} – {settings.attendanceEndTime} · Now:{' '}
               {windowStatus.currentTime}
             </div>
           </div>
 
           {/* Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-slate-200/80 rounded-xl p-4">
-            <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 bg-white border border-slate-200/80 rounded-xl p-3.5 sm:p-4">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-mono-num"
+                className="col-span-2 sm:col-span-1 h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg font-mono-num"
               />
               <select
                 value={selectedClass}
@@ -3071,7 +3262,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 ))}
               </select>
               {!isLocked && canModifyNow && entries.length > 0 && (
-                <div className="flex items-center gap-1.5">
+                <div className="hidden sm:flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => markAllAs('Present')}
@@ -3096,7 +3287,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   type="button"
                   disabled={!windowStatus.open && !isSuperAdmin}
                   onClick={() => setEditUnlocked(true)}
-                  className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm font-bold hover:bg-amber-100 cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm font-bold hover:bg-amber-100 cursor-pointer disabled:opacity-50"
                 >
                   <Pencil className="w-4 h-4" />
                   Edit Attendance
@@ -3106,15 +3297,37 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   type="button"
                   disabled={saving || entries.length === 0 || !canModifyNow}
                   onClick={handleSave}
-                  className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0b245b] text-white text-sm font-semibold hover:bg-[#081b45] cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0b245b] text-white text-sm font-semibold hover:bg-[#081b45] cursor-pointer disabled:opacity-50"
                 >
                   <CalendarCheck className="w-4 h-4" />
                   {saving
                     ? 'Saving...'
                     : existingSheet
-                      ? 'Save Edited Attendance'
+                      ? 'Save Edited'
                       : 'Save Attendance'}
                 </button>
+              )}
+
+              {!isLocked && canModifyNow && entries.length > 0 && (
+                <MobileActionMenu
+                  label="Bulk mark attendance"
+                  items={[
+                    {
+                      id: 'mark-all-present',
+                      label: 'Mark All Present',
+                      icon: <CheckCircle2 className="w-4 h-4 text-emerald-600" />,
+                      tone: 'emerald',
+                      onClick: () => markAllAs('Present'),
+                    },
+                    {
+                      id: 'mark-all-absent',
+                      label: 'Mark All Absent',
+                      icon: <X className="w-4 h-4 text-red-600" />,
+                      tone: 'danger',
+                      onClick: () => markAllAs('Absent'),
+                    },
+                  ]}
+                />
               )}
             </div>
           </div>
@@ -3449,10 +3662,10 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Examinations</h1>
-          <p className="text-sm text-slate-500">Schedule and track school examination terms</p>
+      <div className="flex items-start sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Examinations</h1>
+          <p className="text-xs sm:text-sm text-slate-500">Schedule and track school examination terms</p>
         </div>
         {isSuperAdmin && (
           <button
@@ -3468,10 +3681,11 @@ export const ExaminationsView: React.FC<ExaminationsViewProps> = ({
               });
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#0b245b] text-white text-sm font-semibold hover:bg-[#081b45] cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 sm:px-4 rounded-xl sm:rounded-lg bg-[#0b245b] text-white text-xs sm:text-sm font-semibold hover:bg-[#081b45] cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
-            Schedule Exam
+            <span className="hidden sm:inline">Schedule Exam</span>
+            <span className="sm:hidden">Add</span>
           </button>
         )}
       </div>

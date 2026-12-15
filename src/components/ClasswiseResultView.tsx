@@ -25,6 +25,7 @@ import {
   SchoolSettings,
 } from '../types/school';
 import { ReportCardPreview } from './ReportCardPreview';
+import { MobileActionMenu } from './MobileActionMenu';
 import {
   downloadBulkReportCardsPdf,
   downloadSingleReportCardPdf,
@@ -253,22 +254,87 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
   const isBusy = Boolean(exportState);
 
   return (
-    <div className="space-y-5">
-      {/* Sticky Top Header & Filter Controls */}
-      <div className="no-print sticky top-[52px] lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Top Header & Filter Controls */}
+      <div className="no-print lg:sticky lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5 sm:space-y-3">
+        <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-extrabold text-[#0f1b33] tracking-tight">
               Result View
             </h1>
-            <p className="text-xs sm:text-sm text-stone-500">
-              Class-wise full results ({groupedByClass.length}{' '}
-              {groupedByClass.length === 1 ? 'class' : 'classes'} · {orderedAllResults.length}{' '}
-              {orderedAllResults.length === 1 ? 'student' : 'students'}) — each result downloads as 1 full A4 page
+            <p className="text-xs sm:text-sm text-stone-500 tabular-nums">
+              {groupedByClass.length} {groupedByClass.length === 1 ? 'class' : 'classes'} ·{' '}
+              {orderedAllResults.length} {orderedAllResults.length === 1 ? 'student' : 'students'}
+              <span className="hidden sm:inline"> — each result downloads as 1 full A4 page</span>
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Mobile Compact Actions: Primary PDF + 3-Dots */}
+          <div className="flex sm:hidden items-center gap-2 shrink-0">
+            {orderedAllResults.length > 0 && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  void handleDownloadBulk(
+                    orderedAllResults,
+                    'all',
+                    effectiveClassFilter !== 'ALL'
+                      ? `${effectiveClassFilter}_All`
+                      : 'All_Classes_Results'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                {exportState?.scope === 'all' ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    {exportState.current}/{exportState.total}
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    PDF ({orderedAllResults.length})
+                  </>
+                )}
+              </button>
+            )}
+            <MobileActionMenu
+              label="Result view options"
+              items={[
+                {
+                  id: 'view-sheet',
+                  label: 'Class Sheet View',
+                  icon: <FileSpreadsheet className="w-4 h-4 text-[#0b245b]" />,
+                  active: viewMode === 'sheet',
+                  onClick: () => setViewMode('sheet'),
+                },
+                {
+                  id: 'view-cards',
+                  label: 'Report Cards View',
+                  icon: <LayoutGrid className="w-4 h-4 text-[#0b245b]" />,
+                  active: viewMode === 'cards',
+                  onClick: () => setViewMode('cards'),
+                },
+                {
+                  id: 'toggle-collapse',
+                  label: allCollapsed ? 'Open All Classes' : 'Collapse All Classes',
+                  dividerBefore: true,
+                  hidden: groupedByClass.length === 0,
+                  onClick: toggleAllClasses,
+                },
+                {
+                  id: 'print-results',
+                  label: 'Print Results',
+                  icon: <Printer className="w-4 h-4 text-[#0b245b]" />,
+                  onClick: () => window.print(),
+                },
+              ]}
+            />
+          </div>
+
+          {/* Desktop Full Action Toolbar */}
+          <div className="hidden sm:flex flex-wrap items-center gap-2">
             {/* View Mode Toggle */}
             <div className="inline-flex rounded-xl border border-stone-200 bg-white p-0.5">
               <button
@@ -347,8 +413,8 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+          <div className="relative w-full sm:flex-1 sm:min-w-[200px]">
             <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -368,35 +434,41 @@ export const ClasswiseResultView: React.FC<ClasswiseResultViewProps> = ({
             )}
           </div>
 
-          {isSuperAdmin && (
-            <select
-              value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
-              className="h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl font-semibold text-stone-700 focus:outline-none focus:border-[#0b245b]"
-            >
-              <option value="ALL">All Classes</option>
-              {classOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          )}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+            {isSuperAdmin && (
+              <select
+                value={classFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                className={`h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl font-semibold text-stone-700 focus:outline-none focus:border-[#0b245b] min-w-0 ${
+                  examOptions.length === 0 ? 'col-span-2 sm:col-span-1' : ''
+                }`}
+              >
+                <option value="ALL">All Classes</option>
+                {classOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
 
-          {examOptions.length > 0 && (
-            <select
-              value={examFilter}
-              onChange={(e) => setExamFilter(e.target.value)}
-              className="h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl font-semibold text-stone-700 focus:outline-none focus:border-[#0b245b]"
-            >
-              <option value="ALL">All Exams</option>
-              {examOptions.map((ex) => (
-                <option key={ex} value={ex}>
-                  {ex}
-                </option>
-              ))}
-            </select>
-          )}
+            {examOptions.length > 0 && (
+              <select
+                value={examFilter}
+                onChange={(e) => setExamFilter(e.target.value)}
+                className={`h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl font-semibold text-stone-700 focus:outline-none focus:border-[#0b245b] min-w-0 ${
+                  !isSuperAdmin ? 'col-span-2 sm:col-span-1' : ''
+                }`}
+              >
+                <option value="ALL">All Exams</option>
+                {examOptions.map((ex) => (
+                  <option key={ex} value={ex}>
+                    {ex}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
         {exportState && (

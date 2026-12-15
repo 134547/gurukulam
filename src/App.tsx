@@ -474,12 +474,14 @@ function SchoolPortalApp() {
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <PWAInstallButton variant="mobile-bar" />
+              <div className="hidden sm:inline-flex">
+                <PWAInstallButton variant="mobile-bar" />
+              </div>
               <button
                 type="button"
                 onClick={handleCreateResult}
                 title={resultCreationEnabled ? 'Create Result Card' : 'Create Result is currently OFF'}
-                className={`inline-flex items-center justify-center gap-1 min-h-[34px] px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1 min-h-[34px] px-2.5 sm:px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   resultCreationEnabled
                     ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
                     : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
@@ -490,7 +492,7 @@ function SchoolPortalApp() {
                 ) : (
                   <Lock className="w-3.5 h-3.5" />
                 )}
-                {resultCreationEnabled ? 'Result' : 'Result OFF'}
+                {resultCreationEnabled ? 'Result' : 'OFF'}
               </button>
               <button
                 type="button"

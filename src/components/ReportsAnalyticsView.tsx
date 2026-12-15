@@ -30,6 +30,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
+import { MobileActionMenu } from './MobileActionMenu';
 import {
   ActivityLogRecord,
   AttendanceRecord,
@@ -406,30 +407,89 @@ export const ReportsAnalyticsView: React.FC<ReportsAnalyticsViewProps> = ({
         </div>
       )}
 
-      {/* Top Reports Header & Export Action Toolbar (Inspired by Reference Screenshot) */}
-      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center shrink-0 shadow-xs">
-            <BarChart3 className="w-6 h-6" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-xl sm:text-2xl font-black text-[#0b245b] tracking-tight">
-                Reports &amp; Analytics
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#eef1f6] text-[#0b245b] text-[11px] font-extrabold">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#e5a91f]" />
-                {isSuperAdmin ? 'Full School Access' : `${authUser.assignedClass} Scoped`}
-              </span>
+      {/* Top Reports Header & Export Action Toolbar */}
+      <div className="no-print bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5 sm:gap-4">
+        <div className="flex items-start justify-between gap-3 min-w-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center shrink-0 shadow-xs">
+              <BarChart3 className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">
-              View, filter, and download all 18 official school reports in A4 PDF, Excel, CSV, or Print
-            </p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-lg sm:text-2xl font-black text-[#0b245b] tracking-tight">
+                  Reports &amp; Analytics
+                </h1>
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#eef1f6] text-[#0b245b] text-[11px] font-extrabold">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#e5a91f]" />
+                  {isSuperAdmin ? 'Full School Access' : `${authUser.assignedClass} Scoped`}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">
+                <span className="sm:hidden">18 official reports · PDF, Excel &amp; Print</span>
+                <span className="hidden sm:inline">
+                  View, filter, and download all 18 official school reports in A4 PDF, Excel, CSV, or Print
+                </span>
+              </p>
+            </div>
+          </div>
+
+          {/* Mobile Compact Actions: Primary PDF + 3-Dots */}
+          <div className="flex sm:hidden items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={exportingFormat !== null || isFinancialBlocked}
+              onClick={() => handleDownloadPdf()}
+              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl bg-[#0b245b] hover:bg-[#081b45] disabled:opacity-50 text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#e5a91f]" />
+              {exportingFormat === 'pdf' ? '...' : 'PDF'}
+            </button>
+            <MobileActionMenu
+              label="Report export options"
+              items={[
+                {
+                  id: 'export-excel',
+                  label: 'Download Excel (.xlsx)',
+                  icon: <FileSpreadsheet className="w-4 h-4 text-emerald-700" />,
+                  tone: 'emerald',
+                  disabled: exportingFormat !== null || isFinancialBlocked,
+                  onClick: handleDownloadExcel,
+                },
+                {
+                  id: 'export-csv',
+                  label: 'Download CSV',
+                  icon: <FileText className="w-4 h-4 text-[#0b245b]" />,
+                  disabled: exportingFormat !== null || isFinancialBlocked,
+                  onClick: handleDownloadCsv,
+                },
+                {
+                  id: 'print-report',
+                  label: 'Print Report',
+                  icon: <Printer className="w-4 h-4 text-amber-700" />,
+                  tone: 'amber',
+                  disabled: isFinancialBlocked,
+                  onClick: handlePrintReport,
+                },
+                {
+                  id: 'orient-portrait',
+                  label: 'PDF Layout: A4 Portrait',
+                  active: pdfOrientation === 'portrait',
+                  dividerBefore: true,
+                  onClick: () => setPdfOrientation('portrait'),
+                },
+                {
+                  id: 'orient-landscape',
+                  label: 'PDF Layout: A4 Landscape',
+                  active: pdfOrientation === 'landscape',
+                  onClick: () => setPdfOrientation('landscape'),
+                },
+              ]}
+            />
           </div>
         </div>
 
-        {/* Export Controls + A4 Orientation Switcher */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Desktop Export Controls + A4 Orientation Switcher */}
+        <div className="hidden sm:flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center rounded-full bg-[#eef1f6] p-1 text-[11px] font-extrabold">
             <button
               type="button"
