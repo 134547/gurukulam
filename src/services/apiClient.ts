@@ -16,6 +16,8 @@ import {
   StudentFeeRecord,
   StudentRecord,
   SubjectConfig,
+  SyllabusEntry,
+  SyllabusStatus,
   TeacherAttendanceRecord,
   TeacherRecord,
   UploadedResultPdfRecord,
@@ -496,6 +498,51 @@ export function fetchSchoolBackupApi(): Promise<Record<string, unknown>> {
   return apiRequest<Record<string, unknown>>('/api/portal-settings/backup', {
     method: 'GET',
   });
+}
+
+export function saveSyllabusEntryApi(
+  payload: Omit<SyllabusEntry, 'id' | 'updatedAt' | 'updatedBy'> & { id?: string }
+): Promise<{ entry: SyllabusEntry }> {
+  return apiRequest<{ entry: SyllabusEntry }>('/api/syllabus', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function saveSyllabusBulkApi(
+  entries: Array<Omit<SyllabusEntry, 'id' | 'updatedAt' | 'updatedBy'> & { id?: string }>
+): Promise<{ entries: SyllabusEntry[]; count: number }> {
+  return apiRequest<{ entries: SyllabusEntry[]; count: number }>('/api/syllabus/bulk', {
+    method: 'POST',
+    body: JSON.stringify({ entries }),
+  });
+}
+
+export function updateSyllabusStatusApi(
+  id: string,
+  status: SyllabusStatus
+): Promise<{ entry: SyllabusEntry }> {
+  return apiRequest<{ entry: SyllabusEntry }>(`/api/syllabus/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function deleteSyllabusEntryApi(id: string): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/syllabus/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function deleteClassSyllabusApi(
+  className: string
+): Promise<{ ok: boolean; deletedCount: number }> {
+  return apiRequest<{ ok: boolean; deletedCount: number }>(
+    `/api/syllabus/class/${encodeURIComponent(className)}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }
 
 function normalizeHeaderCell(raw: unknown): string {

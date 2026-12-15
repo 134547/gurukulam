@@ -16,6 +16,9 @@ import type {
   StudentRecord,
   SubjectConfig,
   SubjectMark,
+  SyllabusEntry,
+  SyllabusStatus,
+  SyllabusTerm,
   TeacherAttendanceRecord,
   TeacherRecord,
   UploadedResultPdfRecord,
@@ -51,12 +54,14 @@ import {
   deleteAllStudents,
   deleteClassAdminRecord,
   deleteClassById,
+  deleteClassSyllabus,
   deleteExamById,
   deleteResultById,
   deleteStudentAttendanceById,
   deleteStudentById,
   deleteStudentFeePayment,
   deleteStudentsByIds,
+  deleteSyllabusEntry,
   deleteTeacherAttendanceById,
   deleteTeacherById,
   deleteUploadedPdfRecord,
@@ -88,6 +93,7 @@ import {
   listStudentAttendance,
   listStudentFees,
   listStudents,
+  listSyllabusEntries,
   listTeacherAttendance,
   listTeachers,
   listUploadedPdfRecords,
@@ -102,6 +108,7 @@ import {
   updateClassAdminRecord,
   updateStudentFeePlan,
   updateSuperAdmin,
+  updateSyllabusEntryStatus,
   updateTeacherAttendanceStatus,
   updateUserPassword,
   upsertClass,
@@ -110,6 +117,8 @@ import {
   upsertResult,
   upsertStudent,
   upsertStudentAttendance,
+  upsertSyllabusEntriesBulk,
+  upsertSyllabusEntry,
   upsertTeacher,
   upsertTeacherAttendanceRecord,
   verifyPasswordHash,
@@ -951,6 +960,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       classAdminsList,
       classFeesList,
       studentFeesList,
+      allSyllabusList,
     ] = await Promise.all([
       getSettings(),
       listClasses(),
@@ -964,6 +974,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       isSuper ? listClassAdmins() : Promise.resolve([]),
       isSuper ? listClassFees() : Promise.resolve([]),
       isSuper ? listStudentFees() : Promise.resolve([]),
+      listSyllabusEntries(),
     ]);
 
     const rawPortalSettings = await getPortalSettings(settings);
@@ -982,6 +993,9 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
     const scopedResults = isSuper
       ? allResults
       : allResults.filter((r) => normalizeClassName(r.className) === assignedNorm);
+    const scopedSyllabus = isSuper
+      ? allSyllabusList
+      : allSyllabusList.filter((s) => normalizeClassName(s.className) === assignedNorm);
 
     const attendanceRoster = allStudents.map((s) => ({
       id: s.id,
@@ -1007,6 +1021,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       classAdmins: isSuper ? classAdminsList.map(toPublicClassAdmin) : [],
       classFees: isSuper ? classFeesList : [],
       studentFees: isSuper ? studentFeesList : [],
+      syllabus: scopedSyllabus,
       portalSettings: portalSettingsForUser,
     });
   } catch (err) {
@@ -3773,6 +3788,7 @@ app.get('/api/portal-settings/backup', requireAuth, requireSuperAdmin, async (re
       attendanceList,
       classFeesList,
       studentFeesList,
+      syllabusList,
     ] = await Promise.all([
       getSettings(),
       listClasses(),
@@ -3784,6 +3800,7 @@ app.get('/api/portal-settings/backup', requireAuth, requireSuperAdmin, async (re
       listStudentAttendance(),
       listClassFees(),
       listStudentFees(),
+      listSyllabusEntries(),
     ]);
 
     const currentPortal = await getPortalSettings(settings);
@@ -3819,9 +3836,238 @@ app.get('/api/portal-settings/backup', requireAuth, requireSuperAdmin, async (re
       attendance: attendanceList,
       classFees: classFeesList,
       studentFees: studentFeesList,
+      syllabus: syllabusList,
     });
   } catch (err) {
     sendRouteError(res, 'GET /api/portal-settings/backup', err);
+  }
+});
+
+// ---------- CLASS-WISE ACADEMIC SYLLABUS ----------
+
+const VALID_SYL_TERMS = new Set<SyllabusTerm>([
+  'Term 1',
+  'Half Yearly',
+  'Term 2',
+  'Final Exam',
+  'Annual',
+]);
+const VALID_SYL_STATUS = new Set<SyllabusStatus>(['Pending', 'In Progress', 'Completed']);
+
+app.post('/api/syllabus', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const body = (req.body || {}) as Partial<SyllabusEntry>;
+    const className = normalizeClassName(body.className);
+    if (!className) {
+      res.status(400).json({ error: 'Class name is required.' });
+      return;
+    }
+    if (!isClassAllowedForUser(user, className)) {
+      res.status(403).json({
+        error: `You can only manage syllabus for your assigned class (${user.assignedClass}).`,
+      });
+      return;
+    }
+
+    const subject = sanitizeStr(body.subject, 80);
+    const chapterTitle = sanitizeStr(body.chapterTitle, 200);
+    if (!subject) {
+      res.status(400).json({ error: 'Subject name is required.' });
+      return;
+    }
+    if (!chapterTitle) {
+      res.status(400).json({ error: 'Chapter / Unit title is required.' });
+      return;
+    }
+
+    const term: SyllabusTerm = VALID_SYL_TERMS.has(body.term as SyllabusTerm)
+      ? (body.term as SyllabusTerm)
+      : 'Term 1';
+    const status: SyllabusStatus = VALID_SYL_STATUS.has(body.status as SyllabusStatus)
+      ? (body.status as SyllabusStatus)
+      : 'Pending';
+
+    const settings = await getSettings();
+    const isEdit = Boolean(body.id && sanitizeStr(body.id, 80));
+    const entry: SyllabusEntry = {
+      id: isEdit ? sanitizeStr(body.id, 80) : makeSafeId('syl'),
+      className,
+      subject,
+      unitNo: sanitizeStr(body.unitNo, 40),
+      chapterTitle,
+      topics: sanitizeStr(body.topics, 2000),
+      term,
+      targetMonth: sanitizeStr(body.targetMonth, 60),
+      bookName: sanitizeStr(body.bookName, 140),
+      periodsRequired: clampNum(Number(body.periodsRequired ?? 6), 1, 200),
+      status,
+      teacherName: sanitizeStr(body.teacherName, 100),
+      remarks: sanitizeStr(body.remarks, 500),
+      session: sanitizeStr(body.session, 30) || settings.defaultSession || '2026-27',
+      updatedBy: user.name,
+      updatedAt: nowLabel(),
+    };
+
+    const saved = await upsertSyllabusEntry(entry);
+    await appendActivityLog(
+      user.name,
+      isEdit ? 'Updated Syllabus Chapter' : 'Added Syllabus Chapter',
+      'Syllabus',
+      `${saved.className} · ${saved.subject}: ${saved.unitNo ? `${saved.unitNo} - ` : ''}${saved.chapterTitle} (${saved.term})`
+    );
+    res.json({ entry: saved });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/syllabus', err);
+  }
+});
+
+app.post('/api/syllabus/bulk', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const rawItems = Array.isArray(req.body?.entries) ? req.body.entries : [];
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: 'At least one syllabus chapter is required.' });
+      return;
+    }
+    if (rawItems.length > 250) {
+      res.status(400).json({ error: 'Maximum 250 syllabus chapters can be saved at once.' });
+      return;
+    }
+
+    const settings = await getSettings();
+    const prepared: SyllabusEntry[] = [];
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Partial<SyllabusEntry>;
+      const className = normalizeClassName(item.className);
+      if (!isClassAllowedForUser(user, className)) {
+        res.status(403).json({
+          error: `Permission denied for ${className}.`,
+        });
+        return;
+      }
+      const subject = sanitizeStr(item.subject, 80);
+      const chapterTitle = sanitizeStr(item.chapterTitle, 200);
+      if (!subject || !chapterTitle) continue;
+      prepared.push({
+        id: sanitizeStr(item.id, 80) || makeSafeId('syl'),
+        className,
+        subject,
+        unitNo: sanitizeStr(item.unitNo, 40),
+        chapterTitle,
+        topics: sanitizeStr(item.topics, 2000),
+        term: VALID_SYL_TERMS.has(item.term as SyllabusTerm)
+          ? (item.term as SyllabusTerm)
+          : 'Term 1',
+        targetMonth: sanitizeStr(item.targetMonth, 60),
+        bookName: sanitizeStr(item.bookName, 140),
+        periodsRequired: clampNum(Number(item.periodsRequired ?? 6), 1, 200),
+        status: VALID_SYL_STATUS.has(item.status as SyllabusStatus)
+          ? (item.status as SyllabusStatus)
+          : 'Pending',
+        teacherName: sanitizeStr(item.teacherName, 100),
+        remarks: sanitizeStr(item.remarks, 500),
+        session: sanitizeStr(item.session, 30) || settings.defaultSession || '2026-27',
+        updatedBy: user.name,
+        updatedAt: nowLabel(),
+      });
+    }
+
+    if (prepared.length === 0) {
+      res.status(400).json({ error: 'No valid syllabus chapters found to save.' });
+      return;
+    }
+
+    const saved = await upsertSyllabusEntriesBulk(prepared);
+    const affectedClasses = Array.from(new Set(saved.map((s) => s.className))).join(', ');
+    await appendActivityLog(
+      user.name,
+      'Saved Bulk Class Syllabus',
+      'Syllabus',
+      `Added/updated ${saved.length} chapters for ${affectedClasses}.`
+    );
+    res.json({ entries: saved, count: saved.length });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/syllabus/bulk', err);
+  }
+});
+
+app.patch('/api/syllabus/:id/status', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const id = sanitizeStr(req.params.id, 80);
+    const status = String(req.body?.status || '') as SyllabusStatus;
+    if (!VALID_SYL_STATUS.has(status)) {
+      res.status(400).json({ error: 'Invalid status. Use Pending, In Progress, or Completed.' });
+      return;
+    }
+
+    const all = await listSyllabusEntries();
+    const existing = all.find((i) => i.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Syllabus chapter not found.' });
+      return;
+    }
+    if (!isClassAllowedForUser(user, existing.className)) {
+      res.status(403).json({ error: 'Permission denied for this class syllabus.' });
+      return;
+    }
+
+    const updated = await updateSyllabusEntryStatus(id, status, user.name);
+    await appendActivityLog(
+      user.name,
+      'Updated Syllabus Status',
+      'Syllabus',
+      `${existing.className} · ${existing.subject} · ${existing.chapterTitle} → ${status}`
+    );
+    res.json({ entry: updated });
+  } catch (err) {
+    sendRouteError(res, 'PATCH /api/syllabus/:id/status', err);
+  }
+});
+
+app.delete('/api/syllabus/class/:className', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const className = normalizeClassName(decodeURIComponent(req.params.className || ''));
+    const deletedCount = await deleteClassSyllabus(className);
+    await appendActivityLog(
+      user.name,
+      'Cleared Class Syllabus',
+      'Syllabus',
+      `Removed ${deletedCount} syllabus chapters for ${className}.`
+    );
+    res.json({ ok: true, deletedCount });
+  } catch (err) {
+    sendRouteError(res, 'DELETE /api/syllabus/class/:className', err);
+  }
+});
+
+app.delete('/api/syllabus/:id', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const id = sanitizeStr(req.params.id, 80);
+    const all = await listSyllabusEntries();
+    const existing = all.find((i) => i.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Syllabus chapter not found.' });
+      return;
+    }
+    if (!isClassAllowedForUser(user, existing.className)) {
+      res.status(403).json({ error: 'Permission denied for this class syllabus.' });
+      return;
+    }
+    await deleteSyllabusEntry(id);
+    await appendActivityLog(
+      user.name,
+      'Deleted Syllabus Chapter',
+      'Syllabus',
+      `Removed ${existing.className} · ${existing.subject}: ${existing.chapterTitle}`
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    sendRouteError(res, 'DELETE /api/syllabus/:id', err);
   }
 });
 

@@ -79,6 +79,7 @@ import { SettingsDashboardView } from './components/SettingsDashboardView';
 import { ReportsAnalyticsView } from './components/ReportsAnalyticsView';
 import { RankHoldersView } from './components/RankHoldersView';
 import { CertificatesView } from './components/CertificatesView';
+import { SyllabusView } from './components/SyllabusView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 interface NavItem {
@@ -98,6 +99,7 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
   { id: 'classes', label: 'Classes', icon: Building2 },
   { id: 'teachers', label: 'Teachers', icon: Users },
   { id: 'subjects', label: 'Subjects', icon: BookMarked, superAdminOnly: true },
+  { id: 'syllabus', label: 'Syllabus', icon: BookOpen },
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'examinations', label: 'Examinations', icon: ClipboardList },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
@@ -316,6 +318,7 @@ function SchoolPortalApp() {
     classAdmins,
     classFees = [],
     studentFees = [],
+    syllabus = [],
     portalSettings,
   } = data;
 
@@ -711,6 +714,17 @@ function SchoolPortalApp() {
             <SubjectsView
               classes={classes}
               settings={settings}
+              onRefreshData={refreshData}
+            />
+          )}
+
+          {activeTab === 'syllabus' && (
+            <SyllabusView
+              authUser={authUser}
+              classes={classes}
+              teachers={teachers}
+              settings={settings}
+              syllabus={syllabus}
               onRefreshData={refreshData}
             />
           )}

@@ -307,6 +307,26 @@ CREATE TABLE IF NOT EXISTS public.school_holidays (
   created_at TEXT NOT NULL DEFAULT ''
 );
 
+-- 21. Class-Wise Academic Syllabus
+CREATE TABLE IF NOT EXISTS public.class_syllabus (
+  id TEXT PRIMARY KEY,
+  class_name TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  unit_no TEXT NOT NULL DEFAULT '',
+  chapter_title TEXT NOT NULL,
+  topics TEXT NOT NULL DEFAULT '',
+  term TEXT NOT NULL DEFAULT 'Term 1' CHECK (term IN ('Term 1', 'Half Yearly', 'Term 2', 'Final Exam', 'Annual')),
+  target_month TEXT NOT NULL DEFAULT '',
+  book_name TEXT NOT NULL DEFAULT '',
+  periods_required INTEGER NOT NULL DEFAULT 6,
+  status TEXT NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'In Progress', 'Completed')),
+  teacher_name TEXT NOT NULL DEFAULT '',
+  remarks TEXT NOT NULL DEFAULT '',
+  session TEXT NOT NULL DEFAULT '2026-27',
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
 -- ============================================================================
 -- Performance Indexes
 -- ============================================================================
@@ -325,6 +345,7 @@ CREATE INDEX IF NOT EXISTS idx_fee_payments_date ON public.fee_payments (payment
 CREATE INDEX IF NOT EXISTS idx_hostel_allocations_student ON public.hostel_allocations (student_id);
 CREATE INDEX IF NOT EXISTS idx_library_tx_status ON public.library_transactions (status);
 CREATE INDEX IF NOT EXISTS idx_school_holidays_date ON public.school_holidays (holiday_date);
+CREATE INDEX IF NOT EXISTS idx_class_syllabus_class_subject ON public.class_syllabus (class_name, subject);
 
 -- ============================================================================
 -- Row Level Security (Backend accesses exclusively via SUPABASE_SERVICE_ROLE_KEY)
@@ -349,6 +370,7 @@ ALTER TABLE public.hostel_allocations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.library_books ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.library_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.school_holidays ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.class_syllabus ENABLE ROW LEVEL SECURITY;
 
 -- Grant full schema, table, and sequence access to backend service_role
 GRANT USAGE ON SCHEMA public TO service_role;

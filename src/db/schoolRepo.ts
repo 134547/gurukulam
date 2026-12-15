@@ -19,6 +19,9 @@ import type {
   StudentRecord,
   SubjectConfig,
   SubjectMark,
+  SyllabusEntry,
+  SyllabusStatus,
+  SyllabusTerm,
   TeacherAttendanceRecord,
   TeacherRecord,
   UploadedResultPdfRecord,
@@ -2911,6 +2914,306 @@ export async function savePortalSettings(
     }
   });
 }
+
+// ---------- CLASS-WISE SYLLABUS STORAGE (SQL TABLE + STORAGE FALLBACK) ----------
+
+const SYLLABUS_STORAGE_PATH = 'syllabus/class-syllabus.json';
+let syllabusWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueSyllabusWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = syllabusWriteQueue.then(task, task);
+  syllabusWriteQueue = next.catch(() => {});
+  return next;
+}
+
+const VALID_SYLLABUS_TERMS: SyllabusTerm[] = [
+  'Term 1',
+  'Half Yearly',
+  'Term 2',
+  'Final Exam',
+  'Annual',
+];
+const VALID_SYLLABUS_STATUSES: SyllabusStatus[] = ['Pending', 'In Progress', 'Completed'];
+
+function normalizeSyllabusItem(raw: Partial<SyllabusEntry>): SyllabusEntry {
+  const term = VALID_SYLLABUS_TERMS.includes(raw.term as SyllabusTerm)
+    ? (raw.term as SyllabusTerm)
+    : 'Term 1';
+  const status = VALID_SYLLABUS_STATUSES.includes(raw.status as SyllabusStatus)
+    ? (raw.status as SyllabusStatus)
+    : 'Pending';
+  const periods = Number(raw.periodsRequired);
+  return {
+    id: sanitizeStr(raw.id, 80) || makeSafeId('syl'),
+    className: normalizeClassName(raw.className),
+    subject: sanitizeStr(raw.subject, 80) || 'General',
+    unitNo: sanitizeStr(raw.unitNo, 40),
+    chapterTitle: sanitizeStr(raw.chapterTitle, 200) || 'Untitled Chapter',
+    topics: sanitizeStr(raw.topics, 2000),
+    term,
+    targetMonth: sanitizeStr(raw.targetMonth, 60),
+    bookName: sanitizeStr(raw.bookName, 140),
+    periodsRequired: Number.isFinite(periods) ? Math.max(1, Math.min(200, Math.round(periods))) : 6,
+    status,
+    teacherName: sanitizeStr(raw.teacherName, 100),
+    remarks: sanitizeStr(raw.remarks, 500),
+    session: sanitizeStr(raw.session, 30) || '2026-27',
+    updatedBy: sanitizeStr(raw.updatedBy, 80) || 'Admin',
+    updatedAt: sanitizeStr(raw.updatedAt, 60) || nowLabel(),
+  };
+}
+
+function toDbSyllabusRow(item: SyllabusEntry) {
+  return {
+    id: item.id,
+    class_name: item.className,
+    subject: item.subject,
+    unit_no: item.unitNo,
+    chapter_title: item.chapterTitle,
+    topics: item.topics,
+    term: item.term,
+    target_month: item.targetMonth,
+    book_name: item.bookName,
+    periods_required: item.periodsRequired,
+    status: item.status,
+    teacher_name: item.teacherName,
+    remarks: item.remarks,
+    session: item.session,
+    updated_by: item.updatedBy || 'Admin',
+    updated_at: item.updatedAt || nowLabel(),
+  };
+}
+
+function mapDbSyllabusRow(row: Record<string, unknown>): SyllabusEntry {
+  return normalizeSyllabusItem({
+    id: String(row.id ?? ''),
+    className: String(row.class_name ?? ''),
+    subject: String(row.subject ?? ''),
+    unitNo: String(row.unit_no ?? ''),
+    chapterTitle: String(row.chapter_title ?? ''),
+    topics: String(row.topics ?? ''),
+    term: String(row.term ?? 'Term 1') as SyllabusTerm,
+    targetMonth: String(row.target_month ?? ''),
+    bookName: String(row.book_name ?? ''),
+    periodsRequired: Number(row.periods_required ?? 6),
+    status: String(row.status ?? 'Pending') as SyllabusStatus,
+    teacherName: String(row.teacher_name ?? ''),
+    remarks: String(row.remarks ?? ''),
+    session: String(row.session ?? '2026-27'),
+    updatedBy: String(row.updated_by ?? ''),
+    updatedAt: String(row.updated_at ?? ''),
+  });
+}
+
+async function readSyllabusStorageArray(): Promise<SyllabusEntry[]> {
+  try {
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .download(SYLLABUS_STORAGE_PATH);
+    if (error || !data) return [];
+    const parsed = JSON.parse(await data.text());
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => normalizeSyllabusItem(item as Partial<SyllabusEntry>));
+  } catch {
+    return [];
+  }
+}
+
+async function writeSyllabusStorageArray(items: SyllabusEntry[]): Promise<void> {
+  await ensureResultPdfBucket();
+  const supabase = getSupabaseClient();
+  const buf = Buffer.from(JSON.stringify(items), 'utf8');
+  const { error } = await supabase.storage
+    .from(RESULT_PDF_BUCKET)
+    .upload(SYLLABUS_STORAGE_PATH, buf, {
+      contentType: 'application/json',
+      upsert: true,
+    });
+  if (error) throw error;
+}
+
+export async function listSyllabusEntries(): Promise<SyllabusEntry[]> {
+  try {
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('class_syllabus')
+      .select('*')
+      .order('class_name', { ascending: true });
+
+    if (!error && Array.isArray(data)) {
+      if (data.length > 0) {
+        return data.map((row) => mapDbSyllabusRow(row as Record<string, unknown>));
+      }
+      // Auto-migrate legacy storage JSON into SQL table if present
+      const legacy = await readSyllabusStorageArray();
+      if (legacy.length > 0) {
+        await supabase.from('class_syllabus').upsert(legacy.map(toDbSyllabusRow));
+      }
+      return legacy;
+    }
+
+    if (error && !isMissingTableError(error)) {
+      console.error('listSyllabusEntries SQL warning:', error);
+    }
+    return await readSyllabusStorageArray();
+  } catch (err) {
+    console.error('listSyllabusEntries non-fatal fallback:', err);
+    return [];
+  }
+}
+
+export async function upsertSyllabusEntry(entry: SyllabusEntry): Promise<SyllabusEntry> {
+  return enqueueSyllabusWrite(async () => {
+    try {
+      await ensureSchoolInitialized();
+      const normalized = normalizeSyllabusItem({ ...entry, updatedAt: nowLabel() });
+      const supabase = getSupabaseClient();
+      const { error: sqlErr } = await supabase
+        .from('class_syllabus')
+        .upsert(toDbSyllabusRow(normalized));
+      if (sqlErr && !isMissingTableError(sqlErr)) {
+        console.error('upsertSyllabusEntry SQL warning:', sqlErr);
+      }
+
+      const list = await listSyllabusEntries();
+      const idx = list.findIndex((i) => i.id === normalized.id);
+      if (idx >= 0) {
+        list[idx] = normalized;
+      } else {
+        list.push(normalized);
+      }
+      await writeSyllabusStorageArray(list);
+      return normalized;
+    } catch (err) {
+      wrapDbError('upsertSyllabusEntry', err);
+    }
+  });
+}
+
+export async function upsertSyllabusEntriesBulk(
+  entries: SyllabusEntry[]
+): Promise<SyllabusEntry[]> {
+  return enqueueSyllabusWrite(async () => {
+    try {
+      await ensureSchoolInitialized();
+      const stamp = nowLabel();
+      const normalized = entries.map((e) => normalizeSyllabusItem({ ...e, updatedAt: stamp }));
+      if (normalized.length === 0) return [];
+
+      const supabase = getSupabaseClient();
+      const { error: sqlErr } = await supabase
+        .from('class_syllabus')
+        .upsert(normalized.map(toDbSyllabusRow));
+      if (sqlErr && !isMissingTableError(sqlErr)) {
+        console.error('upsertSyllabusEntriesBulk SQL warning:', sqlErr);
+      }
+
+      const existing = await listSyllabusEntries();
+      const map = new Map<string, SyllabusEntry>();
+      for (const item of existing) map.set(item.id, item);
+      for (const item of normalized) map.set(item.id, item);
+      await writeSyllabusStorageArray(Array.from(map.values()));
+      return normalized;
+    } catch (err) {
+      wrapDbError('upsertSyllabusEntriesBulk', err);
+    }
+  });
+}
+
+export async function updateSyllabusEntryStatus(
+  id: string,
+  status: SyllabusStatus,
+  updatedBy: string
+): Promise<SyllabusEntry | null> {
+  return enqueueSyllabusWrite(async () => {
+    try {
+      await ensureSchoolInitialized();
+      const list = await listSyllabusEntries();
+      const idx = list.findIndex((i) => i.id === id);
+      if (idx < 0) return null;
+
+      const updated = normalizeSyllabusItem({
+        ...list[idx],
+        status,
+        updatedBy,
+        updatedAt: nowLabel(),
+      });
+      list[idx] = updated;
+
+      const supabase = getSupabaseClient();
+      const { error: sqlErr } = await supabase
+        .from('class_syllabus')
+        .update({
+          status: updated.status,
+          updated_by: updated.updatedBy,
+          updated_at: updated.updatedAt,
+        })
+        .eq('id', id);
+      if (sqlErr && !isMissingTableError(sqlErr)) {
+        console.error('updateSyllabusEntryStatus SQL warning:', sqlErr);
+      }
+
+      await writeSyllabusStorageArray(list);
+      return updated;
+    } catch (err) {
+      wrapDbError('updateSyllabusEntryStatus', err);
+    }
+  });
+}
+
+export async function deleteSyllabusEntry(id: string): Promise<SyllabusEntry | null> {
+  return enqueueSyllabusWrite(async () => {
+    try {
+      await ensureSchoolInitialized();
+      const list = await listSyllabusEntries();
+      const found = list.find((i) => i.id === id) || null;
+      const remaining = list.filter((i) => i.id !== id);
+
+      const supabase = getSupabaseClient();
+      const { error: sqlErr } = await supabase.from('class_syllabus').delete().eq('id', id);
+      if (sqlErr && !isMissingTableError(sqlErr)) {
+        console.error('deleteSyllabusEntry SQL warning:', sqlErr);
+      }
+
+      await writeSyllabusStorageArray(remaining);
+      return found;
+    } catch (err) {
+      wrapDbError('deleteSyllabusEntry', err);
+    }
+  });
+}
+
+export async function deleteClassSyllabus(className: string): Promise<number> {
+  return enqueueSyllabusWrite(async () => {
+    try {
+      await ensureSchoolInitialized();
+      const norm = normalizeClassName(className);
+      const list = await listSyllabusEntries();
+      const remaining = list.filter((i) => normalizeClassName(i.className) !== norm);
+      const removedCount = list.length - remaining.length;
+
+      const supabase = getSupabaseClient();
+      const { error: sqlErr } = await supabase
+        .from('class_syllabus')
+        .delete()
+        .eq('class_name', norm);
+      if (sqlErr && !isMissingTableError(sqlErr)) {
+        console.error('deleteClassSyllabus SQL warning:', sqlErr);
+      }
+
+      await writeSyllabusStorageArray(remaining);
+      return removedCount;
+    } catch (err) {
+      wrapDbError('deleteClassSyllabus', err);
+    }
+  });
+}
+
 
 
 

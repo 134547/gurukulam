@@ -7,6 +7,7 @@ export type NavTab =
   | 'teachers'
   | 'classes'
   | 'subjects'
+  | 'syllabus'
   | 'attendance'
   | 'examinations'
   | 'results'
@@ -287,6 +288,28 @@ export interface StudentFeeRecord {
   updatedAt?: string;
 }
 
+export type SyllabusTerm = 'Term 1' | 'Half Yearly' | 'Term 2' | 'Final Exam' | 'Annual';
+export type SyllabusStatus = 'Pending' | 'In Progress' | 'Completed';
+
+export interface SyllabusEntry {
+  id: string;
+  className: string;
+  subject: string;
+  unitNo: string;
+  chapterTitle: string;
+  topics: string;
+  term: SyllabusTerm;
+  targetMonth: string;
+  bookName: string;
+  periodsRequired: number;
+  status: SyllabusStatus;
+  teacherName: string;
+  remarks: string;
+  session: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export interface SchoolBootstrapData {
   settings: SchoolSettings;
   classes: SchoolClass[];
@@ -301,6 +324,7 @@ export interface SchoolBootstrapData {
   classAdmins: ClassAdminAccount[];
   classFees?: ClassFeeConfig[];
   studentFees?: StudentFeeRecord[];
+  syllabus?: SyllabusEntry[];
   portalSettings?: PortalSettingsConfig;
 }
 
