@@ -136,6 +136,15 @@ export function changeOwnPassword(payload: {
   });
 }
 
+export function updateOwnProfilePhotoApi(
+  photoDataUrl: string
+): Promise<{ ok: boolean; photoDataUrl: string }> {
+  return apiRequest<{ ok: boolean; photoDataUrl: string }>('/api/auth/profile-photo', {
+    method: 'PUT',
+    body: JSON.stringify({ photoDataUrl }),
+  });
+}
+
 export function fetchSchoolBootstrap(): Promise<SchoolBootstrapData> {
   return apiRequest<SchoolBootstrapData>('/api/school/bootstrap');
 }

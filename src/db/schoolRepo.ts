@@ -3214,6 +3214,111 @@ export async function deleteClassSyllabus(className: string): Promise<number> {
   });
 }
 
+// ---------- USER PROFILE PHOTOS (SQL COLUMN + STORAGE FALLBACK) ----------
+
+const PROFILE_PHOTOS_STORAGE_PATH = 'avatars/profile-photos.json';
+let profilePhotoWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueProfilePhotoWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = profilePhotoWriteQueue.then(task, task);
+  profilePhotoWriteQueue = next.catch(() => {});
+  return next;
+}
+
+async function readProfilePhotosMap(): Promise<Record<string, string>> {
+  try {
+    await ensureResultPdfBucket();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.storage
+      .from(RESULT_PDF_BUCKET)
+      .download(PROFILE_PHOTOS_STORAGE_PATH);
+    if (error || !data) return {};
+    const parsed = JSON.parse(await data.text());
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+async function writeProfilePhotosMap(map: Record<string, string>): Promise<void> {
+  await ensureResultPdfBucket();
+  const supabase = getSupabaseClient();
+  const buf = Buffer.from(JSON.stringify(map), 'utf8');
+  const { error } = await supabase.storage
+    .from(RESULT_PDF_BUCKET)
+    .upload(PROFILE_PHOTOS_STORAGE_PATH, buf, {
+      contentType: 'application/json',
+      upsert: true,
+    });
+  if (error) throw error;
+}
+
+export async function getUserProfilePhoto(userId: string): Promise<string> {
+  try {
+    const cleanId = sanitizeStr(userId, 80);
+    if (!cleanId) return '';
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('users')
+      .select('photo_data_url')
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (!error && data && typeof data.photo_data_url === 'string' && data.photo_data_url.trim()) {
+      return data.photo_data_url.trim();
+    }
+
+    const map = await readProfilePhotosMap();
+    return typeof map[cleanId] === 'string' ? map[cleanId] : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function saveUserProfilePhoto(
+  userId: string,
+  photoDataUrl: string
+): Promise<string> {
+  return enqueueProfilePhotoWrite(async () => {
+    try {
+      const cleanId = sanitizeStr(userId, 80);
+      if (!cleanId) throw new Error('Invalid user ID.');
+      const cleanUrl = photoDataUrl.trim();
+
+      await ensureSchoolInitialized();
+      const supabase = getSupabaseClient();
+      const { error: sqlErr } = await supabase
+        .from('users')
+        .update({ photo_data_url: cleanUrl, updated_at: nowLabel() })
+        .eq('id', cleanId);
+
+      // Ignore missing column error (42703 / PGRST204) if schema.sql hasn't been re-run yet
+      if (
+        sqlErr &&
+        !isMissingTableError(sqlErr) &&
+        !String(sqlErr.code || '').includes('42703') &&
+        !String(sqlErr.code || '').includes('PGRST204') &&
+        !/column.*photo_data_url/i.test(String(sqlErr.message || ''))
+      ) {
+        console.error('saveUserProfilePhoto SQL warning:', sqlErr);
+      }
+
+      const map = await readProfilePhotosMap();
+      if (cleanUrl) {
+        map[cleanId] = cleanUrl;
+      } else {
+        delete map[cleanId];
+      }
+      await writeProfilePhotosMap(map);
+      return cleanUrl;
+    } catch (err) {
+      wrapDbError('saveUserProfilePhoto', err);
+    }
+  });
+}
+
 
 
 

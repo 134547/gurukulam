@@ -141,14 +141,16 @@ function SchoolPortalApp() {
     }
   }, []);
 
+  const authUserId = authUser?.id || null;
+
   useEffect(() => {
-    if (!authUser) {
+    if (!authUserId) {
       setData(null);
       return;
     }
     setLoadingData(true);
     refreshData().finally(() => setLoadingData(false));
-  }, [authUser, refreshData]);
+  }, [authUserId, refreshData]);
 
   const handleSignOut = () => {
     setAuthToken(null);
@@ -398,14 +400,32 @@ function SchoolPortalApp() {
 
           {/* Logged-in User, Install App & Sign Out Footer */}
           <div className="p-3 border-t border-white/15 space-y-2 bg-[#071940]/75">
-            <div className="px-1.5">
-              <div className="text-xs font-bold text-white truncate">
-                {authUser.classTeacherName || authUser.name}
+            <button
+              type="button"
+              onClick={() => handleSelectTab('profile')}
+              className="w-full flex items-center gap-2.5 px-1.5 py-1 rounded-xl hover:bg-white/10 transition-colors text-left cursor-pointer"
+              title="Open My Profile"
+            >
+              <div className="w-9 h-9 rounded-full border-2 border-[#e5a91f] bg-[#0b245b] text-white flex items-center justify-center shrink-0 overflow-hidden">
+                {authUser.photoDataUrl ? (
+                  <img
+                    src={authUser.photoDataUrl}
+                    alt={authUser.classTeacherName || authUser.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <UserCircle2 className="w-5 h-5 text-[#e5a91f]" />
+                )}
               </div>
-              <div className="text-[11px] text-blue-200/80 truncate">
-                @{authUser.username} · {settings.defaultSession || '2026-27'}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold text-white truncate">
+                  {authUser.classTeacherName || authUser.name}
+                </div>
+                <div className="text-[11px] text-blue-200/80 truncate">
+                  @{authUser.username} · {settings.defaultSession || '2026-27'}
+                </div>
               </div>
-            </div>
+            </button>
             <PWAInstallButton variant="sidebar" />
             <button
               type="button"
@@ -832,7 +852,14 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'profile' && <ProfileView user={authUser} />}
+          {activeTab === 'profile' && (
+            <ProfileView
+              user={authUser}
+              onUpdateUserPhoto={(photoDataUrl) =>
+                setAuthUser((prev) => (prev ? { ...prev, photoDataUrl } : prev))
+              }
+            />
+          )}
 
           {activeTab === 'upload' && isSuperAdmin && (
             <ResultPdfUploadView
@@ -1004,15 +1031,33 @@ function SchoolPortalApp() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-6 sm:px-8 pt-6 pb-4 flex items-center justify-between gap-4 border-b border-white/15">
-              <div className="min-w-0">
-                <div className="font-display text-xl font-black text-white truncate">
-                  {settings.shortName || 'SV Gurukulam'}
+              <button
+                type="button"
+                onClick={() => handleSelectTab('profile')}
+                className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                title="Open My Profile"
+              >
+                <div className="w-11 h-11 rounded-full border-2 border-[#e5a91f] bg-[#071940] text-white flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                  {authUser.photoDataUrl ? (
+                    <img
+                      src={authUser.photoDataUrl}
+                      alt={authUser.classTeacherName || authUser.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <UserCircle2 className="w-6 h-6 text-[#e5a91f]" />
+                  )}
                 </div>
-                <div className="text-xs text-[#fff1b8] font-semibold truncate">
-                  {authUser.classTeacherName || authUser.name} · @{authUser.username} ·{' '}
-                  {isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`}
+                <div className="min-w-0">
+                  <div className="font-display text-xl font-black text-white truncate group-hover:text-[#fff1b8] transition-colors">
+                    {settings.shortName || 'SV Gurukulam'}
+                  </div>
+                  <div className="text-xs text-[#fff1b8] font-semibold truncate">
+                    {authUser.classTeacherName || authUser.name} · @{authUser.username} ·{' '}
+                    {isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`}
+                  </div>
                 </div>
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={() => setSibaqMenuOpen(false)}

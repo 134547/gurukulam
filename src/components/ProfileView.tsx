@@ -1,13 +1,91 @@
-import React, { useState } from 'react';
-import { Check, KeyRound, ShieldCheck, UserCircle2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+  Camera,
+  Check,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserCircle2,
+} from 'lucide-react';
 import { AuthUser } from '../types/school';
-import { changeOwnPassword } from '../services/apiClient';
+import { changeOwnPassword, updateOwnProfilePhotoApi } from '../services/apiClient';
 
 interface ProfileViewProps {
   user: AuthUser;
+  onUpdateUserPhoto: (photoDataUrl: string) => void;
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
+const MAX_RAW_FILE_BYTES = 10 * 1024 * 1024;
+const AVATAR_SIZE_PX = 320;
+
+function compressProfilePhotoToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please select a valid JPG, PNG, or WebP image file.'));
+      return;
+    }
+    if (file.size > MAX_RAW_FILE_BYTES) {
+      reject(new Error('Image file is too large. Please choose a photo under 10 MB.'));
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      try {
+        const srcWidth = img.naturalWidth || img.width;
+        const srcHeight = img.naturalHeight || img.height;
+        if (!srcWidth || !srcHeight) {
+          throw new Error('Could not read the selected image dimensions.');
+        }
+
+        const cropSide = Math.min(srcWidth, srcHeight);
+        const sx = Math.floor((srcWidth - cropSide) / 2);
+        const sy = Math.floor((srcHeight - cropSide) / 2);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = AVATAR_SIZE_PX;
+        canvas.height = AVATAR_SIZE_PX;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Unable to process image in this browser.');
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, AVATAR_SIZE_PX, AVATAR_SIZE_PX);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, sx, sy, cropSide, cropSide, 0, 0, AVATAR_SIZE_PX, AVATAR_SIZE_PX);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+        resolve(dataUrl);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Failed to process selected image.'));
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not load the selected image file.'));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+export const ProfileView: React.FC<ProfileViewProps> = ({ user, onUpdateUserPhoto }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoFeedback, setPhotoFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -15,6 +93,46 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setPhotoFeedback(null);
+    setPhotoBusy(true);
+    try {
+      const compressedDataUrl = await compressProfilePhotoToDataUrl(file);
+      const res = await updateOwnProfilePhotoApi(compressedDataUrl);
+      onUpdateUserPhoto(res.photoDataUrl);
+      setPhotoFeedback({ type: 'success', text: 'Profile photo updated successfully.' });
+    } catch (err) {
+      setPhotoFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to upload profile photo.',
+      });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!user.photoDataUrl || photoBusy) return;
+    setPhotoFeedback(null);
+    setPhotoBusy(true);
+    try {
+      const res = await updateOwnProfilePhotoApi('');
+      onUpdateUserPhoto(res.photoDataUrl);
+      setPhotoFeedback({ type: 'success', text: 'Profile photo removed.' });
+    } catch (err) {
+      setPhotoFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to remove profile photo.',
+      });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,25 +164,70 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
     }
   };
 
+  const displayName = user.classTeacherName || user.name;
+
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">My Profile</h1>
         <p className="text-sm text-slate-500">
-          View your account assignment and update your login password
+          Manage your profile photo, account assignment, and login password
         </p>
       </div>
 
-      <div className="bg-white border border-slate-200/80 rounded-xl p-5">
-        <div className="flex items-start gap-4">
-          <div className="w-14 h-14 rounded-xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
-            <UserCircle2 className="w-8 h-8" />
+      <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-5">
+          {/* Interactive Profile Photo Avatar */}
+          <div className="relative self-start shrink-0">
+            <button
+              type="button"
+              disabled={photoBusy}
+              onClick={() => fileInputRef.current?.click()}
+              title="Click to upload or change profile photo"
+              className="group relative w-[88px] h-[88px] rounded-full border-[3px] border-[#e5a91f] bg-[#0b245b] text-white flex items-center justify-center overflow-hidden shadow-sm cursor-pointer disabled:opacity-70"
+            >
+              {user.photoDataUrl ? (
+                <img
+                  src={user.photoDataUrl}
+                  alt={displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <UserCircle2 className="w-11 h-11 text-white/90" />
+              )}
+              <span className="absolute inset-0 bg-[#0b245b]/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                {photoBusy ? (
+                  <Loader2 className="w-5 h-5 text-white animate-spin" />
+                ) : (
+                  <Camera className="w-5 h-5 text-white" />
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={photoBusy}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Change profile photo"
+              className="absolute -bottom-0.5 -right-0.5 w-8 h-8 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-[#e5a91f] border-2 border-white shadow-sm flex items-center justify-center cursor-pointer disabled:opacity-60"
+            >
+              {photoBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Camera className="w-3.5 h-3.5" />
+              )}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handlePhotoFileChange}
+              className="hidden"
+            />
           </div>
+
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-extrabold text-slate-900">
-                {user.classTeacherName || user.name}
-              </h2>
+              <h2 className="text-lg font-extrabold text-slate-900">{displayName}</h2>
               <span
                 className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
                   user.role === 'super_admin'
@@ -75,6 +238,55 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user }) => {
                 {user.role === 'super_admin' ? 'Super Admin' : 'Class Admin'}
               </span>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2 mt-2.5">
+              <button
+                type="button"
+                disabled={photoBusy}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {photoBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                {photoBusy
+                  ? 'Saving...'
+                  : user.photoDataUrl
+                    ? 'Change Photo'
+                    : 'Upload Photo'}
+              </button>
+
+              {user.photoDataUrl && (
+                <button
+                  type="button"
+                  disabled={photoBusy}
+                  onClick={handleRemovePhoto}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remove Photo
+                </button>
+              )}
+
+              <span className="text-[11px] text-slate-400">
+                JPG, PNG or WebP · Auto-cropped square
+              </span>
+            </div>
+
+            {photoFeedback && (
+              <div
+                className={`mt-3 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-2 ${
+                  photoFeedback.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-red-50 text-red-700 border border-red-200'
+                }`}
+              >
+                {photoFeedback.type === 'success' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                <span>{photoFeedback.text}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-slate-100 text-sm">
               <div>

@@ -31,6 +31,7 @@ export interface AuthUser {
   role: UserRole;
   assignedClass: string;
   classTeacherName: string;
+  photoDataUrl?: string;
 }
 
 export interface ClassAdminAccount {

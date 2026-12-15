@@ -79,6 +79,7 @@ import {
   getUploadedPdfFile,
   getUserById,
   getUserByUsername,
+  getUserProfilePhoto,
   hashPassword,
   insertClassesIfEmpty,
   insertResultsBulk,
@@ -105,6 +106,7 @@ import {
   savePortalSettings,
   saveSettings,
   saveUploadedPdfRecord,
+  saveUserProfilePhoto,
   updateClassAdminRecord,
   updateStudentFeePlan,
   updateSuperAdmin,
@@ -195,6 +197,7 @@ async function hasConfiguredSuperAdminPassword(): Promise<boolean> {
 async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUser | null> {
   const row = await getUserById(tokenPayload.sub);
   if (!row || !row.active) return null;
+  const photoDataUrl = await getUserProfilePhoto(row.id);
   if (tokenPayload.role === 'super_admin' && row.role === 'super_admin') {
     return {
       id: row.id,
@@ -203,6 +206,7 @@ async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUse
       role: 'super_admin',
       assignedClass: 'ALL',
       classTeacherName: row.name,
+      photoDataUrl,
     };
   }
   if (tokenPayload.role === 'class_admin' && row.role === 'class_admin') {
@@ -213,6 +217,7 @@ async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUse
       role: 'class_admin',
       assignedClass: row.assignedClass,
       classTeacherName: row.classTeacherName,
+      photoDataUrl,
     };
   }
   return null;
@@ -634,6 +639,7 @@ app.post('/api/auth/setup-super-admin', async (req, res) => {
       `Super Admin account (${username}) initialized.`
     );
 
+    const photoDataUrl = await getUserProfilePhoto(updated.id);
     const user: AuthUser = {
       id: updated.id,
       username: updated.username,
@@ -641,6 +647,7 @@ app.post('/api/auth/setup-super-admin', async (req, res) => {
       role: 'super_admin',
       assignedClass: 'ALL',
       classTeacherName: updated.name,
+      photoDataUrl,
     };
     const token = signToken({ sub: user.id, role: 'super_admin', username: user.username });
     res.json({ token, user });
@@ -675,6 +682,7 @@ app.post('/api/auth/login', async (req, res) => {
         res.status(401).json({ error: 'Invalid username or password.' });
         return;
       }
+      const photoDataUrl = await getUserProfilePhoto(superAdmin.id);
       const user: AuthUser = {
         id: superAdmin.id,
         username: superAdmin.username,
@@ -682,6 +690,7 @@ app.post('/api/auth/login', async (req, res) => {
         role: 'super_admin',
         assignedClass: 'ALL',
         classTeacherName: superAdmin.name,
+        photoDataUrl,
       };
       const token = signToken({ sub: user.id, role: 'super_admin', username: user.username });
       await appendActivityLog(user.name, 'Signed In', 'Auth', `Super Admin (${user.username}) signed in.`);
@@ -700,6 +709,7 @@ app.post('/api/auth/login', async (req, res) => {
       return;
     }
 
+    const photoDataUrl = await getUserProfilePhoto(row.id);
     const user: AuthUser = {
       id: row.id,
       username: row.username,
@@ -707,6 +717,7 @@ app.post('/api/auth/login', async (req, res) => {
       role: 'class_admin',
       assignedClass: row.assignedClass,
       classTeacherName: row.classTeacherName,
+      photoDataUrl,
     };
     const token = signToken({ sub: user.id, role: 'class_admin', username: user.username });
     await appendActivityLog(
@@ -782,6 +793,37 @@ app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, re
     res.json({ ok: true });
   } catch (err) {
     sendRouteError(res, 'POST /api/auth/change-password', err);
+  }
+});
+
+app.put('/api/auth/profile-photo', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const rawPhoto = typeof req.body?.photoDataUrl === 'string' ? req.body.photoDataUrl.trim() : '';
+
+    if (rawPhoto !== '') {
+      if (rawPhoto.length > 450_000) {
+        res.status(400).json({ error: 'Profile image is too large. Please choose a smaller photo.' });
+        return;
+      }
+      if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawPhoto)) {
+        res.status(400).json({ error: 'Invalid image format. Please upload a JPG, PNG, or WebP photo.' });
+        return;
+      }
+    }
+
+    const savedPhoto = await saveUserProfilePhoto(user.id, rawPhoto);
+    await appendActivityLog(
+      user.classTeacherName || user.name,
+      savedPhoto ? 'Updated Profile Photo' : 'Removed Profile Photo',
+      'Profile',
+      savedPhoto
+        ? `${user.username} updated their profile photo.`
+        : `${user.username} removed their profile photo.`
+    );
+    res.json({ ok: true, photoDataUrl: savedPhoto });
+  } catch (err) {
+    sendRouteError(res, 'PUT /api/auth/profile-photo', err);
   }
 });
 
