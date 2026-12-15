@@ -15,6 +15,7 @@ import {
   ClipboardCheck,
   Clock,
   CloudDownload,
+  Edit3,
   FileText,
   FolderOpen,
   GraduationCap,
@@ -43,6 +44,7 @@ import {
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
+import { isSuperDesignation } from '../types/erp';
 import {
   mergePortalSettingsWithDefaults,
   PORTAL_SETTINGS_MODULES,
@@ -138,7 +140,10 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   onNavigate,
   onRefreshData,
 }) => {
-  const isSuperAdmin = authUser.role === 'super_admin';
+  const isSuperAdmin =
+    authUser.role === 'super_admin' ||
+    Boolean(authUser.isDirectorOrPrincipal) ||
+    isSuperDesignation(authUser.designation);
 
   const canonicalSettings = useMemo(
     () => mergePortalSettingsWithDefaults(portalSettings, settings),
@@ -261,6 +266,32 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
       );
     } catch (e) {
       showToast('error', e instanceof Error ? e.message : 'Failed to save settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveSchoolNameQuick = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditModule('general')) {
+      showToast('error', 'Only authorized administrators can update the school name.');
+      return;
+    }
+    const err = validateBeforeSave('general');
+    if (err) {
+      showToast('error', err);
+      return;
+    }
+    setSaving(true);
+    try {
+      await savePortalSettingsApi({
+        moduleKey: 'general',
+        data: draft.general,
+      });
+      await onRefreshData();
+      showToast('success', `School name updated to "${draft.general.schoolName.trim()}" across the entire portal.`);
+    } catch (e2) {
+      showToast('error', e2 instanceof Error ? e2.message : 'Failed to save school name.');
     } finally {
       setSaving(false);
     }
@@ -511,7 +542,9 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            {isSuperAdmin ? 'Principal · Full Access' : `${authUser.assignedClass} Teacher`}
+            {isSuperAdmin
+              ? `${authUser.designation || 'Super Admin'} · Full Access`
+              : `${authUser.assignedClass} Teacher`}
           </span>
         </div>
       </div>
@@ -593,6 +626,82 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Quick School Name & Portal Identity Editor (Synced across Header, Footer, Login, Report Cards & Certificates) */}
+          <form
+            onSubmit={handleSaveSchoolNameQuick}
+            className="bg-white border border-slate-200 rounded-[24px] p-4 sm:p-5 shadow-2xs space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#0b245b]/10 text-[#0b245b] flex items-center justify-center shrink-0">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-extrabold text-[#0b245b] leading-tight">
+                    School Name &amp; Portal Header Identity
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Edit &ldquo;{draft.general.schoolName || 'Swami Vivekanand Gurukulam Residential School'}&rdquo; — automatically syncs to portal header, footer, login page, report cards, certificates &amp; exports.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  setSelectedModule('general');
+                }}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#0b245b] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Full General Settings
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-[1.6fr_0.9fr_auto] gap-3 items-end">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1">
+                  Official School Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={150}
+                  disabled={!canEditModule('general')}
+                  value={draft.general.schoolName}
+                  onChange={(e) => handlePatchSection('general', { schoolName: e.target.value })}
+                  placeholder="Swami Vivekanand Gurukulam Residential School"
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-bold text-[#0f1b33] focus:outline-none focus:border-[#0b245b] disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1">
+                  Short Brand Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={60}
+                  disabled={!canEditModule('general')}
+                  value={draft.general.shortName}
+                  onChange={(e) => handlePatchSection('general', { shortName: e.target.value })}
+                  placeholder="SV Gurukulam"
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b] disabled:opacity-60"
+                />
+              </div>
+              {canEditModule('general') && (
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center justify-center gap-1.5 h-10 px-5 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5 text-[#e5a91f]" />
+                  {saving ? 'Saving...' : 'Save Name'}
+                </button>
+              )}
+            </div>
+          </form>
 
           {/* Category Filter Pills */}
           <div className="flex flex-wrap items-center justify-between gap-3">

@@ -358,6 +358,13 @@ function SchoolPortalApp() {
     refreshData().finally(() => setLoadingData(false));
   }, [authUserId, refreshData]);
 
+  useEffect(() => {
+    const label = data?.settings?.schoolName || data?.settings?.shortName;
+    if (label) {
+      document.title = `${label} — School Portal`;
+    }
+  }, [data?.settings?.schoolName, data?.settings?.shortName]);
+
   const handleSignOut = () => {
     setAuthToken(null);
     setAuthUser(null);
@@ -747,8 +754,21 @@ function SchoolPortalApp() {
 
               <div className="flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="font-display text-lg font-black text-white truncate">
-                    {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="font-display text-lg font-black text-white truncate">
+                      {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+                    </div>
+                    {(isSuperAdmin || hasUserPermission(authUser, 'manage_settings')) && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTab('settings')}
+                        title="Edit School Name in Settings"
+                        aria-label="Edit School Name in Settings"
+                        className="p-1.5 rounded-full bg-white/10 hover:bg-[#e5a91f] text-[#fff1b8] hover:text-[#0b245b] transition-colors cursor-pointer shrink-0"
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <div className="text-xs text-[#fff1b8] font-semibold truncate">
                     {roleBadgeLabel}
