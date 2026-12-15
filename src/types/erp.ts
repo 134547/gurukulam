@@ -144,41 +144,21 @@ export const PRESET_ROLE_DEFINITIONS: RoleDefinition[] = [
     id: 'role_school_admin',
     name: 'School Admin',
     category: 'Management & Administration',
-    department: 'School Management',
+    department: 'Both (School & Hostel)',
     isSystem: true,
-    permissions: [
-      'view',
-      'add',
-      'edit',
-      'download_reports',
-      'export_data',
-      'mark_attendance',
-      'manage_students',
-      'manage_teachers',
-      'manage_fees',
-      'manage_exams',
-      'manage_school',
-      'manage_reports',
-    ],
-    description: 'Manages School Management department sections only (no automatic Hostel controls).',
+    isSuperRole: true,
+    permissions: [...ALL_PERMISSION_KEYS],
+    description: 'Full School Admin with all Super Admin options, modules, settings, staff IDs, and School & Hostel controls.',
   },
   {
     id: 'role_hostel_admin',
     name: 'Hostel Admin',
     category: 'Management & Administration',
-    department: 'Hostel Management',
+    department: 'Both (School & Hostel)',
     isSystem: true,
-    permissions: [
-      'view',
-      'add',
-      'edit',
-      'download_reports',
-      'export_data',
-      'mark_attendance',
-      'manage_hostel',
-      'manage_reports',
-    ],
-    description: 'Manages Hostel Management sections only (no automatic School finance/admin controls).',
+    isSuperRole: true,
+    permissions: [...ALL_PERMISSION_KEYS],
+    description: 'Full Hostel Admin with all Super Admin options, modules, settings, staff IDs, and Hostel & School controls.',
   },
   {
     id: 'role_head_administrator',
@@ -771,6 +751,8 @@ export function isSuperDesignation(designation?: string): boolean {
     norm === 'president' ||
     norm === 'director' ||
     norm === 'principal' ||
+    norm === 'school admin' ||
+    norm === 'hostel admin' ||
     norm === 'super admin'
   );
 }

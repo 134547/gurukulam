@@ -1,23 +1,33 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
+  Award,
+  BarChart3,
   BedDouble,
+  BookMarked,
   BookOpen,
   Building2,
   CalendarCheck,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Crown,
+  FileSpreadsheet,
   FileText,
   GraduationCap,
   IndianRupee,
   KeyRound,
   Medal,
   NotebookPen,
+  Settings,
   ShieldCheck,
   TrendingUp,
+  Trophy,
+  Upload,
   UserCheck,
+  UserCog,
   Users,
   Utensils,
 } from 'lucide-react';
@@ -41,6 +51,7 @@ import {
   hasAnyPermission,
   hasUserPermission,
   isSuperDesignation,
+  StaffAccountRecord,
 } from '../types/erp';
 
 export type DashboardRoleKind =
@@ -81,7 +92,11 @@ export function resolveDashboardRoleKind(user: AuthUser): DashboardRoleKind {
 
 export function shouldHideSchoolAcademicSections(user: AuthUser): boolean {
   const kind = resolveDashboardRoleKind(user);
-  if (kind === 'hostel_admin' || kind === 'hostel_warden') {
+  // School Admin & Hostel Admin both get ALL Super Admin options & overview sections
+  if (kind === 'hostel_admin' || kind === 'school_admin') {
+    return false;
+  }
+  if (kind === 'hostel_warden') {
     return !isSuperDesignation(user.designation) && user.role !== 'super_admin';
   }
   if (kind === 'accountant') {
@@ -110,6 +125,152 @@ interface RoleDashboardProps {
 function fmtInr(v: number): string {
   return `₹${Math.round(v || 0).toLocaleString('en-IN')}`;
 }
+
+const CORE_ADMIN_ROLES = [
+  'President',
+  'Vice President',
+  'Director',
+  'Principal',
+  'Vice Principal',
+  'School Admin',
+  'Hostel Admin',
+  'Hostel Warden',
+  'Accountant',
+  'Office Assistant',
+];
+
+interface SuperOptionItem {
+  id: NavTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  highlight?: boolean;
+}
+
+const ALL_SUPER_ADMIN_OPTIONS: SuperOptionItem[] = [
+  { id: 'super-admin', label: 'Super Admin Control', icon: ShieldCheck, highlight: true },
+  { id: 'staff', label: 'Staff & Role IDs', icon: UserCog, highlight: true },
+  { id: 'roles-permissions', label: 'Roles & Permissions', icon: KeyRound, highlight: true },
+  { id: 'hostel', label: 'Hostel Management', icon: BedDouble, highlight: true },
+  { id: 'fees', label: 'Fees & Accounts', icon: IndianRupee, highlight: true },
+  { id: 'approvals', label: 'Approvals', icon: ClipboardCheck, highlight: true },
+  { id: 'students', label: 'Students', icon: GraduationCap },
+  { id: 'teachers', label: 'Teachers', icon: Users },
+  { id: 'attendance', label: 'Student Attendance', icon: CalendarCheck },
+  { id: 'staff-attendance', label: 'Staff Attendance', icon: UserCheck },
+  { id: 'classes', label: 'Classes', icon: Building2 },
+  { id: 'subjects', label: 'Subjects', icon: BookMarked },
+  { id: 'timetable', label: 'Timetable', icon: CalendarClock },
+  { id: 'homework', label: 'Homework', icon: NotebookPen },
+  { id: 'syllabus', label: 'Syllabus', icon: BookOpen },
+  { id: 'examinations', label: 'Examinations', icon: ClipboardList },
+  { id: 'results', label: 'Results', icon: Trophy },
+  { id: 'result-view', label: 'Result View', icon: FileSpreadsheet },
+  { id: 'grade', label: 'Grade', icon: Award },
+  { id: 'rank-holders', label: 'Rank Holders', icon: Crown },
+  { id: 'certificates', label: 'Certificates', icon: Medal },
+  { id: 'upload', label: 'Upload PDF', icon: Upload },
+  { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
+  { id: 'settings', label: 'Settings', icon: Settings },
+];
+
+const SuperAdminOptionsGrid: React.FC<{
+  title: string;
+  pendingApprovalsCount: number;
+  onNavigate: (tab: NavTab) => void;
+}> = ({ title, pendingApprovalsCount, onNavigate }) => (
+  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0f1b33]">
+        <ShieldCheck className="w-4 h-4 text-[#0b245b]" />
+        {title}
+      </div>
+      <span className="text-[11px] font-semibold text-slate-500">
+        All {ALL_SUPER_ADMIN_OPTIONS.length} Super Admin modules unlocked
+      </span>
+    </div>
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+      {ALL_SUPER_ADMIN_OPTIONS.map((opt) => {
+        const Icon = opt.icon;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => onNavigate(opt.id)}
+            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs font-bold transition-colors cursor-pointer ${
+              opt.highlight
+                ? 'bg-white border-[#0b245b]/20 text-[#0b245b] hover:bg-[#0b245b] hover:text-white'
+                : 'bg-white border-slate-200/90 text-[#0f1b33] hover:border-[#0b245b]/50 hover:bg-[#0b245b]/5'
+            }`}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Icon className="w-3.5 h-3.5 shrink-0 text-[#e5a91f]" />
+              <span className="truncate">{opt.label}</span>
+            </span>
+            {opt.id === 'approvals' && pendingApprovalsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#e5a91f] text-[#0b245b] text-[10px] font-black tabular-nums shrink-0">
+                {pendingApprovalsCount}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
+const LeadershipStatusStrip: React.FC<{
+  activeStaffAccounts: StaffAccountRecord[];
+  onNavigate: (tab: NavTab) => void;
+}> = ({ activeStaffAccounts, onNavigate }) => (
+  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+      <div className="text-xs font-extrabold text-[#0f1b33]">
+        Department &amp; Leadership Login Status
+      </div>
+      <button
+        type="button"
+        onClick={() => onNavigate('staff')}
+        className="text-[11px] font-bold text-[#0b245b] hover:underline cursor-pointer"
+      >
+        Setup / Reset Role Passwords →
+      </button>
+    </div>
+    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+      {CORE_ADMIN_ROLES.map((roleName) => {
+        const found = activeStaffAccounts.find(
+          (s) => s.designation.toLowerCase() === roleName.toLowerCase()
+        );
+        return (
+          <button
+            key={roleName}
+            type="button"
+            onClick={() => onNavigate('staff')}
+            className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer ${
+              found
+                ? 'bg-white border-emerald-200 hover:border-emerald-400'
+                : 'bg-white/70 border-slate-200 hover:border-[#0b245b]/40'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-bold text-[#0f1b33] truncate">{roleName}</span>
+              <span
+                className={`text-[10px] font-bold ${
+                  found ? 'text-emerald-700' : 'text-slate-400'
+                }`}
+              >
+                {found ? 'Active' : 'Setup'}
+              </span>
+            </div>
+            <div className="text-[10px] text-slate-500 font-mono truncate mt-0.5">
+              {found ? `@${found.username}` : 'Click to create ID'}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
 
 export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
   authUser,
@@ -239,8 +400,360 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
     };
   }, [erp, studentFees, classFees, students, results, attendance, teacherAttendance, today]);
 
+  const hostelOperationalCards = (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      {/* Room Occupancy */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-extrabold text-[#0f1b33] flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-[#0b245b]" />
+            Room Occupancy
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigate('hostel')}
+            className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
+          >
+            Manage Rooms
+          </button>
+        </div>
+        {metrics.rooms.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4">
+            No hostel rooms added yet. Open Hostel Management to configure rooms &amp; beds.
+          </p>
+        ) : (
+          <div className="space-y-2.5 max-h-[260px] overflow-y-auto">
+            {metrics.rooms.slice(0, 8).map((room) => {
+              const occ = metrics.activeHostelers.filter((a) => a.roomId === room.id).length;
+              const pct = room.totalBeds > 0 ? Math.min(100, Math.round((occ / room.totalBeds) * 100)) : 0;
+              return (
+                <div key={room.id} className="space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#0f1b33]">
+                      Room {room.roomNo} · {room.wingBlock}
+                    </span>
+                    <span className="tabular-nums text-slate-600 font-semibold">
+                      {occ}/{room.totalBeds} beds
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full bg-[#0b245b] rounded-full" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Open Complaints & Active Leaves */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-extrabold text-[#0f1b33] flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600" />
+            Complaints &amp; Student Leaves
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigate('hostel')}
+            className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
+          >
+            View All
+          </button>
+        </div>
+        {metrics.hostelOpenComplaints.length === 0 && metrics.hostelActiveLeaves.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4">
+            No open complaints or pending hostel leaves right now.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-[260px] overflow-y-auto text-xs">
+            {metrics.hostelOpenComplaints.slice(0, 4).map((c) => (
+              <div key={c.id} className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/70">
+                <div className="font-bold text-[#0f1b33]">
+                  {c.category} · Room {c.roomNo}
+                </div>
+                <div className="text-[11px] text-slate-600 line-clamp-1">{c.description}</div>
+              </div>
+            ))}
+            {metrics.hostelActiveLeaves.slice(0, 3).map((lv) => (
+              <div key={lv.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <div className="font-bold text-[#0b245b]">
+                  Leave: {lv.studentName} (Room {lv.roomNo})
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  {lv.fromDate} → {lv.toDate} · {lv.reason}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Recent Mess & Visitor Logs */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-extrabold text-[#0f1b33] flex items-center gap-2">
+            <Utensils className="w-4 h-4 text-[#0b245b]" />
+            Recent Mess &amp; Visitors
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigate('hostel')}
+            className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
+          >
+            Log Entry
+          </button>
+        </div>
+        {metrics.hostelRecentMeals.length === 0 && metrics.hostelRecentVisitors.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4">No recent mess or visitor logs recorded yet.</p>
+        ) : (
+          <div className="space-y-2 max-h-[260px] overflow-y-auto text-xs">
+            {metrics.hostelRecentMeals.slice(0, 3).map((m) => (
+              <div key={m.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                <div className="font-bold text-[#0f1b33]">
+                  {m.mealType} · {m.date}
+                </div>
+                <div className="text-[11px] text-slate-600 line-clamp-1">{m.menu}</div>
+              </div>
+            ))}
+            {metrics.hostelRecentVisitors.slice(0, 3).map((v) => (
+              <div key={v.id} className="p-2.5 rounded-xl bg-blue-50/50 border border-blue-100">
+                <div className="font-bold text-[#0b245b]">
+                  {v.visitorName} ({v.relation}) → {v.studentName}
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  {v.visitDate} · {v.inTime}–{v.outTime}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   // =========================================================================
-  // 1. PRESIDENT / DIRECTOR / PRINCIPAL — UNIFIED EXECUTIVE COMMAND CENTER
+  // 1. HOSTEL ADMIN — DEDICATED HOSTEL DASHBOARD + ALL SUPER ADMIN OPTIONS
+  // =========================================================================
+  if (roleKind === 'hostel_admin') {
+    return (
+      <div className="space-y-6">
+        <section className="bg-white border border-slate-200 rounded-[26px] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0b245b]">
+                <BedDouble className="w-4 h-4 text-[#e5a91f]" />
+                Hostel Admin Dashboard · Full Super Admin Access
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-black text-[#0f1b33] mt-0.5">
+                Welcome, {authUser.name}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {authUser.employeeId ? `${authUser.employeeId} · ` : ''}
+                Complete Hostel Management + all Super Admin modules, staff IDs, roles, fees, exams, reports &amp; settings.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('hostel')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
+              >
+                <BedDouble className="w-3.5 h-3.5 text-[#e5a91f]" />
+                Hostel Operations
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('staff')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Role IDs &amp; Passwords
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('super-admin')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0f1b33] cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#0b245b]" />
+                Super Admin Control
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0f1b33] cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5 text-[#0b245b]" />
+                Settings
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-[#0b245b] text-white cursor-pointer">
+              <div className="text-[11px] font-bold uppercase text-[#fff1b8]">Hostel Students</div>
+              <div className="mt-1 font-display text-2xl font-black tabular-nums">{metrics.activeHostelers.length}</div>
+              <div className="text-[11px] text-blue-200 mt-0.5">Active residents</div>
+            </button>
+            <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+              <div className="text-[11px] font-bold uppercase text-emerald-800">Available Beds</div>
+              <div className="mt-1 font-display text-2xl font-black text-emerald-800 tabular-nums">{metrics.availableBeds}</div>
+              <div className="text-[11px] text-emerald-700 mt-0.5">of {metrics.totalBeds} ({metrics.rooms.length} rooms)</div>
+            </button>
+            <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <div className="text-[11px] font-bold uppercase text-slate-500">Today Roll Call</div>
+              <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">
+                {metrics.hostelTodayAtt ? `${metrics.hostelTodayAtt.presentCount}/${metrics.hostelTodayAtt.totalCount}` : '—'}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {metrics.hostelTodayAtt ? `${metrics.hostelTodayAtt.absentCount} absent · ${metrics.hostelTodayAtt.leaveCount} leave` : 'Take attendance'}
+              </div>
+            </button>
+            <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Fees</div>
+              <div className="mt-1 font-display text-xl font-black text-emerald-700 tabular-nums">{fmtInr(metrics.hostelFeeCollected)}</div>
+              <div className="text-[11px] text-amber-700 font-semibold mt-0.5">Due {fmtInr(metrics.hostelFeePending)}</div>
+            </button>
+            <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 cursor-pointer">
+              <div className="text-[11px] font-bold uppercase text-emerald-800">Total Revenue</div>
+              <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.combinedRevenue)}</div>
+              <div className="text-[11px] text-emerald-700 mt-0.5">School + Hostel</div>
+            </button>
+            <button type="button" onClick={() => onNavigate('approvals')} className="text-left p-4 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer">
+              <div className="text-[11px] font-bold uppercase text-amber-800">Approvals &amp; Issues</div>
+              <div className="mt-1 font-display text-2xl font-black text-amber-900 tabular-nums">
+                {metrics.totalPendingGovernance + metrics.hostelOpenComplaints.length}
+              </div>
+              <div className="text-[11px] text-amber-800 mt-0.5">
+                {metrics.totalPendingGovernance} approvals · {metrics.hostelOpenComplaints.length} hostel
+              </div>
+            </button>
+          </div>
+
+          <SuperAdminOptionsGrid
+            title="Hostel Admin — All Super Admin Options"
+            pendingApprovalsCount={metrics.totalPendingGovernance}
+            onNavigate={onNavigate}
+          />
+
+          <LeadershipStatusStrip
+            activeStaffAccounts={metrics.activeStaffAccounts}
+            onNavigate={onNavigate}
+          />
+        </section>
+
+        {hostelOperationalCards}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 2. SCHOOL ADMIN — DEDICATED SCHOOL DASHBOARD + ALL SUPER ADMIN OPTIONS
+  // =========================================================================
+  if (roleKind === 'school_admin') {
+    return (
+      <section className="bg-white border border-slate-200 rounded-[26px] p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0b245b]">
+              <Building2 className="w-4 h-4 text-[#e5a91f]" />
+              School Admin Dashboard · Full Super Admin Access
+            </div>
+            <h2 className="font-display text-xl sm:text-2xl font-black text-[#0f1b33] mt-0.5">
+              Welcome, {authUser.name}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {authUser.employeeId ? `${authUser.employeeId} · ` : ''}
+              Complete School Management + all Super Admin modules, staff IDs, roles, fees, hostel, approvals &amp; settings.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('staff')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              Role IDs &amp; Passwords
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('super-admin')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#e5a91f]" />
+              Super Admin Control
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('hostel')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0f1b33] cursor-pointer"
+            >
+              <BedDouble className="w-3.5 h-3.5 text-[#0b245b]" />
+              Hostel
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0f1b33] cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5 text-[#0b245b]" />
+              Settings
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <button type="button" onClick={() => onNavigate('students')} className="text-left p-4 rounded-2xl bg-[#0b245b] text-white cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-[#fff1b8]">School Students</div>
+            <div className="mt-1 font-display text-2xl font-black tabular-nums">{metrics.totalStudentsCount}</div>
+            <div className="text-[11px] text-blue-200 mt-0.5">{classes.length || 13} classes</div>
+          </button>
+          <button type="button" onClick={() => onNavigate('teachers')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-slate-500">Teaching Staff</div>
+            <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{teachers.length}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{metrics.todayStaffTotal > 0 ? `${metrics.todayStaffPresent} present today` : 'Staff attendance'}</div>
+          </button>
+          <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees</div>
+            <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.schoolFeeCollected)}</div>
+            <div className="text-[11px] text-emerald-700 mt-0.5">Pending {fmtInr(metrics.schoolFeePending)}</div>
+          </button>
+          <button type="button" onClick={() => onNavigate('attendance')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-slate-500">Today Attendance</div>
+            <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">
+              {metrics.todayStuTotal > 0 ? `${metrics.todayStuPresent}/${metrics.todayStuTotal}` : '—'}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Student sheets</div>
+          </button>
+          <button type="button" onClick={() => onNavigate('examinations')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-slate-500">Exams &amp; Results</div>
+            <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{results.length}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Avg {metrics.avgPct}% · {exams.length} exams</div>
+          </button>
+          <button type="button" onClick={() => onNavigate('approvals')} className="text-left p-4 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-amber-800">Pending Approvals</div>
+            <div className="mt-1 font-display text-2xl font-black text-amber-900 tabular-nums">{metrics.totalPendingGovernance}</div>
+            <div className="text-[11px] text-amber-800 mt-0.5">{metrics.pendingApprovals.length} req · {metrics.pendingCorrections.length} att.</div>
+          </button>
+        </div>
+
+        <SuperAdminOptionsGrid
+          title="School Admin — All Super Admin Options"
+          pendingApprovalsCount={metrics.totalPendingGovernance}
+          onNavigate={onNavigate}
+        />
+
+        <LeadershipStatusStrip
+          activeStaffAccounts={metrics.activeStaffAccounts}
+          onNavigate={onNavigate}
+        />
+      </section>
+    );
+  }
+
+  // =========================================================================
+  // 3. PRESIDENT / DIRECTOR / PRINCIPAL — UNIFIED EXECUTIVE COMMAND CENTER
   // =========================================================================
   if (isSuper || roleKind === 'president' || roleKind === 'director' || roleKind === 'principal') {
     const titleLabel =
@@ -249,19 +762,6 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
         : roleKind === 'director'
           ? 'Director Command Dashboard'
           : 'Principal Academic & Campus Dashboard';
-
-    const coreAdminRoles = [
-      'President',
-      'Vice President',
-      'Director',
-      'Principal',
-      'Vice Principal',
-      'School Admin',
-      'Hostel Admin',
-      'Hostel Warden',
-      'Accountant',
-      'Office Assistant',
-    ];
 
     return (
       <section className="bg-white border border-slate-200 rounded-[26px] p-5 sm:p-6 space-y-5">
@@ -389,89 +889,53 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
               </button>
             </div>
 
-            {/* Department & Leadership Accounts Readiness Strip */}
-            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <div className="text-xs font-extrabold text-[#0f1b33]">
-                  Department &amp; Leadership Login Status
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('staff')}
-                  className="text-[11px] font-bold text-[#0b245b] hover:underline cursor-pointer"
-                >
-                  Setup / Reset Role Passwords →
-                </button>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {coreAdminRoles.map((roleName) => {
-                  const found = metrics.activeStaffAccounts.find(
-                    (s) => s.designation.toLowerCase() === roleName.toLowerCase()
-                  );
-                  return (
-                    <button
-                      key={roleName}
-                      type="button"
-                      onClick={() => onNavigate('staff')}
-                      className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer ${
-                        found
-                          ? 'bg-white border-emerald-200 hover:border-emerald-400'
-                          : 'bg-white/70 border-slate-200 hover:border-[#0b245b]/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-bold text-[#0f1b33] truncate">{roleName}</span>
-                        <span
-                          className={`text-[10px] font-bold ${
-                            found ? 'text-emerald-700' : 'text-slate-400'
-                          }`}
-                        >
-                          {found ? 'Active' : 'Setup'}
-                        </span>
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-mono truncate mt-0.5">
-                        {found ? `@${found.username}` : 'Click to create ID'}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <LeadershipStatusStrip
+              activeStaffAccounts={metrics.activeStaffAccounts}
+              onNavigate={onNavigate}
+            />
           </div>
         )}
 
         {commandMode === 'school' && (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-            <button type="button" onClick={() => onNavigate('students')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <div className="text-[11px] font-bold uppercase text-slate-500">School Students</div>
-              <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{metrics.totalStudentsCount}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{classes.length || 13} classes</div>
-            </button>
-            <button type="button" onClick={() => onNavigate('teachers')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <div className="text-[11px] font-bold uppercase text-slate-500">Teaching Staff</div>
-              <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{teachers.length}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{metrics.todayStaffTotal > 0 ? `${metrics.todayStaffPresent} present today` : 'Mark attendance'}</div>
-            </button>
-            <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-              <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees</div>
-              <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.schoolFeeCollected)}</div>
-              <div className="text-[11px] text-emerald-700 mt-0.5">Pending {fmtInr(metrics.schoolFeePending)}</div>
-            </button>
-            <button type="button" onClick={() => onNavigate('homework')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <div className="text-[11px] font-bold uppercase text-slate-500">Homework &amp; Timetable</div>
-              <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{metrics.activeHomework.length}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{metrics.timetableSlots.length} periods scheduled</div>
-            </button>
-            <button type="button" onClick={() => onNavigate('examinations')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <div className="text-[11px] font-bold uppercase text-slate-500">Exams &amp; Results</div>
-              <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{results.length}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Avg {metrics.avgPct}% · {exams.length} exams</div>
-            </button>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+              <button type="button" onClick={() => onNavigate('students')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">School Students</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{metrics.totalStudentsCount}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{classes.length || 13} classes</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('teachers')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Teaching Staff</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{teachers.length}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{metrics.todayStaffTotal > 0 ? `${metrics.todayStaffPresent} present today` : 'Mark attendance'}</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees</div>
+                <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.schoolFeeCollected)}</div>
+                <div className="text-[11px] text-emerald-700 mt-0.5">Pending {fmtInr(metrics.schoolFeePending)}</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('homework')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Homework &amp; Timetable</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{metrics.activeHomework.length}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">{metrics.timetableSlots.length} periods scheduled</div>
+              </button>
+              <button type="button" onClick={() => onNavigate('examinations')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Exams &amp; Results</div>
+                <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{results.length}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Avg {metrics.avgPct}% · {exams.length} exams</div>
+              </button>
+            </div>
+
+            <SuperAdminOptionsGrid
+              title="School Dashboard — All Super Admin Options"
+              pendingApprovalsCount={metrics.totalPendingGovernance}
+              onNavigate={onNavigate}
+            />
           </div>
         )}
 
         {commandMode === 'hostel' && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
                 <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Students</div>
@@ -494,15 +958,14 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
                 <div className="text-[11px] text-slate-500 mt-0.5">{metrics.hostelStaffCount} staff · {metrics.hostelOpenComplaints.length} open issues</div>
               </button>
             </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => onNavigate('hostel')}
-                className="px-4 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
-              >
-                Open Full Hostel Management →
-              </button>
-            </div>
+
+            {hostelOperationalCards}
+
+            <SuperAdminOptionsGrid
+              title="Hostel Dashboard — All Super Admin Options"
+              pendingApprovalsCount={metrics.totalPendingGovernance}
+              onNavigate={onNavigate}
+            />
           </div>
         )}
       </section>
@@ -510,10 +973,9 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
   }
 
   // =========================================================================
-  // 2. HOSTEL ADMIN & HOSTEL WARDEN — DEDICATED HOSTEL DASHBOARD
+  // 4. HOSTEL WARDEN / ASSISTANT WARDEN — FOCUSED HOSTEL OPERATIONS DASHBOARD
   // =========================================================================
-  if (roleKind === 'hostel_admin' || roleKind === 'hostel_warden') {
-    const isAdmin = roleKind === 'hostel_admin';
+  if (roleKind === 'hostel_warden') {
     return (
       <div className="space-y-6">
         <section className="bg-white border border-slate-200 rounded-[26px] p-5 sm:p-6 space-y-5">
@@ -521,7 +983,7 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
             <div>
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0b245b]">
                 <BedDouble className="w-4 h-4 text-[#e5a91f]" />
-                {isAdmin ? 'Hostel Admin Dashboard' : `${authUser.designation || 'Hostel Warden'} Dashboard`} · Hostel Department
+                {authUser.designation || 'Hostel Warden'} Dashboard · Hostel Department
               </div>
               <h2 className="font-display text-xl sm:text-2xl font-black text-[#0f1b33] mt-0.5">
                 Welcome, {authUser.name}
@@ -589,110 +1051,13 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
           </div>
         </section>
 
-        {/* Live Hostel Operational Widgets */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Room Occupancy */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#0f1b33] flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-[#0b245b]" />
-                Room Occupancy
-              </h3>
-              <button type="button" onClick={() => onNavigate('hostel')} className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer">
-                Manage Rooms
-              </button>
-            </div>
-            {metrics.rooms.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4">No hostel rooms added yet. Open Hostel Management to configure rooms &amp; beds.</p>
-            ) : (
-              <div className="space-y-2.5 max-h-[260px] overflow-y-auto">
-                {metrics.rooms.slice(0, 8).map((room) => {
-                  const occ = metrics.activeHostelers.filter((a) => a.roomId === room.id).length;
-                  const pct = room.totalBeds > 0 ? Math.min(100, Math.round((occ / room.totalBeds) * 100)) : 0;
-                  return (
-                    <div key={room.id} className="space-y-1 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#0f1b33]">Room {room.roomNo} · {room.wingBlock}</span>
-                        <span className="tabular-nums text-slate-600 font-semibold">{occ}/{room.totalBeds} beds</span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                        <div className="h-full bg-[#0b245b] rounded-full" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Open Complaints & Active Leaves */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#0f1b33] flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                Complaints &amp; Student Leaves
-              </h3>
-              <button type="button" onClick={() => onNavigate('hostel')} className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer">
-                View All
-              </button>
-            </div>
-            {metrics.hostelOpenComplaints.length === 0 && metrics.hostelActiveLeaves.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4">No open complaints or pending hostel leaves right now.</p>
-            ) : (
-              <div className="space-y-2 max-h-[260px] overflow-y-auto text-xs">
-                {metrics.hostelOpenComplaints.slice(0, 4).map((c) => (
-                  <div key={c.id} className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/70">
-                    <div className="font-bold text-[#0f1b33]">{c.category} · Room {c.roomNo}</div>
-                    <div className="text-[11px] text-slate-600 line-clamp-1">{c.description}</div>
-                  </div>
-                ))}
-                {metrics.hostelActiveLeaves.slice(0, 3).map((lv) => (
-                  <div key={lv.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                    <div className="font-bold text-[#0b245b]">Leave: {lv.studentName} (Room {lv.roomNo})</div>
-                    <div className="text-[11px] text-slate-600">{lv.fromDate} → {lv.toDate} · {lv.reason}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Recent Mess & Visitor Logs */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#0f1b33] flex items-center gap-2">
-                <Utensils className="w-4 h-4 text-[#0b245b]" />
-                Recent Mess &amp; Visitors
-              </h3>
-              <button type="button" onClick={() => onNavigate('hostel')} className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer">
-                Log Entry
-              </button>
-            </div>
-            {metrics.hostelRecentMeals.length === 0 && metrics.hostelRecentVisitors.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4">No recent mess or visitor logs recorded yet.</p>
-            ) : (
-              <div className="space-y-2 max-h-[260px] overflow-y-auto text-xs">
-                {metrics.hostelRecentMeals.slice(0, 3).map((m) => (
-                  <div key={m.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                    <div className="font-bold text-[#0f1b33]">{m.mealType} · {m.date}</div>
-                    <div className="text-[11px] text-slate-600 line-clamp-1">{m.menu}</div>
-                  </div>
-                ))}
-                {metrics.hostelRecentVisitors.slice(0, 3).map((v) => (
-                  <div key={v.id} className="p-2.5 rounded-xl bg-blue-50/50 border border-blue-100">
-                    <div className="font-bold text-[#0b245b]">{v.visitorName} ({v.relation}) → {v.studentName}</div>
-                    <div className="text-[11px] text-slate-600">{v.visitDate} · {v.inTime}–{v.outTime}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        {hostelOperationalCards}
       </div>
     );
   }
 
   // =========================================================================
-  // 3. VICE PRESIDENT — EXECUTIVE GOVERNANCE & APPROVALS DASHBOARD
+  // 5. VICE PRESIDENT — EXECUTIVE GOVERNANCE & APPROVALS DASHBOARD
   // =========================================================================
   if (roleKind === 'vice_president') {
     return (
@@ -762,7 +1127,7 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
   }
 
   // =========================================================================
-  // 4. ACCOUNTANT — DEDICATED FINANCE & ACCOUNTS DASHBOARD
+  // 6. ACCOUNTANT — DEDICATED FINANCE & ACCOUNTS DASHBOARD
   // =========================================================================
   if (roleKind === 'accountant') {
     return (
@@ -827,7 +1192,7 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
   }
 
   // =========================================================================
-  // 5. VICE PRINCIPAL / SCHOOL ADMIN / FRONT OFFICE / CLASS TEACHER / TEACHER
+  // 7. VICE PRINCIPAL / FRONT OFFICE / CLASS TEACHER / TEACHER / GENERAL STAFF
   // =========================================================================
   const roleMetaMap: Record<
     string,
@@ -837,11 +1202,6 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
       badge: 'Vice Principal Dashboard · Academic & Attendance Monitoring',
       subtitle: 'Monitor student & staff attendance, review correction requests, supervise exams and class performance.',
       icon: ClipboardCheck,
-    },
-    school_admin: {
-      badge: 'School Admin Dashboard · School Department Only',
-      subtitle: 'Manage admissions, student profiles, teachers, classes, school fees, examinations and certificates.',
-      icon: Building2,
     },
     front_office: {
       badge: `${authUser.designation || 'Office'} Dashboard · Admissions, Fees & Certificates`,

@@ -179,7 +179,7 @@ const LEADERSHIP_PRESETS: Array<{
     department: 'School Management',
     defaultUsername: 'school.admin',
     defaultFullName: 'School Admin',
-    hint: 'School Department Only (Dedicated Dashboard)',
+    hint: 'All Super Admin Options + Dedicated School Dashboard',
   },
   {
     label: 'Hostel Admin',
@@ -187,7 +187,7 @@ const LEADERSHIP_PRESETS: Array<{
     department: 'Hostel Management',
     defaultUsername: 'hostel.admin',
     defaultFullName: 'Hostel Admin',
-    hint: 'Hostel Department Only (Dedicated Dashboard)',
+    hint: 'All Super Admin Options + Dedicated Hostel Dashboard',
   },
   {
     label: 'Hostel Warden',

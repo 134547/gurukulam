@@ -425,6 +425,7 @@ function SchoolPortalApp() {
     authUser.role === 'class_admin' ||
     hasAnyPermission(authUser, ['manage_exams', 'manage_school']);
 
+  const isHostelAdmin = (authUser.designation || '').trim().toLowerCase() === 'hostel admin';
   const mobilePrimaryTabs: Array<{
     id: NavTab;
     label: string;
@@ -432,7 +433,7 @@ function SchoolPortalApp() {
   }> = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'students', label: 'Students', icon: GraduationCap },
-    hasUserPermission(authUser, 'manage_hostel') && !isUserSchoolScope(authUser)
+    isHostelAdmin || (hasUserPermission(authUser, 'manage_hostel') && !isUserSchoolScope(authUser))
       ? { id: 'hostel', label: 'Hostel', icon: BedDouble }
       : { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
     isSuperAdmin
