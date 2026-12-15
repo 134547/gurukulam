@@ -26,6 +26,7 @@ import {
   extractStudentsFromFileApi,
   parseStudentsFromExcel,
 } from '../services/apiClient';
+import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
 
 interface StudentImportModalProps {
   authUser: AuthUser;
@@ -138,6 +139,13 @@ export const StudentImportModal: React.FC<StudentImportModalProps> = ({
               : ext === 'webp'
                 ? 'image/webp'
                 : 'image/jpeg');
+        if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+          void tryAutoSaveImageToDrive(
+            { file },
+            'StudentImport',
+            `Uploaded student roster image (${file.name})`
+          );
+        }
         const base64Data = await fileToBase64(file);
         const res = await extractStudentsFromFileApi({
           mimeType,

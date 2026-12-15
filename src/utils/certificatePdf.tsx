@@ -221,7 +221,7 @@ export async function downloadSingleCertificatePng(
   entry: CertificateStudentEntry,
   settings: SchoolSettings,
   config: CertificateTemplateConfig
-): Promise<void> {
+): Promise<{ dataUrl: string; fileName: string }> {
   const [logoDataUrl, fontEmbedCSS] = await Promise.all([
     preloadSchoolLogo(),
     getSafeFontEmbedCss(),
@@ -274,14 +274,18 @@ export async function downloadSingleCertificatePng(
       quality: 1,
     });
 
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = `SV_Gurukulam_Certificate_${sanitizeFileName(entry.studentName)}_${sanitizeFileName(
+    const fileName = `SV_Gurukulam_Certificate_${sanitizeFileName(entry.studentName)}_${sanitizeFileName(
       entry.className
     )}.png`;
+
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = fileName;
     document.body.appendChild(link);
     link.click();
     link.remove();
+
+    return { dataUrl, fileName };
   } finally {
     try {
       root.unmount();

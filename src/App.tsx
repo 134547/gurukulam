@@ -81,6 +81,7 @@ import { RankHoldersView } from './components/RankHoldersView';
 import { CertificatesView } from './components/CertificatesView';
 import { SyllabusView } from './components/SyllabusView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { initGoogleDriveAuth } from './services/googleDriveService';
 
 interface NavItem {
   id: NavTab;
@@ -142,6 +143,10 @@ function SchoolPortalApp() {
   }, []);
 
   const authUserId = authUser?.id || null;
+
+  useEffect(() => {
+    initGoogleDriveAuth();
+  }, []);
 
   useEffect(() => {
     if (!authUserId) {
@@ -857,6 +862,7 @@ function SchoolPortalApp() {
           {activeTab === 'profile' && (
             <ProfileView
               user={authUser}
+              teachers={teachers}
               onUpdateUserPhoto={(photoDataUrl) =>
                 setAuthUser((prev) => (prev ? { ...prev, photoDataUrl } : prev))
               }

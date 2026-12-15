@@ -40,6 +40,7 @@ import {
   downloadSingleCertificatePng,
 } from '../utils/certificatePdf';
 import { MobileActionMenu } from './MobileActionMenu';
+import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
 
 interface CertificatesViewProps {
   students: StudentRecord[];
@@ -404,8 +405,20 @@ export const CertificatesView: React.FC<CertificatesViewProps> = ({
     setExporting(true);
     setExportProgress({ current: 1, total: 1, name: entry.studentName });
     try {
-      await downloadSingleCertificatePng(entry, settings, config);
-      showToast('success', `HD Certificate PNG image downloaded for ${entry.studentName}.`);
+      const { dataUrl, fileName } = await downloadSingleCertificatePng(entry, settings, config);
+      const driveRes = await tryAutoSaveImageToDrive(
+        { dataUrl },
+        fileName.replace(/\.png$/i, ''),
+        `Certificate PNG for ${entry.studentName} (${entry.className})`
+      );
+      if (driveRes.uploaded) {
+        showToast(
+          'success',
+          `HD Certificate PNG downloaded & saved to Google Drive for ${entry.studentName}.`
+        );
+      } else {
+        showToast('success', `HD Certificate PNG image downloaded for ${entry.studentName}.`);
+      }
     } catch (err) {
       showToast(
         'error',

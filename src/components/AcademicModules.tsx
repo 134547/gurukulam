@@ -56,6 +56,8 @@ import { ResultPdfUploadView } from './ResultPdfUploadView';
 import { MobileActionMenu } from './MobileActionMenu';
 import { downloadSingleReportCardPdf } from '../utils/reportCardPdf';
 import { exportStudentsToExcel } from '../utils/studentExcelExport';
+import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
+import { GoogleDriveConnectCard } from './GoogleDriveConnectCard';
 
 function resizePhotoToDataUrl(file: File, maxDim = 480): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -1690,6 +1692,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoDriveNotice, setPhotoDriveNotice] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: '',
     designation: 'Assistant Teacher',
@@ -1708,6 +1711,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     setViewingTeacher(null);
     setEditingId(t.id);
     setPhotoError(null);
+    setPhotoDriveNotice(null);
     setForm({
       name: t.name,
       designation: t.designation,
@@ -1726,6 +1730,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoError(null);
+    setPhotoDriveNotice(null);
     if (!file.type.startsWith('image/')) {
       setPhotoError('Please select a valid image file (JPG, PNG, or WebP).');
       return;
@@ -1733,6 +1738,17 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     try {
       const dataUrl = await resizePhotoToDataUrl(file, 480);
       setForm((prev) => ({ ...prev, photoDataUrl: dataUrl }));
+      const teacherLabel = form.name.trim() || 'Faculty';
+      const driveRes = await tryAutoSaveImageToDrive(
+        { dataUrl },
+        `Teacher_${teacherLabel}`,
+        `Official reference photo for ${teacherLabel}`
+      );
+      if (driveRes.uploaded) {
+        setPhotoDriveNotice('Photo saved to your Google Drive folder.');
+      } else if (driveRes.error) {
+        setPhotoDriveNotice(`Photo added to form. Google Drive backup failed: ${driveRes.error}`);
+      }
     } catch {
       setPhotoError('Could not process photo. Please choose another image.');
     }
@@ -1960,6 +1976,12 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     )}
                   </div>
                   {photoError && <div className="text-xs text-red-600 font-semibold">{photoError}</div>}
+                  {photoDriveNotice && (
+                    <div className="text-xs text-emerald-700 font-semibold">{photoDriveNotice}</div>
+                  )}
+                  <div className="pt-1">
+                    <GoogleDriveConnectCard variant="compact" />
+                  </div>
                 </div>
               </div>
 

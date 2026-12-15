@@ -29,6 +29,7 @@ import {
   saveManualTeacherAttendanceApi,
   verifyTeacherFaceApi,
 } from '../services/apiClient';
+import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
 
 interface TeacherFaceAttendanceProps {
   authUser: AuthUser;
@@ -166,6 +167,12 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
       if (!ctx) throw new Error('Could not capture camera frame.');
       ctx.drawImage(video, 0, 0, w, h);
       const capturedImageBase64 = canvas.toDataURL('image/jpeg', 0.82);
+
+      void tryAutoSaveImageToDrive(
+        { dataUrl: capturedImageBase64 },
+        `TeacherAttendance_${selectedTeacher.name}`,
+        `Face attendance scan for ${selectedTeacher.name}`
+      );
 
       const res = await verifyTeacherFaceApi({
         teacherId: selectedTeacher.id,

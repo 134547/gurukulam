@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -9,11 +9,17 @@ import {
   Upload,
   UserCircle2,
 } from 'lucide-react';
-import { AuthUser } from '../types/school';
+import { AuthUser, TeacherRecord } from '../types/school';
 import { changeOwnPassword, updateOwnProfilePhotoApi } from '../services/apiClient';
+import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
+import {
+  GoogleDriveConnectCard,
+  type PortalPhotoBackupItem,
+} from './GoogleDriveConnectCard';
 
 interface ProfileViewProps {
   user: AuthUser;
+  teachers?: TeacherRecord[];
   onUpdateUserPhoto: (photoDataUrl: string) => void;
 }
 
@@ -78,9 +84,14 @@ function compressProfilePhotoToDataUrl(file: File): Promise<string> {
   });
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({ user, onUpdateUserPhoto }) => {
+export const ProfileView: React.FC<ProfileViewProps> = ({
+  user,
+  teachers = [],
+  onUpdateUserPhoto,
+}) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [driveRefreshTick, setDriveRefreshTick] = useState(0);
   const [photoFeedback, setPhotoFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -94,6 +105,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, onUpdateUserPhot
     null
   );
 
+  const existingPortalPhotos = useMemo<PortalPhotoBackupItem[]>(() => {
+    const items: PortalPhotoBackupItem[] = [];
+    if (user.photoDataUrl && user.photoDataUrl.startsWith('data:image/')) {
+      items.push({
+        label: `Profile (${user.username})`,
+        fileName: `Profile_${user.username}`,
+        dataUrl: user.photoDataUrl,
+      });
+    }
+    if (user.role === 'super_admin') {
+      teachers.forEach((t) => {
+        if (t.photoDataUrl && t.photoDataUrl.startsWith('data:image/')) {
+          items.push({
+            label: `Teacher: ${t.name}`,
+            fileName: `Teacher_${t.name}`,
+            dataUrl: t.photoDataUrl,
+          });
+        }
+      });
+    }
+    return items;
+  }, [user.photoDataUrl, user.username, user.role, teachers]);
+
   const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -105,7 +139,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, onUpdateUserPhot
       const compressedDataUrl = await compressProfilePhotoToDataUrl(file);
       const res = await updateOwnProfilePhotoApi(compressedDataUrl);
       onUpdateUserPhoto(res.photoDataUrl);
-      setPhotoFeedback({ type: 'success', text: 'Profile photo updated successfully.' });
+      const driveRes = await tryAutoSaveImageToDrive(
+        { dataUrl: compressedDataUrl },
+        `Profile_${user.username}`,
+        `Profile photo for ${user.username}`
+      );
+      if (driveRes.uploaded) {
+        setDriveRefreshTick((c) => c + 1);
+        setPhotoFeedback({
+          type: 'success',
+          text: 'Profile photo updated and saved to Google Drive folder.',
+        });
+      } else if (driveRes.error) {
+        setPhotoFeedback({
+          type: 'success',
+          text: `Profile photo saved. Google Drive backup failed: ${driveRes.error}`,
+        });
+      } else {
+        setPhotoFeedback({
+          type: 'success',
+          text: 'Profile photo updated. Connect Google Drive below to auto-save photos to your Drive folder.',
+        });
+      }
     } catch (err) {
       setPhotoFeedback({
         type: 'error',
@@ -311,6 +366,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, onUpdateUserPhot
           </div>
         </div>
       </div>
+
+      <GoogleDriveConnectCard
+        variant="full"
+        existingPortalPhotos={existingPortalPhotos}
+        onRefreshCount={driveRefreshTick}
+      />
 
       <form
         onSubmit={handleChangePassword}

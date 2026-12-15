@@ -27,6 +27,7 @@ import {
   listUploadedPdfsApi,
   processUploadedResultPdfApi,
 } from '../services/apiClient';
+import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
 
 interface ResultPdfUploadViewProps {
   classes: SchoolClass[];
@@ -190,6 +191,13 @@ export const ResultPdfUploadView: React.FC<ResultPdfUploadViewProps> = ({
       try {
         const base64Data = await fileToBase64(file);
         const mimeType = inferMimeType(file);
+        if (mimeType.startsWith('image/')) {
+          void tryAutoSaveImageToDrive(
+            { file },
+            'ReportCardUpload',
+            `Uploaded report card image (${file.name})`
+          );
+        }
         const res = await processUploadedResultPdfApi({
           mimeType,
           base64Data,

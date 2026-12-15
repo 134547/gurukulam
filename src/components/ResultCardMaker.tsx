@@ -42,6 +42,7 @@ import {
   ParsedStudentMarksRow,
   parseMarksFromExcel,
 } from '../services/apiClient';
+import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -477,6 +478,13 @@ export const ResultCardMaker: React.FC<ResultCardMakerProps> = ({
               : ext === 'webp'
                 ? 'image/webp'
                 : 'image/jpeg');
+        if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+          void tryAutoSaveImageToDrive(
+            { file },
+            `MarksSheet_${draft.studentName || draft.className || 'Upload'}`,
+            `Uploaded marks sheet image for ${draft.studentName || draft.className || 'student'}`
+          );
+        }
         const base64Data = await fileToBase64(file);
         const aiRes = await extractMarksFromFileApi({
           mimeType,
