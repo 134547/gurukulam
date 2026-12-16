@@ -53,8 +53,10 @@ import {
   StudentRecord,
   TeacherAttendanceRecord,
   TeacherRecord,
+  parseDateLikeToIso,
   todayIsoDate,
 } from '../types/school';
+import { addMonthsClamped } from '../types/hostelFee';
 import { isSuperDesignation, type HostelModuleData } from '../types/erp';
 import { savePortalSettingsApi } from '../services/apiClient';
 import { StudentImportModal } from './StudentImportModal';
@@ -229,6 +231,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     phone: '',
     gender: 'Male' as 'Male' | 'Female' | 'Other',
     session: settings.defaultSession || '2026-27',
+    admissionDate: todayIsoDate(),
     status: 'Active' as 'Active' | 'Inactive',
   });
 
@@ -466,6 +469,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       phone: '',
       gender: 'Male',
       session: settings.defaultSession || '2026-27',
+      admissionDate: todayIsoDate(),
       status: 'Active',
     });
     setShowForm(true);
@@ -486,6 +490,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       phone: s.phone,
       gender: s.gender,
       session: s.session,
+      admissionDate: s.admissionDate || parseDateLikeToIso(s.createdAt) || todayIsoDate(),
       status: s.status,
     });
     setShowForm(true);
@@ -1083,6 +1088,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               />
             </div>
             <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Admission Date (1-Month Fee SMS)
+              </label>
+              <input
+                type="date"
+                value={form.admissionDate}
+                onChange={(e) => setForm({ ...form, admissionDate: e.target.value })}
+                className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg"
+              />
+            </div>
+            <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Status</label>
               <select
                 value={form.status}
@@ -1393,11 +1409,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 <div className="text-[11px] font-bold uppercase text-slate-400">Gender</div>
                 <div className="font-semibold text-slate-800 mt-0.5">{viewingStudent.gender}</div>
               </div>
-              <div className="col-span-2">
+              <div>
                 <div className="text-[11px] font-bold uppercase text-slate-400">
                   Academic Session
                 </div>
                 <div className="font-semibold text-slate-800 mt-0.5">{viewingStudent.session}</div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">
+                  Admission Date (1st Month Due)
+                </div>
+                <div className="font-semibold text-slate-800 mt-0.5 font-mono-num">
+                  {(() => {
+                    const adm =
+                      viewingStudent.admissionDate || parseDateLikeToIso(viewingStudent.createdAt);
+                    if (!adm) return '—';
+                    return `${adm} → ${addMonthsClamped(adm, 1)}`;
+                  })()}
+                </div>
               </div>
 
               {(() => {

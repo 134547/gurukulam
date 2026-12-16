@@ -31,8 +31,10 @@ import {
   DEFAULT_SUBJECT_NAMES,
   evaluateAttendanceWindows,
   getClassSubjectConfigs,
+  getIstTodayIso,
   getSubjectPassMarks,
   normalizeClassName,
+  parseDateLikeToIso,
   sanitizeAttendanceWindows,
   sanitizeStr,
   todayIsoDate,
@@ -135,10 +137,14 @@ import {
 } from '../types/erp.ts';
 import {
   appendLoginHistory,
+  deleteStudentAdmissionDate,
   getStaffById,
   getStaffByUsername,
+  getStudentAdmissionDateMap,
   loadErpBootstrap,
   resolveEffectivePermissionsForStaff,
+  setBulkStudentAdmissionDates,
+  setStudentAdmissionDate,
   updateStaffLastLogin,
   updateStaffPasswordHash,
   updateStaffProfilePhoto,
@@ -1307,6 +1313,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       studentFeesList,
       allSyllabusList,
       erpPayload,
+      admissionDateMap,
     ] = await Promise.all([
       getSettings(),
       listClasses(),
@@ -1330,6 +1337,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
         includeSchoolFees: canManageFees || isSuper,
         userId: user.id,
       }),
+      getStudentAdmissionDateMap(),
     ]);
 
     const rawPortalSettings = await getPortalSettings(settings);
@@ -1350,9 +1358,24 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       return norm === assignedNorm;
     };
 
+    const hostelProfileDates = new Map<string, string>();
+    for (const prof of erpPayload.hostel?.profiles || []) {
+      if (prof.studentId && prof.admissionDate && /^\d{4}-\d{2}-\d{2}$/.test(prof.admissionDate)) {
+        hostelProfileDates.set(prof.studentId, prof.admissionDate);
+      }
+    }
+    const hydratedStudents = allStudents.map((s) => ({
+      ...s,
+      admissionDate:
+        admissionDateMap[s.id] ||
+        hostelProfileDates.get(s.id) ||
+        parseDateLikeToIso(s.createdAt) ||
+        undefined,
+    }));
+
     const scopedStudents = canSeeAllStudents
-      ? allStudents
-      : allStudents.filter((s) => matchesAssigned(s.className));
+      ? hydratedStudents
+      : hydratedStudents.filter((s) => matchesAssigned(s.className));
     const scopedResults =
       isSuper || (user.assignedClass === 'ALL' && hasUserPermission(user, 'manage_exams'))
         ? allResults
@@ -1724,14 +1747,22 @@ app.post('/api/students', requireAuth, async (req: AuthedRequest, res) => {
       return;
     }
 
+    const rawAdmissionDate = String(data.admissionDate || '').trim();
+    const resolvedAdmissionDate = /^\d{4}-\d{2}-\d{2}$/.test(rawAdmissionDate)
+      ? rawAdmissionDate
+      : existingId
+        ? (await getStudentAdmissionDateMap())[id] || parseDateLikeToIso(prev?.createdAt) || getIstTodayIso()
+        : getIstTodayIso();
+
     const saved = await upsertStudent(record);
+    await setStudentAdmissionDate(saved.id, resolvedAdmissionDate);
     await appendActivityLog(
       user.name,
       existingId ? 'Updated Student' : 'Added Student',
       'Students',
       `${existingId ? 'Updated' : 'Enrolled'} ${saved.name} (${saved.className})`
     );
-    res.json({ student: saved });
+    res.json({ student: { ...saved, admissionDate: resolvedAdmissionDate } });
   } catch (err) {
     sendRouteError(res, 'POST /api/students', err);
   }
@@ -1802,7 +1833,12 @@ app.post('/api/students/bulk', requireAuth, async (req: AuthedRequest, res) => {
       return;
     }
 
+    const admissionEntries: Array<{ studentId: string; admissionDate: string }> = [];
+    for (const s of imported) {
+      admissionEntries.push({ studentId: s.id, admissionDate: getIstTodayIso() });
+    }
     await insertStudentsBulk(imported);
+    await setBulkStudentAdmissionDates(admissionEntries);
     await appendActivityLog(
       user.name,
       'Bulk Imported Students',
@@ -1889,6 +1925,7 @@ app.delete('/api/students/:id', requireAuth, async (req: AuthedRequest, res) => 
       return;
     }
     await deleteStudentById(id);
+    await deleteStudentAdmissionDate(id);
     await appendActivityLog(
       user.name,
       'Deleted Student',
@@ -3959,6 +3996,16 @@ function validateModulePayload(
     const timeout = Number(data.sessionTimeoutMinutes);
     if (!Number.isFinite(timeout) || timeout < 5 || timeout > 1440) {
       return 'Session timeout must be between 5 and 1440 minutes.';
+    }
+  }
+  if (moduleKey === 'notification') {
+    const validProviders = ['MSG91', 'Fast2SMS', 'Textlocal', 'Twilio', 'Custom Webhook'];
+    if (data.smsProvider && !validProviders.includes(String(data.smsProvider))) {
+      return 'Invalid SMS provider selected.';
+    }
+    const validScopes = ['both', 'school', 'hostel'];
+    if (data.autoMonthlySmsScope && !validScopes.includes(String(data.autoMonthlySmsScope))) {
+      return 'Invalid automatic SMS scope selected.';
     }
   }
   return null;

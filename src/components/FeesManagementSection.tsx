@@ -9,6 +9,7 @@ import {
   History,
   IndianRupee,
   LayoutDashboard,
+  MessageSquareText,
   Receipt,
   Settings,
   Wallet,
@@ -61,6 +62,7 @@ import {
   MonthlyCollectionReportView,
   PendingFeeReportView,
 } from './fees/FeeDashboardBillsReportsSettings';
+import { AutoMonthlySmsPanel } from './AutoMonthlySmsPanel';
 
 export type SchoolFeeNavTab =
   | 'dashboard'
@@ -73,7 +75,8 @@ export type SchoolFeeNavTab =
   | 'pending-report'
   | 'fee-settings'
   | 'external-fees'
-  | 'combined-bill';
+  | 'combined-bill'
+  | 'auto-sms';
 
 interface FeesManagementSectionProps {
   students: StudentRecord[];
@@ -109,6 +112,7 @@ const FEE_NAV_ITEMS: Array<{
   { id: 'fee-settings', label: 'Fee Settings', shortLabel: 'Fee Settings', icon: Settings },
   { id: 'external-fees', label: 'External Fees', shortLabel: 'External Fees', icon: FileCheck2 },
   { id: 'combined-bill', label: 'Combined Fee Bill', shortLabel: 'Combined Bill', icon: Receipt },
+  { id: 'auto-sms', label: 'Auto 1-Month SMS', shortLabel: 'Auto SMS', icon: MessageSquareText },
 ];
 
 export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
@@ -610,6 +614,17 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
                   onSaveClassFees={handleSaveClassFees}
                   onSaveSchoolFeeSettings={handleSaveSchoolFeeSettings}
                   onSaveStudentMonthlyFee={handleSaveStudentMonthlyFee}
+                />
+              )}
+
+              {activeTab === 'auto-sms' && (
+                <AutoMonthlySmsPanel
+                  defaultScope="School"
+                  schoolName={settings.schoolName}
+                  onAfterAction={async () => {
+                    await reloadSchoolFees();
+                    await onRefreshData();
+                  }}
                 />
               )}
             </>

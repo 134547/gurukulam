@@ -1,12 +1,13 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { AuthUser, StudentRecord, TeacherRecord } from '../types/school.ts';
-import { clampNum, normalizeClassName, sanitizeStr, todayIsoDate } from '../types/school.ts';
+import { clampNum, getIstTodayIso, normalizeClassName, parseDateLikeToIso, sanitizeStr, todayIsoDate } from '../types/school.ts';
 import type {
   ApprovalActionType,
   ApprovalMode,
   ApprovalRequestRecord,
   ApprovalRule,
   AttendanceCorrectionRequest,
+  AutoSmsDispatchLog,
   DepartmentScope,
   HomeworkRecord,
   HostelAllocation,
@@ -63,6 +64,8 @@ import {
 import type { FeePaymentMode } from '../types/school.ts';
 import {
   appendActivityLog,
+  getPortalSettings,
+  getSettings,
   getStudentAttendanceById,
   getStudentById,
   getTeacherAttendanceByDateAndTeacher,
@@ -80,6 +83,8 @@ import {
   upsertTeacherAttendanceRecord,
 } from '../db/schoolRepo.ts';
 import {
+  getStudentAdmissionDateMap,
+  mutateSmsDispatchLogs,
   createApprovalRequest,
   createAttendanceCorrection,
   deleteCustomRoleDefinition,
@@ -115,6 +120,12 @@ import {
   upsertRoleDefinition,
   upsertTimetableSlot,
 } from '../db/erpRepo.ts';
+import {
+  computeAutoMonthlySmsOverview,
+  renderAutoMonthlySmsTemplate,
+  runAutomaticMonthlySms,
+} from './autoSmsEngine.ts';
+import { dispatchSmsViaGateway, normalizeSmsPhone } from './smsService.ts';
 
 export interface AuthedErpRequest extends Request {
   authUser?: AuthUser;
@@ -3740,6 +3751,250 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json(outcome);
     } catch (err) {
       sendRouteError(res, 'PUT /api/school-fees/student-monthly-fee/:studentId', err);
+    }
+  });
+
+  // ========================================================================
+  // 8. AUTOMATIC 1-MONTH ADMISSION FEE SMS ENGINE ROUTES
+  // ========================================================================
+
+  const canManageSmsAlerts = (actor: AuthUser) =>
+    actor.role === 'super_admin' ||
+    Boolean(actor.isDirectorOrPrincipal) ||
+    isSuperDesignation(actor.designation) ||
+    hasUserPermission(actor, 'manage_fees') ||
+    hasUserPermission(actor, 'manage_hostel') ||
+    hasUserPermission(actor, 'manage_settings');
+
+  app.get('/api/sms/overview', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSmsAlerts(actor)) {
+        res.status(403).json({ error: 'Fee, Hostel, or Settings permission is required.' });
+        return;
+      }
+      const overview = await computeAutoMonthlySmsOverview(getIstTodayIso());
+      res.json(overview);
+    } catch (err) {
+      sendRouteError(res, 'GET /api/sms/overview', err);
+    }
+  });
+
+  app.post('/api/sms/run-auto-monthly', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSmsAlerts(actor)) {
+        res.status(403).json({ error: 'Fee, Hostel, or Settings permission is required.' });
+        return;
+      }
+      const todayIst = getIstTodayIso();
+      const summary = await runAutomaticMonthlySms(todayIst, 'Manual Sync', actor.name);
+      const overview = await computeAutoMonthlySmsOverview(todayIst);
+      if (summary.processedCount > 0) {
+        await appendActivityLog(
+          actor.name,
+          'Ran Auto 1-Month Fee SMS Check',
+          'SMS Alerts',
+          `Processed ${summary.processedCount} due alert(s): ${summary.sentCount} Sent, ${summary.queuedCount} Queued, ${summary.skippedCount} Skipped, ${summary.failedCount} Failed.`
+        );
+      }
+      res.json({ ...summary, overview });
+    } catch (err) {
+      sendRouteError(res, 'POST /api/sms/run-auto-monthly', err);
+    }
+  });
+
+  app.post('/api/sms/send-manual', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSmsAlerts(actor)) {
+        res.status(403).json({ error: 'Fee, Hostel, or Settings permission is required.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const studentId = sanitizeStr(String(body.studentId || ''), 120);
+      const student = await getStudentById(studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+
+      const scope: 'School' | 'Hostel' = body.scope === 'Hostel' ? 'Hostel' : 'School';
+      const [schoolSettings, admissionMap] = await Promise.all([
+        getSettings(),
+        getStudentAdmissionDateMap(),
+      ]);
+      const portalSettings = await getPortalSettings(schoolSettings);
+      const notification = portalSettings.notification;
+      const schoolName = schoolSettings.schoolName || 'S.V.N GURUKULAM RESIDENTIAL SCHOOL';
+
+      const phone = sanitizeStr(String(body.phoneOverride || student.phone || ''), 30);
+      const todayIst = getIstTodayIso();
+      const admissionDate =
+        sanitizeStr(String(body.admissionDate || ''), 20) ||
+        admissionMap[student.id] ||
+        parseDateLikeToIso(student.createdAt) ||
+        todayIst;
+      const cycleIndex = Math.max(1, Math.floor(Number(body.cycleIndex) || 1));
+      const cycleCompletionDate = sanitizeStr(String(body.cycleCompletionDate || todayIst), 20);
+      const dueAmount = Math.max(0, Number(body.dueAmount) || 0);
+
+      const defaultMsg = renderAutoMonthlySmsTemplate(notification.autoMonthlySmsTemplate, {
+        studentName: student.name,
+        parentName: student.fatherName || student.motherName || 'Parent',
+        className: normalizeClassName(student.className),
+        admissionDate,
+        cycleDate: cycleCompletionDate,
+        monthCount: cycleIndex,
+        feeType: scope === 'Hostel' ? 'Hostel Fee' : 'School Fee',
+        dueAmount,
+        schoolName,
+        phone,
+      });
+      const message = sanitizeStr(String(body.message || defaultMsg), 600) || defaultMsg;
+
+      const dispatch = await dispatchSmsViaGateway({
+        phone,
+        message,
+        notification,
+        studentName: student.name,
+        schoolName,
+      });
+
+      const logEntry: AutoSmsDispatchLog = {
+        id: makeSafeId('sms'),
+        uniqueKey:
+          body.cycleIndex !== undefined
+            ? `${student.id}::${scope}::${cycleIndex}`
+            : `manual_${student.id}_${Date.now()}`,
+        studentId: student.id,
+        studentName: student.name,
+        className: normalizeClassName(student.className),
+        fatherName: student.fatherName || '',
+        phone,
+        scope,
+        admissionDate,
+        cycleIndex,
+        cycleCompletionDate,
+        dueAmount,
+        message,
+        provider: notification.smsProvider || 'Fast2SMS',
+        deliveryStatus: dispatch.deliveryStatus,
+        providerMessageId: dispatch.providerMessageId,
+        errorDetail: dispatch.errorDetail,
+        triggerType: 'Manual Send',
+        triggeredBy: actor.name,
+        sentAt: nowLabel(),
+        sentAtIso: new Date().toISOString(),
+      };
+
+      await mutateSmsDispatchLogs((cur) => {
+        const filtered = cur.filter(
+          (item) => !(item.uniqueKey === logEntry.uniqueKey && item.deliveryStatus !== 'Sent')
+        );
+        const next = [logEntry, ...filtered].slice(0, 1000);
+        return { next, result: next };
+      });
+
+      if (scope === 'Hostel') {
+        await mutateHostelData((cur) => {
+          const reminder: HostelFeeReminder = {
+            id: makeSafeId('hrem'),
+            studentId: student.id,
+            studentName: student.name,
+            phone,
+            channel: 'Manual SMS',
+            deliveryStatus:
+              dispatch.deliveryStatus === 'Sent'
+                ? 'SMS Sent'
+                : dispatch.deliveryStatus === 'Failed'
+                  ? 'SMS Failed'
+                  : 'Queued (Gateway Not Configured)',
+            pendingAmount: dueAmount,
+            feeMonth: `Month ${cycleIndex} (${cycleCompletionDate})`,
+            dueDate: cycleCompletionDate,
+            message,
+            sentBy: actor.name,
+            sentAt: nowLabel(),
+          };
+          const reminders = [reminder, ...(cur.reminders || [])].slice(0, 600);
+          return { next: { ...cur, reminders }, result: undefined };
+        }).catch(() => {});
+      }
+
+      await appendActivityLog(
+        actor.name,
+        'Sent Fee Reminder SMS',
+        'SMS Alerts',
+        `${scope} SMS for ${student.name} (${phone || 'no phone'}) — Status: ${dispatch.deliveryStatus}`
+      );
+      const overview = await computeAutoMonthlySmsOverview(todayIst);
+      res.json({ log: logEntry, overview });
+    } catch (err) {
+      sendRouteError(res, 'POST /api/sms/send-manual', err);
+    }
+  });
+
+  app.post('/api/sms/send-test', requireAuth, requireSuperAdmin, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      const body = req.body ?? {};
+      const phoneRaw = sanitizeStr(String(body.phone || ''), 30);
+      const parsed = normalizeSmsPhone(phoneRaw);
+      if (!parsed.valid) {
+        res.status(400).json({ error: 'Please enter a valid 10-digit mobile number for Test SMS.' });
+        return;
+      }
+
+      const schoolSettings = await getSettings();
+      const portalSettings = await getPortalSettings(schoolSettings);
+      const notification = portalSettings.notification;
+      const schoolName = schoolSettings.schoolName || 'S.V.N GURUKULAM RESIDENTIAL SCHOOL';
+      const todayIst = getIstTodayIso();
+      const message =
+        sanitizeStr(String(body.message || ''), 500) ||
+        `Test SMS: ${schoolName} automatic 1-month fee SMS setup working properly (${todayIst}).`;
+
+      const dispatch = await dispatchSmsViaGateway({
+        phone: parsed.digits10,
+        message,
+        notification,
+        studentName: 'Test Recipient',
+        schoolName,
+      });
+
+      const logEntry: AutoSmsDispatchLog = {
+        id: makeSafeId('sms'),
+        uniqueKey: `test_${Date.now()}`,
+        studentId: 'test',
+        studentName: 'Test SMS',
+        className: 'ALL',
+        phone: parsed.digits10,
+        scope: 'School',
+        admissionDate: todayIst,
+        cycleIndex: 1,
+        cycleCompletionDate: todayIst,
+        dueAmount: 0,
+        message,
+        provider: notification.smsProvider || 'Fast2SMS',
+        deliveryStatus: dispatch.deliveryStatus,
+        providerMessageId: dispatch.providerMessageId,
+        errorDetail: dispatch.errorDetail,
+        triggerType: 'Test SMS',
+        triggeredBy: actor.name,
+        sentAt: nowLabel(),
+        sentAtIso: new Date().toISOString(),
+      };
+
+      await mutateSmsDispatchLogs((cur) => {
+        const next = [logEntry, ...cur].slice(0, 1000);
+        return { next, result: next };
+      });
+
+      const overview = await computeAutoMonthlySmsOverview(todayIst);
+      res.json({ log: logEntry, overview });
+    } catch (err) {
+      sendRouteError(res, 'POST /api/sms/send-test', err);
     }
   });
 }

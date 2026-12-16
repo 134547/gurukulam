@@ -4,6 +4,8 @@ import type {
   ApprovalRequestRecord,
   ApprovalRule,
   AttendanceCorrectionRequest,
+  AutoSmsDispatchLog,
+  AutoSmsDueCandidate,
   DepartmentScope,
   HomeworkRecord,
   HostelAllocation,
@@ -22,6 +24,7 @@ import type {
   PermissionKey,
   RoleCategory,
   RoleDefinition,
+  SmsGatewayPublicStatus,
   StaffAccountRecord,
   TimetableSlot,
   WeekDay,
@@ -773,6 +776,61 @@ export function saveStudentMonthlyFeeOverrideApi(
   return erpRequest(`/api/school-fees/student-monthly-fee/${encodeURIComponent(studentId)}`, {
     method: 'PUT',
     body: JSON.stringify({ monthlyFee }),
+  });
+}
+
+// ---------- AUTOMATIC 1-MONTH ADMISSION FEE SMS ----------
+
+export interface AutoSmsOverviewResponse {
+  asOfIso: string;
+  gatewayStatus: SmsGatewayPublicStatus;
+  candidatesDue: AutoSmsDueCandidate[];
+  upcomingCandidates: AutoSmsDueCandidate[];
+  logs: AutoSmsDispatchLog[];
+}
+
+export function fetchAutoSmsOverviewApi(): Promise<AutoSmsOverviewResponse> {
+  return erpRequest('/api/sms/overview');
+}
+
+export function runAutoMonthlySmsApi(): Promise<{
+  processedCount: number;
+  sentCount: number;
+  queuedCount: number;
+  failedCount: number;
+  skippedCount: number;
+  logs: AutoSmsDispatchLog[];
+  overview: AutoSmsOverviewResponse;
+}> {
+  return erpRequest('/api/sms/run-auto-monthly', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function sendManualFeeSmsApi(payload: {
+  studentId: string;
+  scope: 'School' | 'Hostel';
+  phoneOverride?: string;
+  message?: string;
+  admissionDate?: string;
+  cycleIndex?: number;
+  cycleCompletionDate?: string;
+  dueAmount?: number;
+}): Promise<{ log: AutoSmsDispatchLog; overview: AutoSmsOverviewResponse }> {
+  return erpRequest('/api/sms/send-manual', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function sendTestSmsApi(payload: {
+  phone: string;
+  message?: string;
+}): Promise<{ log: AutoSmsDispatchLog; overview: AutoSmsOverviewResponse }> {
+  return erpRequest('/api/sms/send-test', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }
 

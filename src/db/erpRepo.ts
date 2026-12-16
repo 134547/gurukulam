@@ -11,6 +11,7 @@ import type {
   ApprovalRequestRecord,
   ApprovalRule,
   AttendanceCorrectionRequest,
+  AutoSmsDispatchLog,
   DepartmentScope,
   ErpBootstrapPayload,
   HomeworkRecord,
@@ -64,6 +65,8 @@ const PATHS = {
   approvalRequests: `${ERP_PREFIX}/approval-requests.json`,
   homework: `${ERP_PREFIX}/homework.json`,
   timetable: `${ERP_PREFIX}/timetable.json`,
+  studentAdmissionDates: `${ERP_PREFIX}/student-admission-dates.json`,
+  smsDispatchLogs: `${ERP_PREFIX}/sms-dispatch-logs.json`,
 } as const;
 
 const writeQueues = new Map<string, Promise<unknown>>();
@@ -866,6 +869,84 @@ export async function mutateSchoolFeeData<T>(
     const { next, result } = updater(current);
     const recalculated = recalcSchoolFeeModule(next);
     await writeJsonToStorage(PATHS.schoolFees, recalculated);
+    return result;
+  });
+}
+
+// ---------- STUDENT ADMISSION DATES (SIDE MAP FOR SAFE ZERO-MIGRATION STORAGE) ----------
+
+export async function getStudentAdmissionDateMap(): Promise<Record<string, string>> {
+  const raw = await readJsonFromStorage<Record<string, string>>(PATHS.studentAdmissionDates, {});
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
+      clean[k] = v.trim();
+    }
+  }
+  return clean;
+}
+
+export async function setStudentAdmissionDate(
+  studentId: string,
+  admissionDate: string
+): Promise<void> {
+  if (!studentId || !/^\d{4}-\d{2}-\d{2}$/.test(admissionDate)) return;
+  await enqueueWrite('studentAdmissionDates', async () => {
+    const map = await getStudentAdmissionDateMap();
+    if (map[studentId] === admissionDate) return;
+    map[studentId] = admissionDate;
+    await writeJsonToStorage(PATHS.studentAdmissionDates, map);
+  });
+}
+
+export async function setBulkStudentAdmissionDates(
+  entries: Array<{ studentId: string; admissionDate: string }>
+): Promise<void> {
+  const valid = entries.filter(
+    (e) => e.studentId && /^\d{4}-\d{2}-\d{2}$/.test(e.admissionDate)
+  );
+  if (valid.length === 0) return;
+  await enqueueWrite('studentAdmissionDates', async () => {
+    const map = await getStudentAdmissionDateMap();
+    let changed = false;
+    for (const entry of valid) {
+      if (map[entry.studentId] !== entry.admissionDate) {
+        map[entry.studentId] = entry.admissionDate;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await writeJsonToStorage(PATHS.studentAdmissionDates, map);
+    }
+  });
+}
+
+export async function deleteStudentAdmissionDate(studentId: string): Promise<void> {
+  if (!studentId) return;
+  await enqueueWrite('studentAdmissionDates', async () => {
+    const map = await getStudentAdmissionDateMap();
+    if (!(studentId in map)) return;
+    delete map[studentId];
+    await writeJsonToStorage(PATHS.studentAdmissionDates, map);
+  });
+}
+
+// ---------- AUTO MONTHLY SMS DISPATCH LOGS ----------
+
+export async function listSmsDispatchLogs(limit = 500): Promise<AutoSmsDispatchLog[]> {
+  const raw = await readJsonFromStorage<AutoSmsDispatchLog[]>(PATHS.smsDispatchLogs, []);
+  const list = Array.isArray(raw) ? raw : [];
+  return list.slice(0, limit);
+}
+
+export async function mutateSmsDispatchLogs<T>(
+  mutator: (current: AutoSmsDispatchLog[]) => { next: AutoSmsDispatchLog[]; result: T }
+): Promise<T> {
+  return enqueueWrite('smsDispatchLogs', async () => {
+    const current = await listSmsDispatchLogs(1000);
+    const { next, result } = mutator(current);
+    await writeJsonToStorage(PATHS.smsDispatchLogs, next.slice(0, 1000));
     return result;
   });
 }

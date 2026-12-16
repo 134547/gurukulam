@@ -457,10 +457,14 @@ export interface PortalSettingsConfig {
   };
   notification: {
     smsEnabled: boolean;
-    smsProvider: 'MSG91' | 'Fast2SMS' | 'Textlocal';
+    smsProvider: 'MSG91' | 'Fast2SMS' | 'Textlocal' | 'Twilio' | 'Custom Webhook';
     smsSenderId: string;
     dltEntityId: string;
     dltTemplateId: string;
+    autoMonthlySmsEnabled: boolean;
+    autoMonthlySmsScope: 'both' | 'school' | 'hostel';
+    autoMonthlySmsOnlyIfPending: boolean;
+    autoMonthlySmsTemplate: string;
     whatsappEnabled: boolean;
     whatsappBusinessNumber: string;
     emailEnabled: boolean;
@@ -816,10 +820,15 @@ export function createDefaultPortalSettings(
     },
     notification: {
       smsEnabled: false,
-      smsProvider: 'MSG91',
+      smsProvider: 'Fast2SMS',
       smsSenderId: 'SVGRKL',
       dltEntityId: '',
       dltTemplateId: '',
+      autoMonthlySmsEnabled: true,
+      autoMonthlySmsScope: 'both',
+      autoMonthlySmsOnlyIfPending: true,
+      autoMonthlySmsTemplate:
+        'Namaste {parent_name}, {student_name} ({class}) ke admission ka {month_count} month ({cycle_date}) pura ho gaya hai. Kripya {fee_type} ₹{due_amount} jama kar dein. - {school_name}',
       whatsappEnabled: false,
       whatsappBusinessNumber: '',
       emailEnabled: false,

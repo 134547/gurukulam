@@ -756,6 +756,67 @@ export interface HomeworkRecord {
   createdAt: string;
 }
 
+export type SmsDeliveryStatus =
+  | 'Sent'
+  | 'Queued (Gateway Not Configured)'
+  | 'Failed'
+  | 'Skipped (No Phone)';
+
+export interface AutoSmsDispatchLog {
+  id: string;
+  uniqueKey: string; // `${studentId}::${scope}::${cycleIndex}` for automatic, or `manual_...`
+  studentId: string;
+  studentName: string;
+  className: string;
+  fatherName?: string;
+  phone: string;
+  scope: 'School' | 'Hostel';
+  admissionDate: string; // YYYY-MM-DD
+  cycleIndex: number; // 1, 2, 3...
+  cycleCompletionDate: string; // YYYY-MM-DD
+  dueAmount: number;
+  message: string;
+  provider: string;
+  deliveryStatus: SmsDeliveryStatus;
+  providerMessageId?: string;
+  errorDetail?: string;
+  triggerType: 'Auto Scheduler' | 'Manual Sync' | 'Manual Send' | 'Test SMS';
+  triggeredBy: string;
+  sentAt: string;
+  sentAtIso: string;
+}
+
+export interface AutoSmsDueCandidate {
+  uniqueKey: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  fatherName: string;
+  phone: string;
+  scope: 'School' | 'Hostel';
+  admissionDate: string;
+  cycleIndex: number;
+  cycleCompletionDate: string;
+  daysUntilOrSince: number; // 0 = today, >0 = days since completed, <0 = upcoming in days
+  dueAmount: number;
+  isPaidOrSettled: boolean;
+  eligibleForAutoSms: boolean;
+  alreadyDispatchedStatus?: SmsDeliveryStatus;
+  alreadyDispatchedAt?: string;
+  messagePreview: string;
+}
+
+export interface SmsGatewayPublicStatus {
+  smsEnabled: boolean;
+  autoMonthlySmsEnabled: boolean;
+  autoMonthlySmsScope: 'both' | 'school' | 'hostel';
+  autoMonthlySmsOnlyIfPending: boolean;
+  provider: string;
+  senderId: string;
+  gatewayConfigured: boolean;
+  missingEnvHint: string;
+}
+
 export interface ErpBootstrapPayload {
   staffAccounts: StaffAccountRecord[];
   roles: RoleDefinition[];

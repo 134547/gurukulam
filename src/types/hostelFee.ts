@@ -179,8 +179,20 @@ export interface HostelFeeReminder {
   studentId: string;
   studentName: string;
   phone: string;
-  channel: 'WhatsApp Web (Manual)' | 'WhatsApp API' | 'In-Person' | 'Phone Call';
-  deliveryStatus: 'Opened in WhatsApp (Manual Send)' | 'Confirmed Sent' | 'Logged Only';
+  channel:
+    | 'WhatsApp Web (Manual)'
+    | 'WhatsApp API'
+    | 'Auto Monthly SMS'
+    | 'Manual SMS'
+    | 'In-Person'
+    | 'Phone Call';
+  deliveryStatus:
+    | 'Opened in WhatsApp (Manual Send)'
+    | 'Confirmed Sent'
+    | 'SMS Sent'
+    | 'Queued (Gateway Not Configured)'
+    | 'SMS Failed'
+    | 'Logged Only';
   pendingAmount: number;
   feeMonth: string;
   dueDate: string;

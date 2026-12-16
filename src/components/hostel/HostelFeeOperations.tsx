@@ -31,6 +31,7 @@ import {
   collectHostelPaymentApi,
   logHostelReminderApi,
 } from '../../services/erpApiClient';
+import { AutoMonthlySmsPanel } from '../AutoMonthlySmsPanel';
 import { fmtInr, statusBadgeClass } from './hostelUiUtils';
 
 // ============================================================================
@@ -765,7 +766,14 @@ export const HostelRemindersView: React.FC<HostelRemindersViewProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <div className="space-y-6">
+      <AutoMonthlySmsPanel
+        defaultScope="Hostel"
+        schoolName={schoolName}
+        onAfterAction={onRefreshData}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-6 rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
           <MessageCircle className="h-5 w-5 text-emerald-600" />
@@ -885,6 +893,7 @@ export const HostelRemindersView: React.FC<HostelRemindersViewProps> = ({
           </div>
         )}
       </div>
+    </div>
     </div>
   );
 };

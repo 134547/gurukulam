@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ExternalLink, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ExternalLink, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import {
   CustomFormFieldItem,
   FeeHeadItem,
@@ -18,6 +18,12 @@ import {
   sanitizeAttendanceWindows,
   SCHOOL_EMBLEM_URL,
 } from '../../types/school';
+import {
+  fetchAutoSmsOverviewApi,
+  runAutoMonthlySmsApi,
+  sendTestSmsApi,
+  type AutoSmsOverviewResponse,
+} from '../../services/erpApiClient';
 import {
   SelectInputField,
   SettingsCard,
@@ -64,6 +70,26 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
   const [newDriverPhone, setNewDriverPhone] = useState('');
   const [newStops, setNewStops] = useState('');
   const [newRouteFee, setNewRouteFee] = useState('600');
+
+  const [smsOverview, setSmsOverview] = useState<AutoSmsOverviewResponse | null>(null);
+  const [smsStatusMsg, setSmsStatusMsg] = useState<string | null>(null);
+  const [smsBusy, setSmsBusy] = useState(false);
+  const [testSmsPhone, setTestSmsPhone] = useState('');
+
+  useEffect(() => {
+    if (moduleKey !== 'notification') return;
+    let active = true;
+    fetchAutoSmsOverviewApi()
+      .then((res) => {
+        if (active) setSmsOverview(res);
+      })
+      .catch(() => {
+        // Ignore silent status fetch error in settings
+      });
+    return () => {
+      active = false;
+    };
+  }, [moduleKey]);
 
   const dis = !canEdit;
 
@@ -1754,9 +1780,11 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
               value={n.smsProvider}
               disabled={dis}
               options={[
+                { value: 'Fast2SMS', label: 'Fast2SMS (India)' },
                 { value: 'MSG91', label: 'MSG91 (India DLT)' },
-                { value: 'Fast2SMS', label: 'Fast2SMS' },
                 { value: 'Textlocal', label: 'Textlocal' },
+                { value: 'Twilio', label: 'Twilio (Global SMS)' },
+                { value: 'Custom Webhook', label: 'Custom SMS Webhook (HTTPS)' },
               ]}
               onChange={(v) =>
                 onPatchSection('notification', {
@@ -1872,6 +1900,168 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
               disabled={dis}
               onChange={(v) => onPatchSection('notification', { feeReminderTemplate: v })}
             />
+          </div>
+        </SettingsCard>
+
+        <SettingsCard
+          title="Automatic 1-Month Admission Fee SMS (School & Hostel)"
+          description="Admission date se 1 month pura hone par parent/student ke phone par automatic fee reminder SMS bhejne ka setup."
+          badge={
+            smsOverview?.gatewayStatus.gatewayConfigured && n.smsEnabled
+              ? `Live: ${n.smsProvider}`
+              : 'Outbox / Server Key Setup'
+          }
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <ToggleSwitch
+              label="Auto 1-Month Admission SMS"
+              description="Automatically send/queue SMS on each student's 1-month admission anniversary"
+              checked={n.autoMonthlySmsEnabled}
+              disabled={dis}
+              onChange={(v) => onPatchSection('notification', { autoMonthlySmsEnabled: v })}
+            />
+            <ToggleSwitch
+              label="Send Only If Fee Balance Is Pending"
+              description="Skip automatic SMS if student has already paid/cleared the month's fee"
+              checked={n.autoMonthlySmsOnlyIfPending}
+              disabled={dis}
+              onChange={(v) => onPatchSection('notification', { autoMonthlySmsOnlyIfPending: v })}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <SelectInputField
+              label="Auto SMS Fee Scope"
+              value={n.autoMonthlySmsScope}
+              disabled={dis}
+              options={[
+                { value: 'both', label: 'Both (School Fee & Hostel Fee)' },
+                { value: 'school', label: 'School Fee Only' },
+                { value: 'hostel', label: 'Hostel Fee Only' },
+              ]}
+              onChange={(v) =>
+                onPatchSection('notification', {
+                  autoMonthlySmsScope: v as 'both' | 'school' | 'hostel',
+                })
+              }
+            />
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
+              <div className="font-bold text-[#0b245b]">Gateway Key Status (Server Secrets)</div>
+              <div className="text-slate-600">
+                {smsOverview?.gatewayStatus.gatewayConfigured
+                  ? `Server secret configured for ${smsOverview.gatewayStatus.provider}.`
+                  : smsOverview?.gatewayStatus.missingEnvHint ||
+                    'Add SMS_API_KEY (or Twilio / Webhook vars) in AI Studio Settings -> Secrets for live SMS delivery.'}
+              </div>
+            </div>
+          </div>
+
+          <TextareaInputField
+            label="1-Month Completion SMS Message Template"
+            rows={3}
+            value={n.autoMonthlySmsTemplate}
+            disabled={dis}
+            helper="Placeholders: {student_name}, {parent_name}, {class}, {admission_date}, {cycle_date}, {month_count}, {fee_type}, {due_amount}, {school_name}"
+            onChange={(v) => onPatchSection('notification', { autoMonthlySmsTemplate: v })}
+          />
+
+          <div className="rounded-2xl bg-[#eef1f6]/70 border border-slate-200 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-slate-700">
+                <strong>Due Now:</strong> {smsOverview?.candidatesDue.length ?? 0} student(s) •{' '}
+                <strong>Upcoming (7d):</strong> {smsOverview?.upcomingCandidates.length ?? 0} •{' '}
+                <strong>Logs:</strong> {smsOverview?.logs.length ?? 0}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={smsBusy}
+                  onClick={async () => {
+                    setSmsBusy(true);
+                    setSmsStatusMsg(null);
+                    try {
+                      const data = await fetchAutoSmsOverviewApi();
+                      setSmsOverview(data);
+                      setSmsStatusMsg('Refreshed 1-month fee SMS status.');
+                    } catch (err) {
+                      setSmsStatusMsg(err instanceof Error ? err.message : 'Failed to refresh.');
+                    } finally {
+                      setSmsBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Refresh Status
+                </button>
+                <button
+                  type="button"
+                  disabled={smsBusy || dis}
+                  onClick={async () => {
+                    setSmsBusy(true);
+                    setSmsStatusMsg(null);
+                    try {
+                      const res = await runAutoMonthlySmsApi();
+                      setSmsOverview(res.overview);
+                      setSmsStatusMsg(
+                        `Checked & processed ${res.processedCount} student(s): ${res.sentCount} Sent, ${res.queuedCount} Queued, ${res.failedCount} Failed.`
+                      );
+                    } catch (err) {
+                      setSmsStatusMsg(err instanceof Error ? err.message : 'Auto SMS run failed.');
+                    } finally {
+                      setSmsBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b245b] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#081b45] disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#e5a91f]" />
+                  Run 1-Month Fee Check Now
+                </button>
+              </div>
+            </div>
+
+            {isSuperAdmin && (
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-slate-200/80">
+                <input
+                  type="text"
+                  value={testSmsPhone}
+                  onChange={(e) => setTestSmsPhone(e.target.value)}
+                  placeholder="Enter 10-digit mobile for Test SMS"
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={smsBusy || !testSmsPhone.trim()}
+                  onClick={async () => {
+                    setSmsBusy(true);
+                    setSmsStatusMsg(null);
+                    try {
+                      const res = await sendTestSmsApi({ phone: testSmsPhone.trim() });
+                      setSmsOverview(res.overview);
+                      setSmsStatusMsg(
+                        `Test SMS (${res.log.phone}): ${res.log.deliveryStatus}${
+                          res.log.errorDetail ? ` — ${res.log.errorDetail}` : ''
+                        }`
+                      );
+                    } catch (err) {
+                      setSmsStatusMsg(err instanceof Error ? err.message : 'Test SMS failed.');
+                    } finally {
+                      setSmsBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Send Test SMS
+                </button>
+              </div>
+            )}
+
+            {smsStatusMsg && (
+              <div className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-semibold text-[#0b245b]">
+                {smsStatusMsg}
+              </div>
+            )}
           </div>
         </SettingsCard>
       </div>
