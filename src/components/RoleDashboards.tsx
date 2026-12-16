@@ -305,12 +305,17 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
     const activeHostelers = allocations.filter((a) => a.status === 'Active');
     const totalBeds = activeRooms.reduce((sum, r) => sum + (Number(r.totalBeds) || 0), 0);
     const availableBeds = Math.max(0, totalBeds - activeHostelers.length);
-    const hostelFeeCollected = (hostel?.fees || []).reduce((sum, f) => sum + (f.paidAmount || 0), 0);
-    const hostelFeePending = activeHostelers.reduce((sum, alloc) => {
-      const f = (hostel?.fees || []).find((x) => x.studentId === alloc.studentId);
-      const due = f?.annualDue ?? alloc.monthlyHostelFee * 12;
-      return sum + Math.max(0, due - (f?.discount ?? 0) - (f?.paidAmount ?? 0));
-    }, 0);
+    const hasEngineInsts = Array.isArray(hostel?.installments) && hostel!.installments!.length > 0;
+    const hostelFeeCollected = hasEngineInsts
+      ? Math.round(hostel!.installments!.reduce((sum, i) => sum + (i.paidAmount || 0), 0))
+      : (hostel?.fees || []).reduce((sum, f) => sum + (f.paidAmount || 0), 0);
+    const hostelFeePending = hasEngineInsts
+      ? Math.round(hostel!.installments!.reduce((sum, i) => sum + (i.pendingAmount || 0), 0))
+      : activeHostelers.reduce((sum, alloc) => {
+          const f = (hostel?.fees || []).find((x) => x.studentId === alloc.studentId);
+          const due = f?.annualDue ?? alloc.monthlyHostelFee * 12;
+          return sum + Math.max(0, due - (f?.discount ?? 0) - (f?.paidAmount ?? 0));
+        }, 0);
     const hostelExpenses = (hostel?.expenses || []).reduce((sum, e) => sum + (e.amount || 0), 0);
     const hostelTodayAtt = (hostel?.attendance || []).find((a) => a.date === today) || null;
     const hostelOpenComplaints = (hostel?.complaints || []).filter((c) => c.status !== 'Resolved');

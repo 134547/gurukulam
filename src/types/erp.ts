@@ -1,3 +1,14 @@
+import type {
+  HostelFeeAdjustment,
+  HostelFeeAuditLog,
+  HostelFeeRateChange,
+  HostelFeeReminder,
+  HostelFeeSettings,
+  HostelMonthlyInstallment,
+  HostelPaymentTransaction,
+  HostelStudentProfileExtra,
+} from './hostelFee';
+
 export type PermissionKey =
   | 'view'
   | 'add'
@@ -487,14 +498,18 @@ export interface HostelAllocation {
   section: string;
   rollNo: string;
   roomId: string;
+  hostelName?: string;
   wingBlock: string;
   roomNo: string;
   bedNo: string;
   monthlyHostelFee: number;
+  feeHistory?: HostelFeeRateChange[];
   admittedOn: string;
   guardianPhone: string;
   status: 'Active' | 'Vacated';
   vacatedOn?: string;
+  leavingReason?: string;
+  finalOutstandingOnLeave?: number;
   notes?: string;
   updatedBy: string;
   updatedAt: string;
@@ -625,6 +640,13 @@ export interface HostelModuleData {
   leaves: HostelLeaveRecord[];
   complaints: HostelComplaintRecord[];
   expenses: HostelExpenseRecord[];
+  profiles?: HostelStudentProfileExtra[];
+  installments?: HostelMonthlyInstallment[];
+  payments?: HostelPaymentTransaction[];
+  adjustments?: HostelFeeAdjustment[];
+  reminders?: HostelFeeReminder[];
+  auditLogs?: HostelFeeAuditLog[];
+  feeSettings?: HostelFeeSettings;
 }
 
 // ---------- APPROVAL WORKFLOW ENGINE ----------

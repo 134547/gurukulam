@@ -1,24 +1,37 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   BedDouble,
+  Bell,
+  BookOpen,
   Building2,
   CalendarCheck,
+  CalendarClock,
   CheckCircle2,
   Clock,
+  FileText,
+  History,
+  IdCard,
   IndianRupee,
+  LayoutDashboard,
+  LogOut,
   MessageSquareWarning,
   Plus,
   Receipt,
   Search,
+  Settings as SettingsIcon,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
   Utensils,
   X,
 } from 'lucide-react';
 import {
   AuthUser,
+  SchoolClass,
+  SchoolSettings,
   StudentRecord,
   todayIsoDate,
 } from '../types/school';
@@ -36,8 +49,14 @@ import {
   StaffAccountRecord,
 } from '../types/erp';
 import {
+  buildStudentHostelSummary,
+  roundMoney,
+  type HostelPaymentTransaction,
+} from '../types/hostelFee';
+import {
   deleteHostelRoomApi,
   recordHostelFeePaymentApi,
+  runHostelBillingSyncApi,
   saveHostelAllocationApi,
   saveHostelAttendanceApi,
   saveHostelComplaintApi,
@@ -47,16 +66,56 @@ import {
   saveHostelRoomApi,
   saveHostelVisitorApi,
 } from '../services/erpApiClient';
+import { HostelDashboardTab } from './hostel/HostelDashboardTab';
+import { HostelStudentProfileView } from './hostel/HostelStudentProfileView';
+import { HostelFeeLedgerView } from './hostel/HostelFeeLedgerView';
+import {
+  HostelAddStudentView,
+  HostelAdmissionLeavingView,
+  HostelStudentListView,
+} from './hostel/HostelStudentsAndAdmission';
+import {
+  HostelCollectFeeView,
+  HostelDueOverdueView,
+  HostelMonthlyInstallmentsView,
+  HostelPaymentHistoryView,
+  HostelRemindersView,
+} from './hostel/HostelFeeOperations';
+import {
+  HostelReportsView,
+  HostelSettingsView,
+} from './hostel/HostelReportsAndSettings';
+import { HostelReceiptModal } from './hostel/HostelReceiptModal';
 
 interface HostelManagementViewProps {
   authUser: AuthUser;
   hostel: HostelModuleData;
   students: StudentRecord[];
   staffAccounts: StaffAccountRecord[];
+  classes?: SchoolClass[];
+  settings?: SchoolSettings;
   onRefreshData: () => Promise<void>;
 }
 
-type HostelTab = 'rooms' | 'allocations' | 'attendance' | 'fees-expenses' | 'operations';
+type HostelTab =
+  | 'dashboard'
+  | 'students'
+  | 'add-student'
+  | 'profiles'
+  | 'collect-fee'
+  | 'ledger'
+  | 'installments'
+  | 'due-overdue'
+  | 'reminders'
+  | 'payment-history'
+  | 'reports'
+  | 'settings'
+  | 'rooms'
+  | 'admission-leaving'
+  | 'allocations'
+  | 'attendance'
+  | 'fees-expenses'
+  | 'operations';
 type OpsSubTab = 'meals' | 'visitors' | 'leaves' | 'complaints';
 
 const ROOM_TYPES: HostelRoom['roomType'][] = ['Boys', 'Girls', 'Junior', 'Senior', 'Staff'];
@@ -87,14 +146,40 @@ export const HostelManagementView: React.FC<HostelManagementViewProps> = ({
   hostel,
   students,
   staffAccounts,
+  classes = [],
+  settings,
   onRefreshData,
 }) => {
   const canManageHostel = hasUserPermission(authUser, 'manage_hostel');
   const canMarkAttendance = hasUserPermission(authUser, 'mark_attendance') || canManageHostel;
   const canDelete = hasUserPermission(authUser, 'delete') || authUser.role === 'super_admin' || authUser.isDirectorOrPrincipal;
 
-  const [tab, setTab] = useState<HostelTab>('rooms');
+  const effectiveSettings: SchoolSettings = settings || {
+    id: 'default',
+    ownerId: 'system',
+    schoolName: 'Swami Vivekanand Gurukulam Residential School',
+    shortName: 'S.V.N Gurukulam',
+    motto: 'Knowledge, Discipline & Character',
+    affiliationNo: '',
+    address: 'Chainpur, Palamu, Jharkhand',
+    defaultSession: '2026-27',
+    defaultExam: 'Annual Examination',
+    passPercentage: 33,
+    attendanceStartTime: '08:00',
+    attendanceEndTime: '14:00',
+    attendanceTimeEnabled: false,
+    seeded: true,
+  };
+
+  const [tab, setTab] = useState<HostelTab>('dashboard');
   const [opsSubTab, setOpsSubTab] = useState<OpsSubTab>('meals');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [syncingBilling, setSyncingBilling] = useState(false);
+  const [activeReceipt, setActiveReceipt] = useState<{
+    tx: HostelPaymentTransaction;
+    photo?: string;
+    phone?: string;
+  } | null>(null);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -239,21 +324,63 @@ export const HostelManagementView: React.FC<HostelManagementViewProps> = ({
     return map;
   }, [hostel.fees]);
 
-  // Summary Metrics
+  // Build live StudentHostelSummary list across all unique hostel students (Active + Historical)
+  const studentSummaries = useMemo(() => {
+    const today = todayIsoDate();
+    const uniqueIds = Array.from(new Set((hostel.allocations || []).map((a) => a.studentId)));
+    return uniqueIds
+      .map((sid) => buildStudentHostelSummary(sid, hostel, studentById.get(sid), today))
+      .sort((a, b) => {
+        // Active first, then highest pending
+        if (Boolean(a.activeAllocation) !== Boolean(b.activeAllocation)) {
+          return a.activeAllocation ? -1 : 1;
+        }
+        return b.totalPending - a.totalPending;
+      });
+  }, [hostel, studentById]);
+
+  const handleRunBillingSync = async () => {
+    setSyncingBilling(true);
+    try {
+      const res = await runHostelBillingSyncApi(todayIsoDate());
+      await onRefreshData();
+      setNotice({
+        type: 'success',
+        text:
+          res.newlyGeneratedCount > 0
+            ? `Auto-billing synced! Generated ${res.newlyGeneratedCount} new monthly installment(s).`
+            : 'All student admission-date monthly billing cycles are already up to date.',
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to sync monthly billing.',
+      });
+    } finally {
+      setSyncingBilling(false);
+    }
+  };
+
+  // Summary Metrics (live from automated billing engine with legacy fallback)
   const stats = useMemo(() => {
     const totalBeds = hostel.rooms
       .filter((r) => r.status === 'Active')
       .reduce((sum, r) => sum + (Number(r.totalBeds) || 0), 0);
     const occupiedBeds = activeAllocations.length;
     const availableBeds = Math.max(0, totalBeds - occupiedBeds);
-    const totalFeeCollected = hostel.fees.reduce((sum, f) => sum + (f.paidAmount || 0), 0);
-    const totalPendingFee = activeAllocations.reduce((sum, alloc) => {
-      const feeRec = feeByStudentId.get(alloc.studentId);
-      const annualDue = feeRec?.annualDue ?? (alloc.monthlyHostelFee || 0) * 12;
-      const discount = feeRec?.discount ?? 0;
-      const paid = feeRec?.paidAmount ?? 0;
-      return sum + Math.max(0, annualDue - discount - paid);
-    }, 0);
+    const hasEngineData = Array.isArray(hostel.installments) && hostel.installments.length > 0;
+    const totalFeeCollected = hasEngineData
+      ? roundMoney((hostel.installments || []).reduce((sum, i) => sum + i.paidAmount, 0))
+      : hostel.fees.reduce((sum, f) => sum + (f.paidAmount || 0), 0);
+    const totalPendingFee = hasEngineData
+      ? roundMoney((hostel.installments || []).reduce((sum, i) => sum + i.pendingAmount, 0))
+      : activeAllocations.reduce((sum, alloc) => {
+          const feeRec = feeByStudentId.get(alloc.studentId);
+          const annualDue = feeRec?.annualDue ?? (alloc.monthlyHostelFee || 0) * 12;
+          const discount = feeRec?.discount ?? 0;
+          const paid = feeRec?.paidAmount ?? 0;
+          return sum + Math.max(0, annualDue - discount - paid);
+        }, 0);
     const totalExpenses = hostel.expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
     const openComplaints = hostel.complaints.filter((c) => c.status !== 'Resolved').length;
     const todayAtt = hostel.attendance.find((a) => a.date === todayIsoDate());
@@ -740,7 +867,7 @@ export const HostelManagementView: React.FC<HostelManagementViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={openNewAllocation}
+              onClick={() => setTab('add-student')}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
             >
               <BedDouble className="w-4 h-4 text-[#e5a91f]" />
@@ -820,36 +947,225 @@ export const HostelManagementView: React.FC<HostelManagementViewProps> = ({
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {(
-          [
-            { id: 'rooms', label: `Rooms & Beds (${hostel.rooms.length})`, icon: BedDouble },
-            { id: 'allocations', label: `Student Allocations (${activeAllocations.length})`, icon: Users },
-            { id: 'attendance', label: 'Hostel Attendance', icon: CalendarCheck },
-            { id: 'fees-expenses', label: 'Hostel Fees & Expenses', icon: IndianRupee },
-            { id: 'operations', label: 'Mess, Visitors, Leave & Complaints', icon: Utensils },
-          ] as Array<{ id: HostelTab; label: string; icon: React.ComponentType<{ className?: string }> }>
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                active
-                  ? 'bg-[#0b245b] text-white'
-                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Icon className={`w-4 h-4 ${active ? 'text-[#e5a91f]' : 'text-slate-500'}`} />
-              {item.label}
-            </button>
-          );
-        })}
+      {/* 14-Section Hostel Management + Operations Navigation */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 print:hidden">
+        <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#0b245b] px-1">
+          Hostel Management &amp; Automated Fee Portal
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { id: 'dashboard', label: 'Hostel Dashboard', icon: LayoutDashboard },
+              { id: 'students', label: `Hostel Students (${activeAllocations.length})`, icon: Users },
+              { id: 'add-student', label: 'Add Hostel Student', icon: UserPlus },
+              { id: 'profiles', label: 'Student Profiles', icon: IdCard },
+              { id: 'collect-fee', label: 'Fee Collection', icon: IndianRupee },
+              { id: 'ledger', label: 'Fee Ledger (Khata)', icon: BookOpen },
+              { id: 'installments', label: 'Monthly Installments', icon: CalendarClock },
+              { id: 'due-overdue', label: 'Due & Overdue Fees', icon: AlertTriangle },
+              { id: 'reminders', label: 'Fee Reminders', icon: Bell },
+              { id: 'payment-history', label: 'Payment History', icon: History },
+              { id: 'reports', label: 'Hostel Reports', icon: BarChart3 },
+              { id: 'settings', label: 'Hostel Fee Settings', icon: SettingsIcon },
+              { id: 'rooms', label: `Hostel Rooms (${hostel.rooms.length})`, icon: BedDouble },
+              { id: 'admission-leaving', label: 'Admission & Leaving', icon: LogOut },
+              { id: 'attendance', label: 'Roll Call Attendance', icon: CalendarCheck },
+              { id: 'fees-expenses', label: 'Hostel Expenses', icon: FileText },
+              { id: 'operations', label: 'Mess, Visitors & Complaints', icon: Utensils },
+            ] as Array<{ id: HostelTab; label: string; icon: React.ComponentType<{ className?: string }> }>
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#0b245b] text-white shadow-sm'
+                    : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#e5a91f]' : 'text-slate-500'}`} />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
+
+      {/* NEW 14-SECTION HOSTEL FEE & DIGITAL PROFILE VIEWS */}
+      {tab === 'dashboard' && (
+        <HostelDashboardTab
+          hostel={hostel}
+          summaries={studentSummaries}
+          syncingBilling={syncingBilling}
+          onRunBillingSync={handleRunBillingSync}
+          onNavigateSection={(sec) => setTab(sec as HostelTab)}
+        />
+      )}
+
+      {tab === 'students' && (
+        <HostelStudentListView
+          summaries={studentSummaries}
+          hostel={hostel}
+          classes={classes}
+          settings={effectiveSettings}
+          onViewProfile={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('profiles');
+          }}
+          onOpenLedger={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('ledger');
+          }}
+          onCollectFee={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('collect-fee');
+          }}
+          onGoAddStudent={() => setTab('add-student')}
+        />
+      )}
+
+      {tab === 'add-student' && (
+        <HostelAddStudentView
+          hostel={hostel}
+          students={students}
+          classes={classes}
+          settings={effectiveSettings}
+          onRefreshData={onRefreshData}
+          onReceiptGenerated={(tx, photo, phone) => setActiveReceipt({ tx, photo, phone })}
+          onAdmitSuccess={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('profiles');
+          }}
+        />
+      )}
+
+      {tab === 'profiles' && (
+        <HostelStudentProfileView
+          authUser={authUser}
+          summaries={studentSummaries}
+          selectedStudentId={selectedStudentId}
+          onSelectStudent={setSelectedStudentId}
+          classes={classes}
+          settings={effectiveSettings}
+          onOpenLedger={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('ledger');
+          }}
+          onOpenCollectFee={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('collect-fee');
+          }}
+          onRefreshData={onRefreshData}
+        />
+      )}
+
+      {tab === 'collect-fee' && (
+        <HostelCollectFeeView
+          hostel={hostel}
+          summaries={studentSummaries}
+          selectedStudentId={selectedStudentId}
+          onSelectStudent={setSelectedStudentId}
+          onReceiptGenerated={(tx, photo, phone) => setActiveReceipt({ tx, photo, phone })}
+          onRefreshData={onRefreshData}
+        />
+      )}
+
+      {tab === 'ledger' && (
+        <HostelFeeLedgerView
+          authUser={authUser}
+          summaries={studentSummaries}
+          selectedStudentId={selectedStudentId}
+          onSelectStudent={setSelectedStudentId}
+          settings={effectiveSettings}
+          onOpenCollectFee={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('collect-fee');
+          }}
+          onOpenReceipt={(tx, photo, phone) => setActiveReceipt({ tx, photo, phone })}
+          onRefreshData={onRefreshData}
+        />
+      )}
+
+      {tab === 'installments' && (
+        <HostelMonthlyInstallmentsView
+          hostel={hostel}
+          summaries={studentSummaries}
+          syncingBilling={syncingBilling}
+          onRunBillingSync={handleRunBillingSync}
+          onCollectFee={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('collect-fee');
+          }}
+        />
+      )}
+
+      {tab === 'due-overdue' && (
+        <HostelDueOverdueView
+          hostel={hostel}
+          summaries={studentSummaries}
+          onCollectFee={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('collect-fee');
+          }}
+          onGoReminder={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('reminders');
+          }}
+        />
+      )}
+
+      {tab === 'reminders' && (
+        <HostelRemindersView
+          hostel={hostel}
+          summaries={studentSummaries}
+          selectedStudentId={selectedStudentId}
+          onSelectStudent={setSelectedStudentId}
+          settings={effectiveSettings}
+          onRefreshData={onRefreshData}
+        />
+      )}
+
+      {tab === 'payment-history' && (
+        <HostelPaymentHistoryView
+          hostel={hostel}
+          summaries={studentSummaries}
+          onOpenReceipt={(tx, photo, phone) => setActiveReceipt({ tx, photo, phone })}
+        />
+      )}
+
+      {tab === 'reports' && (
+        <HostelReportsView
+          hostel={hostel}
+          summaries={studentSummaries}
+          classes={classes}
+          settings={effectiveSettings}
+        />
+      )}
+
+      {tab === 'settings' && (
+        <HostelSettingsView
+          authUser={authUser}
+          hostel={hostel}
+          onRefreshData={onRefreshData}
+        />
+      )}
+
+      {tab === 'admission-leaving' && (
+        <HostelAdmissionLeavingView
+          authUser={authUser}
+          hostel={hostel}
+          summaries={studentSummaries}
+          onRefreshData={onRefreshData}
+          onOpenLedger={(sid) => {
+            setSelectedStudentId(sid);
+            setTab('ledger');
+          }}
+        />
+      )}
 
       {/* TAB 1: ROOMS & BEDS */}
       {tab === 'rooms' && (
@@ -2106,6 +2422,15 @@ export const HostelManagementView: React.FC<HostelManagementViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Printable & PDF-Downloadable Official Hostel Payment Receipt Modal */}
+      <HostelReceiptModal
+        transaction={activeReceipt?.tx || null}
+        settings={effectiveSettings}
+        studentPhotoDataUrl={activeReceipt?.photo}
+        guardianPhone={activeReceipt?.phone}
+        onClose={() => setActiveReceipt(null)}
+      />
     </div>
   );
 };

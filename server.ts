@@ -2,6 +2,7 @@ import 'dotenv/config';
 import path from 'path';
 import express from 'express';
 import { apiApp } from './src/server/apiApp.ts';
+import { startHostelBillingScheduler } from './src/db/erpRepo.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -78,6 +79,7 @@ export class ErrorOverlay extends HTMLElement {}
 
   apiApp.listen(PORT, '0.0.0.0', () => {
     console.log(`SV Gurukulam Server running on http://0.0.0.0:${PORT}`);
+    startHostelBillingScheduler();
   });
 }
 

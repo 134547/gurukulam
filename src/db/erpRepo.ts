@@ -37,7 +37,11 @@ import {
   isSuperDesignation,
   PRESET_ROLE_DEFINITIONS,
 } from '../types/erp.ts';
-import { sanitizeStr } from '../types/school.ts';
+import { sanitizeStr, todayIsoDate } from '../types/school.ts';
+import {
+  DEFAULT_HOSTEL_FEE_SETTINGS,
+  syncHostelBillingEngine,
+} from '../types/hostelFee.ts';
 
 export interface StoredStaffAccount extends StaffAccountRecord {
   passwordHash: string;
@@ -490,13 +494,20 @@ export function createEmptyHostelData(): HostelModuleData {
     leaves: [],
     complaints: [],
     expenses: [],
+    profiles: [],
+    installments: [],
+    payments: [],
+    adjustments: [],
+    reminders: [],
+    auditLogs: [],
+    feeSettings: { ...DEFAULT_HOSTEL_FEE_SETTINGS },
   };
 }
 
-export async function getHostelData(): Promise<HostelModuleData> {
+async function readRawHostelData(): Promise<HostelModuleData> {
   const raw = await readJsonFromStorage<Partial<HostelModuleData>>(PATHS.hostel, {});
   const empty = createEmptyHostelData();
-  const data: HostelModuleData = {
+  return {
     rooms: Array.isArray(raw.rooms) ? raw.rooms : empty.rooms,
     allocations: Array.isArray(raw.allocations) ? raw.allocations : empty.allocations,
     attendance: Array.isArray(raw.attendance) ? raw.attendance : empty.attendance,
@@ -506,19 +517,101 @@ export async function getHostelData(): Promise<HostelModuleData> {
     leaves: Array.isArray(raw.leaves) ? raw.leaves : empty.leaves,
     complaints: Array.isArray(raw.complaints) ? raw.complaints : empty.complaints,
     expenses: Array.isArray(raw.expenses) ? raw.expenses : empty.expenses,
+    profiles: Array.isArray(raw.profiles) ? raw.profiles : [],
+    installments: Array.isArray(raw.installments) ? raw.installments : [],
+    payments: Array.isArray(raw.payments) ? raw.payments : [],
+    adjustments: Array.isArray(raw.adjustments) ? raw.adjustments : [],
+    reminders: Array.isArray(raw.reminders) ? raw.reminders : [],
+    auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs : [],
+    feeSettings: {
+      ...DEFAULT_HOSTEL_FEE_SETTINGS,
+      ...(raw.feeSettings || {}),
+    },
   };
-  return data;
+}
+
+export async function getHostelData(): Promise<HostelModuleData> {
+  const data = await readRawHostelData();
+  const today = todayIsoDate();
+  const synced = syncHostelBillingEngine(data, today, 'Auto Billing Engine');
+  const nextData: HostelModuleData = {
+    ...data,
+    installments: synced.installments,
+  };
+  if (synced.newlyGeneratedCount > 0) {
+    // Persist newly generated monthly cycles asynchronously so reads stay fast & durable
+    void runAutomaticHostelBilling(today, 'Auto Billing Engine').catch(() => {});
+  }
+  return nextData;
 }
 
 export async function mutateHostelData<T>(
   mutator: (current: HostelModuleData) => { next: HostelModuleData; result: T }
 ): Promise<T> {
   return enqueueWrite('hostel', async () => {
-    const current = await getHostelData();
+    const current = await readRawHostelData();
     const { next, result } = mutator(current);
     await writeJsonToStorage(PATHS.hostel, next);
     return result;
   });
+}
+
+export async function runAutomaticHostelBilling(
+  asOfDateIso = todayIsoDate(),
+  triggeredBy = 'Scheduled Billing Job'
+): Promise<{ hostel: HostelModuleData; newlyGeneratedCount: number; changed: boolean }> {
+  return enqueueWrite('hostel', async () => {
+    const current = await readRawHostelData();
+    const synced = syncHostelBillingEngine(current, asOfDateIso, triggeredBy);
+    let auditLogs = Array.isArray(current.auditLogs) ? [...current.auditLogs] : [];
+    if (synced.newlyGeneratedCount > 0) {
+      auditLogs = [
+        {
+          id: makeSafeId('haud'),
+          action: 'Auto-Generated Monthly Installments',
+          details: `Generated ${synced.newlyGeneratedCount} monthly hostel fee installment(s) up to ${asOfDateIso}.`,
+          actorName: triggeredBy,
+          actorDesignation: 'System Billing Engine',
+          timestamp: nowLabel(),
+        },
+        ...auditLogs,
+      ].slice(0, 600);
+    }
+    const next: HostelModuleData = {
+      ...current,
+      installments: synced.installments,
+      auditLogs,
+    };
+    if (synced.changed || synced.newlyGeneratedCount > 0) {
+      await writeJsonToStorage(PATHS.hostel, next);
+    }
+    return {
+      hostel: next,
+      newlyGeneratedCount: synced.newlyGeneratedCount,
+      changed: synced.changed,
+    };
+  });
+}
+
+let billingSchedulerStarted = false;
+export function startHostelBillingScheduler(): void {
+  if (billingSchedulerStarted) return;
+  billingSchedulerStarted = true;
+  // Run once shortly after server startup
+  const bootTimer = setTimeout(() => {
+    void runAutomaticHostelBilling(todayIsoDate(), 'Auto Startup Billing').catch((err) => {
+      console.error('Hostel startup billing warning:', err);
+    });
+  }, 5000);
+  if (typeof bootTimer.unref === 'function') bootTimer.unref();
+
+  // Re-run automatically every 30 minutes even when no browser is open
+  const interval = setInterval(() => {
+    void runAutomaticHostelBilling(todayIsoDate(), 'Scheduled Background Billing').catch((err) => {
+      console.error('Hostel scheduled billing warning:', err);
+    });
+  }, 30 * 60 * 1000);
+  if (typeof interval.unref === 'function') interval.unref();
 }
 
 export async function mirrorHostelAllocationToSql(alloc: HostelAllocation): Promise<void> {

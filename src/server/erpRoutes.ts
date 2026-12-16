@@ -1,5 +1,5 @@
 import type { Express, NextFunction, Request, Response } from 'express';
-import type { AuthUser, TeacherRecord } from '../types/school.ts';
+import type { AuthUser, StudentRecord, TeacherRecord } from '../types/school.ts';
 import { clampNum, normalizeClassName, sanitizeStr, todayIsoDate } from '../types/school.ts';
 import type {
   ApprovalActionType,
@@ -17,6 +17,7 @@ import type {
   HostelFeePayment,
   HostelLeaveRecord,
   HostelMealRecord,
+  HostelModuleData,
   HostelRoom,
   HostelVisitorRecord,
   PermissionKey,
@@ -32,6 +33,21 @@ import {
   SCHOOL_WEEK_DAYS,
 } from '../types/erp.ts';
 import {
+  DEFAULT_HOSTEL_FEE_SETTINGS,
+  isValidIsoDate,
+  roundMoney,
+  syncHostelBillingEngine,
+  type HostelFeeAdjustment,
+  type HostelFeeAuditLog,
+  type HostelFeeReminder,
+  type HostelFeeSettings,
+  type HostelPaymentAllocation,
+  type HostelPaymentMethod,
+  type HostelPaymentTransaction,
+  type HostelStudentDocument,
+  type HostelStudentProfileExtra,
+} from '../types/hostelFee.ts';
+import {
   appendActivityLog,
   getStudentAttendanceById,
   getStudentById,
@@ -39,9 +55,11 @@ import {
   getUserByUsername,
   hashPassword,
   listStudentAttendance,
+  listStudents,
   listTeachers,
   makeSafeId,
   nowLabel,
+  upsertStudent,
   upsertStudentAttendance,
   upsertTeacher,
   upsertTeacherAttendanceRecord,
@@ -68,6 +86,7 @@ import {
   mirrorHostelAllocationToSql,
   mutateHostelData,
   recordHostelFeePaymentRepo,
+  runAutomaticHostelBilling,
   saveApprovalRules,
   saveStaffAccount,
   type StoredStaffAccount,
@@ -96,9 +115,41 @@ export interface ErpRoutesDeps {
 function sanitizeImageDataUrl(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) return '';
-  if (s.length > 480_000) return '';
+  if (s.length > 900_000) return '';
   if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return '';
   return s;
+}
+
+function sanitizeHostelDocumentDataUrl(raw: unknown): { dataUrl: string; mimeType: string } | null {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s || s.length > 3_500_000) return null;
+  const match = s.match(/^data:(image\/(?:jpeg|jpg|png)|application\/pdf);base64,[A-Za-z0-9+/=]+$/i);
+  if (!match) return null;
+  return { dataUrl: s, mimeType: match[1].toLowerCase() };
+}
+
+function makeHostelAudit(
+  actor: AuthUser,
+  action: string,
+  details: string,
+  student?: { id: string; name: string }
+): HostelFeeAuditLog {
+  return {
+    id: makeSafeId('haud'),
+    action,
+    studentId: student?.id,
+    studentName: student?.name,
+    details,
+    actorName: actor.name,
+    actorDesignation: actor.designation || (actor.role === 'super_admin' ? 'Admin' : 'Staff'),
+    timestamp: nowLabel(),
+  };
+}
+
+function sanitizePaymentMethod(raw: unknown): HostelPaymentMethod {
+  const s = String(raw || '').trim();
+  if (s === 'Cash' || s === 'UPI' || s === 'Bank Transfer' || s === 'Other') return s;
+  return 'Cash';
 }
 
 function sanitizeAmount(raw: unknown): number {
@@ -1364,6 +1415,1283 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json({ expense });
     } catch (err) {
       sendRouteError(res, 'POST /api/hostel/expenses', err);
+    }
+  });
+
+  // ========================================================================
+  // 4B. ADVANCED HOSTEL FEE ENGINE, DIGITAL PROFILES, KHATA & RECEIPTS
+  // ========================================================================
+
+  app.post('/api/hostel/billing/run', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!hasUserPermission(actor, 'manage_hostel') && !hasUserPermission(actor, 'manage_fees')) {
+        res.status(403).json({ error: 'Hostel or Fee permission is required.' });
+        return;
+      }
+      const rawDate = String(req.body?.asOfDate || '').trim();
+      const asOfIso = isValidIsoDate(rawDate) ? rawDate : todayIsoDate();
+      const outcome = await runAutomaticHostelBilling(asOfIso, `${actor.name} (Manual Sync)`);
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/hostel/billing/run', err);
+    }
+  });
+
+  app.post(
+    '/api/hostel/admit',
+    requireAuth,
+    requirePermission('manage_hostel'),
+    async (req: AuthedErpRequest, res) => {
+      try {
+        const actor = req.authUser!;
+        const body = req.body ?? {};
+        const mode: 'existing' | 'new' = body.mode === 'new' ? 'new' : 'existing';
+        const today = todayIsoDate();
+        const admittedOn = isValidIsoDate(String(body.admittedOn || ''))
+          ? String(body.admittedOn)
+          : today;
+
+        // 1. Resolve or create student in the SINGLE common StudentRecord table (NO duplicate students!)
+        let student: StudentRecord | null = null;
+        if (mode === 'existing') {
+          const studentId = sanitizeStr(String(body.studentId || ''), 120);
+          if (!studentId) {
+            res.status(400).json({ error: 'Please select an existing school student.' });
+            return;
+          }
+          student = await getStudentById(studentId);
+          if (!student) {
+            res.status(404).json({ error: 'Selected student not found in Common Student Database.' });
+            return;
+          }
+        } else {
+          const name = sanitizeStr(String(body.studentName || ''), 120);
+          const className = normalizeClassName(String(body.className || 'CLASS 1'));
+          const section = sanitizeStr(String(body.section || 'A'), 10).toUpperCase() || 'A';
+          const fatherName = sanitizeStr(String(body.fatherName || ''), 120);
+          const motherName = sanitizeStr(String(body.motherName || ''), 120);
+          const phone = sanitizeStr(String(body.phone || ''), 30);
+          const admissionNo = sanitizeStr(String(body.admissionNo || ''), 40);
+          if (!name) {
+            res.status(400).json({ error: 'Student Full Name is required.' });
+            return;
+          }
+
+          // Duplicate guard against existing Common Student Database
+          const allStudents = await listStudents();
+          const matchedExisting = allStudents.find(
+            (s) =>
+              (admissionNo && s.admissionNo && s.admissionNo.toLowerCase() === admissionNo.toLowerCase()) ||
+              (s.name.trim().toLowerCase() === name.toLowerCase() &&
+                normalizeClassName(s.className) === className &&
+                fatherName &&
+                s.fatherName.trim().toLowerCase() === fatherName.toLowerCase())
+          );
+
+          if (matchedExisting) {
+            student = matchedExisting;
+          } else {
+            const stamp = nowLabel();
+            const generatedAdm =
+              admissionNo || `SVN-${new Date().getFullYear()}-${String(allStudents.length + 101).padStart(3, '0')}`;
+            const classCount = allStudents.filter(
+              (s) => normalizeClassName(s.className) === className && (s.section || 'A') === section
+            ).length;
+            const newRec: StudentRecord = {
+              id: makeSafeId('stu'),
+              ownerId: actor.id,
+              name,
+              className,
+              section,
+              rollNo: sanitizeStr(String(body.rollNo || String(classCount + 1)), 20),
+              admissionNo: generatedAdm,
+              fatherName,
+              motherName,
+              phone,
+              gender:
+                body.gender === 'Female' ? 'Female' : body.gender === 'Other' ? 'Other' : 'Male',
+              session: sanitizeStr(String(body.academicYear || '2026-27'), 20) || '2026-27',
+              status: 'Active',
+              createdAt: stamp,
+              updatedAt: stamp,
+            };
+            student = await upsertStudent(newRec);
+          }
+        }
+
+        // 2. Validate Room / Hostel selection & active duplicate check
+        const currentHostel = await getHostelData();
+        const existingActive = currentHostel.allocations.find(
+          (a) => a.studentId === student!.id && a.status === 'Active'
+        );
+        if (existingActive) {
+          res.status(409).json({
+            error: `${student.name} already has an active hostel admission (Room ${existingActive.roomNo}). Record Leaving first to readmit.`,
+          });
+          return;
+        }
+
+        const roomId = sanitizeStr(String(body.roomId || ''), 80);
+        const room = currentHostel.rooms.find((r) => r.id === roomId) || null;
+        if (room) {
+          const occupied = currentHostel.allocations.filter(
+            (a) => a.roomId === room.id && a.status === 'Active'
+          ).length;
+          if (occupied >= room.totalBeds) {
+            res.status(400).json({
+              error: `Room ${room.roomNo} is already full (${room.totalBeds}/${room.totalBeds} beds).`,
+            });
+            return;
+          }
+        }
+
+        const feeSettings: HostelFeeSettings = {
+          ...DEFAULT_HOSTEL_FEE_SETTINGS,
+          ...(currentHostel.feeSettings || {}),
+        };
+        const monthlyHostelFee =
+          body.monthlyHostelFee !== undefined && body.monthlyHostelFee !== ''
+            ? sanitizeAmount(body.monthlyHostelFee)
+            : room?.monthlyFee || feeSettings.defaultMonthlyFee;
+
+        const hostelName = sanitizeStr(
+          String(body.hostelName || room?.wingBlock || 'S.V.N Gurukulam Hostel'),
+          80
+        );
+        const roomNo = sanitizeStr(String(body.roomNo || room?.roomNo || 'General'), 40);
+        const bedNo = sanitizeStr(String(body.bedNo || 'Bed 1'), 30) || 'Bed 1';
+
+        const allocation: HostelAllocation = {
+          id: makeSafeId('hal'),
+          studentId: student.id,
+          studentName: student.name,
+          className: student.className,
+          section: student.section,
+          rollNo: student.rollNo,
+          roomId: room?.id || makeSafeId('hrm_ref'),
+          hostelName,
+          wingBlock: room?.wingBlock || hostelName,
+          roomNo,
+          bedNo,
+          monthlyHostelFee,
+          feeHistory: [
+            {
+              monthlyFee: monthlyHostelFee,
+              effectiveDate: admittedOn,
+              note: 'Hostel Admission Monthly Fee',
+              updatedBy: actor.name,
+              updatedAt: nowLabel(),
+            },
+          ],
+          admittedOn,
+          guardianPhone: sanitizeStr(String(body.parentMobile || body.guardianPhone || student.phone || ''), 30),
+          status: 'Active',
+          notes: sanitizeStr(String(body.notes || ''), 300),
+          updatedBy: actor.name,
+          updatedAt: nowLabel(),
+        };
+
+        const photoDataUrl = sanitizeImageDataUrl(body.photoDataUrl);
+        const initialDocRaw = body.admissionDocument;
+        const parsedDoc =
+          initialDocRaw && typeof initialDocRaw === 'object'
+            ? sanitizeHostelDocumentDataUrl((initialDocRaw as Record<string, unknown>).dataUrl)
+            : null;
+        const initialDoc: HostelStudentDocument | null = parsedDoc
+          ? {
+              id: makeSafeId('hdoc'),
+              title: sanitizeStr(String((initialDocRaw as Record<string, unknown>).title || 'Admission Form'), 100),
+              category: 'Admission Document',
+              fileName: sanitizeStr(String((initialDocRaw as Record<string, unknown>).fileName || 'admission-doc'), 120),
+              mimeType: parsedDoc.mimeType,
+              sizeBytes: Math.round((parsedDoc.dataUrl.length * 3) / 4),
+              dataUrl: parsedDoc.dataUrl,
+              uploadedBy: actor.name,
+              uploadedAt: nowLabel(),
+            }
+          : null;
+
+        const initialPayAmount = sanitizeAmount(body.initialPaymentAmount);
+        const initialPayMethod = sanitizePaymentMethod(body.initialPaymentMethod);
+        const initialPayRef = sanitizeStr(String(body.initialPaymentRef || ''), 80);
+
+        const result = await mutateHostelData((cur) => {
+          const settingsNow: HostelFeeSettings = {
+            ...DEFAULT_HOSTEL_FEE_SETTINGS,
+            ...(cur.feeSettings || {}),
+          };
+          const allocations = [allocation, ...cur.allocations];
+          const profiles = [...(cur.profiles || [])];
+          const pIdx = profiles.findIndex((p) => p.studentId === student!.id);
+          const existingProfile = pIdx >= 0 ? profiles[pIdx] : undefined;
+          const nextProfile: HostelStudentProfileExtra = {
+            ...(existingProfile || { studentId: student!.id, documents: [] }),
+            studentId: student!.id,
+            photoDataUrl: photoDataUrl || existingProfile?.photoDataUrl || '',
+            dob: sanitizeStr(String(body.dob || existingProfile?.dob || ''), 20),
+            bloodGroup: sanitizeStr(String(body.bloodGroup || existingProfile?.bloodGroup || ''), 12),
+            admissionDate: sanitizeStr(String(body.schoolAdmissionDate || existingProfile?.admissionDate || admittedOn), 20),
+            studentPhone: sanitizeStr(String(body.studentPhone || existingProfile?.studentPhone || ''), 30),
+            address: sanitizeStr(String(body.address || existingProfile?.address || ''), 300),
+            state: sanitizeStr(String(body.state || existingProfile?.state || ''), 80),
+            district: sanitizeStr(String(body.district || existingProfile?.district || ''), 80),
+            villageCity: sanitizeStr(String(body.villageCity || existingProfile?.villageCity || ''), 80),
+            guardianName: sanitizeStr(String(body.guardianName || existingProfile?.guardianName || ''), 120),
+            altPhone: sanitizeStr(String(body.altPhone || existingProfile?.altPhone || ''), 30),
+            emergencyPhone: sanitizeStr(String(body.emergencyPhone || existingProfile?.emergencyPhone || ''), 30),
+            parentAddress: sanitizeStr(String(body.parentAddress || existingProfile?.parentAddress || ''), 300),
+            academicYear: sanitizeStr(String(body.academicYear || existingProfile?.academicYear || student!.session || '2026-27'), 20),
+            documents: initialDoc
+              ? [initialDoc, ...(existingProfile?.documents || [])].slice(0, 30)
+              : existingProfile?.documents || [],
+            updatedBy: actor.name,
+            updatedAt: nowLabel(),
+          };
+          if (pIdx >= 0) profiles[pIdx] = nextProfile;
+          else profiles.push(nextProfile);
+
+          // Step A: Sync billing immediately so admission cycle installment(s) exist
+          const preHostel = { ...cur, allocations, profiles, feeSettings: settingsNow };
+          const preSync = syncHostelBillingEngine(preHostel, today, actor.name);
+          let installments = preSync.installments;
+          let payments = [...(cur.payments || [])];
+          let nextSettings = { ...settingsNow };
+          let initialReceipt: HostelPaymentTransaction | null = null;
+          let fees = [...cur.fees];
+          const auditLogs = [
+            makeHostelAudit(
+              actor,
+              'Hostel Admission',
+              `Admitted ${student!.name} (${student!.admissionNo}) to ${hostelName} Room ${roomNo} (${bedNo}) on ${admittedOn} @ ₹${monthlyHostelFee}/mo.`,
+              { id: student!.id, name: student!.name }
+            ),
+            ...(cur.auditLogs || []),
+          ];
+
+          // Step B: Optional initial payment on admission
+          if (initialPayAmount > 0) {
+            const stuInsts = installments
+              .filter((i) => i.studentId === student!.id && i.pendingAmount > 0)
+              .sort((a, b) => a.periodStart.localeCompare(b.periodStart) || a.cycleIndex - b.cycleIndex);
+
+            const totalDueBefore = roundMoney(stuInsts.reduce((s, i) => s + i.pendingAmount, 0));
+            const totalFeeSnap = roundMoney(
+              installments
+                .filter((i) => i.studentId === student!.id)
+                .reduce((s, i) => s + i.netAmount, 0)
+            );
+            const allocList: HostelPaymentAllocation[] = [];
+            let rem = initialPayAmount;
+            for (const inst of stuInsts) {
+              if (rem <= 0) break;
+              const take = roundMoney(Math.min(rem, inst.pendingAmount));
+              if (take > 0) {
+                allocList.push({
+                  installmentId: inst.id,
+                  monthLabel: inst.monthLabel,
+                  amountAllocated: take,
+                });
+                rem = roundMoney(rem - take);
+              }
+            }
+            if (rem > 0 && stuInsts.length > 0) {
+              // Overpayment/advance allocated onto latest installment if needed
+              allocList[allocList.length - 1].amountAllocated = roundMoney(
+                allocList[allocList.length - 1].amountAllocated + rem
+              );
+            }
+
+            const year = today.slice(0, 4);
+            const seq = Math.max(1, Number(nextSettings.receiptNextNumber) || 1001);
+            const receiptNo = `${nextSettings.receiptPrefix || 'SVN-HST'}-${year}-${seq}`;
+            nextSettings = { ...nextSettings, receiptNextNumber: seq + 1 };
+
+            initialReceipt = {
+              id: makeSafeId('hpay'),
+              receiptNo,
+              studentId: student!.id,
+              allocationId: allocation.id,
+              studentName: student!.name,
+              admissionNo: student!.admissionNo,
+              className: student!.className,
+              roomNo: allocation.roomNo,
+              amount: initialPayAmount,
+              paymentDate: admittedOn,
+              method: initialPayMethod,
+              transactionRef: initialPayRef,
+              receivedBy: actor.name,
+              receivedById: actor.id,
+              notes: 'Initial Payment at Hostel Admission',
+              allocations: allocList,
+              totalFeeSnapshot: totalFeeSnap,
+              previousOutstanding: totalDueBefore,
+              remainingBalance: Math.max(0, roundMoney(totalDueBefore - initialPayAmount)),
+              createdAt: nowLabel(),
+            };
+            payments = [initialReceipt, ...payments];
+
+            const postSync = syncHostelBillingEngine(
+              { ...preHostel, installments, payments, feeSettings: nextSettings },
+              today,
+              actor.name
+            );
+            installments = postSync.installments;
+
+            // Mirror to legacy hostel.fees for backward compatibility
+            const lfIdx = fees.findIndex((f) => f.studentId === student!.id);
+            const legacyPay: HostelFeePayment = {
+              id: initialReceipt.id,
+              amount: initialPayAmount,
+              date: admittedOn,
+              monthLabel: allocList[0]?.monthLabel || 'Hostel Admission Fee',
+              mode: initialPayMethod,
+              receiptNo,
+              note: initialReceipt.notes,
+              recordedBy: actor.name,
+              recordedAt: initialReceipt.createdAt,
+            };
+            if (lfIdx >= 0) {
+              const prevLf = fees[lfIdx];
+              const nextP = [legacyPay, ...prevLf.payments];
+              fees[lfIdx] = {
+                ...prevLf,
+                monthlyFee: monthlyHostelFee,
+                paidAmount: roundMoney(nextP.reduce((s, p) => s + p.amount, 0)),
+                payments: nextP,
+                updatedAt: nowLabel(),
+              };
+            } else {
+              fees.push({
+                studentId: student!.id,
+                monthlyFee: monthlyHostelFee,
+                annualDue: monthlyHostelFee * 12,
+                discount: 0,
+                paidAmount: initialPayAmount,
+                payments: [legacyPay],
+                updatedAt: nowLabel(),
+              });
+            }
+
+            auditLogs.unshift(
+              makeHostelAudit(
+                actor,
+                'Collected Initial Hostel Fee',
+                `Receipt ${receiptNo}: Collected ₹${initialPayAmount} (${initialPayMethod}) from ${student!.name}.`,
+                { id: student!.id, name: student!.name }
+              )
+            );
+          }
+
+          const nextHostel = {
+            ...preHostel,
+            installments,
+            payments,
+            fees,
+            feeSettings: nextSettings,
+            auditLogs: auditLogs.slice(0, 600),
+          };
+          return {
+            next: nextHostel,
+            result: { student: student!, allocation, profile: nextProfile, initialReceipt, hostel: nextHostel },
+          };
+        });
+
+        await mirrorHostelAllocationToSql(allocation);
+        await appendActivityLog(
+          actor.name,
+          'Admitted Hostel Student',
+          'Hostel',
+          `Admitted ${student.name} (${student.className}) to ${hostelName} Room ${roomNo} (${bedNo}) from ${admittedOn} @ ₹${monthlyHostelFee}/mo.`
+        );
+        res.json(result);
+      } catch (err) {
+        sendRouteError(res, 'POST /api/hostel/admit', err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/hostel/allocations/:id/leave',
+    requireAuth,
+    requirePermission('manage_hostel'),
+    async (req: AuthedErpRequest, res) => {
+      try {
+        const actor = req.authUser!;
+        const id = sanitizeStr(String(req.params.id || ''), 80);
+        const body = req.body ?? {};
+        const vacatedOn = isValidIsoDate(String(body.vacatedOn || ''))
+          ? String(body.vacatedOn)
+          : todayIsoDate();
+        const leavingReason = sanitizeStr(String(body.leavingReason || 'Completed / Left Hostel'), 240);
+
+        const result = await mutateHostelData((cur) => {
+          const idx = cur.allocations.findIndex((a) => a.id === id);
+          if (idx < 0) return { next: cur, result: null };
+          const prev = cur.allocations[idx];
+          const updatedAlloc: HostelAllocation = {
+            ...prev,
+            status: 'Vacated',
+            vacatedOn,
+            leavingReason,
+            updatedBy: actor.name,
+            updatedAt: nowLabel(),
+          };
+          const allocations = [...cur.allocations];
+          allocations[idx] = updatedAlloc;
+
+          // Re-sync billing engine so future cycles after leaving date are stopped while preserving history
+          const synced = syncHostelBillingEngine({ ...cur, allocations }, todayIsoDate(), actor.name);
+          const finalOutstanding = roundMoney(
+            synced.installments
+              .filter((i) => i.allocationId === prev.id)
+              .reduce((s, i) => s + i.pendingAmount, 0)
+          );
+          allocations[idx] = { ...updatedAlloc, finalOutstandingOnLeave: finalOutstanding };
+
+          const auditLogs = [
+            makeHostelAudit(
+              actor,
+              'Recorded Hostel Leaving',
+              `${prev.studentName} left Room ${prev.roomNo} on ${vacatedOn}. Final Outstanding: ₹${finalOutstanding}. Reason: ${leavingReason}`,
+              { id: prev.studentId, name: prev.studentName }
+            ),
+            ...(cur.auditLogs || []),
+          ].slice(0, 600);
+
+          const next = {
+            ...cur,
+            allocations,
+            installments: synced.installments,
+            auditLogs,
+          };
+          return { next, result: { allocation: allocations[idx], finalOutstanding, hostel: next } };
+        });
+
+        if (!result) {
+          res.status(404).json({ error: 'Hostel allocation not found.' });
+          return;
+        }
+        await mirrorHostelAllocationToSql(result.allocation);
+        await appendActivityLog(
+          actor.name,
+          'Recorded Hostel Leaving',
+          'Hostel',
+          `${result.allocation.studentName} vacated Room ${result.allocation.roomNo} on ${vacatedOn} (Final Pending: ₹${result.finalOutstanding}).`
+        );
+        res.json(result);
+      } catch (err) {
+        sendRouteError(res, 'POST /api/hostel/allocations/:id/leave', err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/hostel/allocations/:id/fee-rate',
+    requireAuth,
+    requirePermission('manage_hostel'),
+    async (req: AuthedErpRequest, res) => {
+      try {
+        const actor = req.authUser!;
+        if (!hasUserPermission(actor, 'edit') && !actor.isDirectorOrPrincipal && actor.role !== 'super_admin') {
+          res.status(403).json({ error: 'Edit permission is required to modify monthly hostel fee rates.' });
+          return;
+        }
+        const id = sanitizeStr(String(req.params.id || ''), 80);
+        const body = req.body ?? {};
+        const monthlyFee = sanitizeAmount(body.monthlyFee);
+        const effectiveDate = isValidIsoDate(String(body.effectiveDate || ''))
+          ? String(body.effectiveDate)
+          : todayIsoDate();
+        const note = sanitizeStr(String(body.note || 'Monthly Fee Rate Updated'), 200);
+
+        const result = await mutateHostelData((cur) => {
+          const idx = cur.allocations.findIndex((a) => a.id === id);
+          if (idx < 0) return { next: cur, result: null };
+          const prev = cur.allocations[idx];
+          const prevHistory = Array.isArray(prev.feeHistory) && prev.feeHistory.length > 0
+            ? [...prev.feeHistory]
+            : [
+                {
+                  monthlyFee: prev.monthlyHostelFee,
+                  effectiveDate: prev.admittedOn,
+                  note: 'Original Admission Rate',
+                  updatedBy: prev.updatedBy || 'System',
+                  updatedAt: prev.updatedAt || nowLabel(),
+                },
+              ];
+          const nextHistory = [
+            ...prevHistory.filter((h) => h.effectiveDate !== effectiveDate),
+            {
+              monthlyFee,
+              effectiveDate,
+              note,
+              updatedBy: actor.name,
+              updatedAt: nowLabel(),
+            },
+          ].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+
+          const updated: HostelAllocation = {
+            ...prev,
+            monthlyHostelFee: monthlyFee,
+            feeHistory: nextHistory,
+            updatedBy: actor.name,
+            updatedAt: nowLabel(),
+          };
+          const allocations = [...cur.allocations];
+          allocations[idx] = updated;
+
+          // NOTE: Previously generated installments keep their historical baseFee intact!
+          const auditLogs = [
+            makeHostelAudit(
+              actor,
+              'Updated Student Monthly Hostel Fee',
+              `Changed monthly fee for ${prev.studentName} from ₹${prev.monthlyHostelFee} to ₹${monthlyFee} effective ${effectiveDate} (past bills preserved).`,
+              { id: prev.studentId, name: prev.studentName }
+            ),
+            ...(cur.auditLogs || []),
+          ].slice(0, 600);
+
+          const next = { ...cur, allocations, auditLogs };
+          return { next, result: { allocation: updated, hostel: next } };
+        });
+
+        if (!result) {
+          res.status(404).json({ error: 'Hostel allocation not found.' });
+          return;
+        }
+        await mirrorHostelAllocationToSql(result.allocation);
+        res.json(result);
+      } catch (err) {
+        sendRouteError(res, 'POST /api/hostel/allocations/:id/fee-rate', err);
+      }
+    }
+  );
+
+  app.put(
+    '/api/hostel/profiles/:studentId',
+    requireAuth,
+    requirePermission('manage_hostel'),
+    async (req: AuthedErpRequest, res) => {
+      try {
+        const actor = req.authUser!;
+        if (!hasUserPermission(actor, 'edit') && !actor.isDirectorOrPrincipal && actor.role !== 'super_admin') {
+          res.status(403).json({ error: 'Edit permission is required to update student profiles.' });
+          return;
+        }
+        const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+        const existingStudent = await getStudentById(studentId);
+        if (!existingStudent) {
+          res.status(404).json({ error: 'Student not found in Common Student Database.' });
+          return;
+        }
+        const body = req.body ?? {};
+
+        // Update core common student fields WITHOUT breaking school links or financial history
+        const updatedStudent: StudentRecord = {
+          ...existingStudent,
+          name: body.name ? sanitizeStr(String(body.name), 120) : existingStudent.name,
+          className: body.className ? normalizeClassName(String(body.className)) : existingStudent.className,
+          section: body.section ? sanitizeStr(String(body.section), 10).toUpperCase() : existingStudent.section,
+          rollNo: body.rollNo !== undefined ? sanitizeStr(String(body.rollNo), 20) : existingStudent.rollNo,
+          admissionNo: body.admissionNo ? sanitizeStr(String(body.admissionNo), 40) : existingStudent.admissionNo,
+          fatherName: body.fatherName !== undefined ? sanitizeStr(String(body.fatherName), 120) : existingStudent.fatherName,
+          motherName: body.motherName !== undefined ? sanitizeStr(String(body.motherName), 120) : existingStudent.motherName,
+          phone: body.phone !== undefined ? sanitizeStr(String(body.phone), 30) : existingStudent.phone,
+          gender:
+            body.gender === 'Male' || body.gender === 'Female' || body.gender === 'Other'
+              ? body.gender
+              : existingStudent.gender,
+          session: body.academicYear ? sanitizeStr(String(body.academicYear), 20) : existingStudent.session,
+          status: body.status === 'Inactive' ? 'Inactive' : body.status === 'Active' ? 'Active' : existingStudent.status,
+          updatedAt: nowLabel(),
+        };
+        await upsertStudent(updatedStudent);
+
+        const photoCandidate = body.photoDataUrl !== undefined ? sanitizeImageDataUrl(body.photoDataUrl) : undefined;
+
+        const result = await mutateHostelData((cur) => {
+          const profiles = [...(cur.profiles || [])];
+          const idx = profiles.findIndex((p) => p.studentId === studentId);
+          const prev = idx >= 0 ? profiles[idx] : { studentId, documents: [] };
+          const nextProfile: HostelStudentProfileExtra = {
+            ...prev,
+            studentId,
+            photoDataUrl: photoCandidate !== undefined ? photoCandidate : prev.photoDataUrl,
+            dob: body.dob !== undefined ? sanitizeStr(String(body.dob), 20) : prev.dob,
+            bloodGroup: body.bloodGroup !== undefined ? sanitizeStr(String(body.bloodGroup), 12) : prev.bloodGroup,
+            admissionDate:
+              body.admissionDate !== undefined ? sanitizeStr(String(body.admissionDate), 20) : prev.admissionDate,
+            studentPhone:
+              body.studentPhone !== undefined ? sanitizeStr(String(body.studentPhone), 30) : prev.studentPhone,
+            address: body.address !== undefined ? sanitizeStr(String(body.address), 300) : prev.address,
+            state: body.state !== undefined ? sanitizeStr(String(body.state), 80) : prev.state,
+            district: body.district !== undefined ? sanitizeStr(String(body.district), 80) : prev.district,
+            villageCity:
+              body.villageCity !== undefined ? sanitizeStr(String(body.villageCity), 80) : prev.villageCity,
+            guardianName:
+              body.guardianName !== undefined ? sanitizeStr(String(body.guardianName), 120) : prev.guardianName,
+            altPhone: body.altPhone !== undefined ? sanitizeStr(String(body.altPhone), 30) : prev.altPhone,
+            emergencyPhone:
+              body.emergencyPhone !== undefined ? sanitizeStr(String(body.emergencyPhone), 30) : prev.emergencyPhone,
+            parentAddress:
+              body.parentAddress !== undefined ? sanitizeStr(String(body.parentAddress), 300) : prev.parentAddress,
+            academicYear:
+              body.academicYear !== undefined ? sanitizeStr(String(body.academicYear), 20) : prev.academicYear,
+            documents: prev.documents || [],
+            updatedBy: actor.name,
+            updatedAt: nowLabel(),
+          };
+          if (idx >= 0) profiles[idx] = nextProfile;
+          else profiles.push(nextProfile);
+
+          // Keep allocation display name/class/guardianPhone synced
+          const allocations = cur.allocations.map((a) =>
+            a.studentId === studentId
+              ? {
+                  ...a,
+                  studentName: updatedStudent.name,
+                  className: updatedStudent.className,
+                  section: updatedStudent.section,
+                  rollNo: updatedStudent.rollNo,
+                  guardianPhone: updatedStudent.phone || a.guardianPhone,
+                  hostelName:
+                    body.hostelName && a.status === 'Active'
+                      ? sanitizeStr(String(body.hostelName), 80)
+                      : a.hostelName,
+                  roomNo:
+                    body.roomNo && a.status === 'Active' ? sanitizeStr(String(body.roomNo), 40) : a.roomNo,
+                  bedNo:
+                    body.bedNo && a.status === 'Active' ? sanitizeStr(String(body.bedNo), 30) : a.bedNo,
+                }
+              : a
+          );
+
+          const auditLogs = [
+            makeHostelAudit(
+              actor,
+              'Updated Student Profile',
+              `Updated digital profile for ${updatedStudent.name} (${updatedStudent.admissionNo}). Financial history preserved.`,
+              { id: updatedStudent.id, name: updatedStudent.name }
+            ),
+            ...(cur.auditLogs || []),
+          ].slice(0, 600);
+
+          const next = { ...cur, profiles, allocations, auditLogs };
+          return { next, result: { student: updatedStudent, profile: nextProfile, hostel: next } };
+        });
+
+        await appendActivityLog(
+          actor.name,
+          'Updated Hostel Student Profile',
+          'Hostel',
+          `Updated profile & contact details for ${updatedStudent.name} (${updatedStudent.className}).`
+        );
+        res.json(result);
+      } catch (err) {
+        sendRouteError(res, 'PUT /api/hostel/profiles/:studentId', err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/hostel/profiles/:studentId/documents',
+    requireAuth,
+    requirePermission('manage_hostel'),
+    async (req: AuthedErpRequest, res) => {
+      try {
+        const actor = req.authUser!;
+        const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+        const student = await getStudentById(studentId);
+        if (!student) {
+          res.status(404).json({ error: 'Student not found.' });
+          return;
+        }
+        const body = req.body ?? {};
+        const parsed = sanitizeHostelDocumentDataUrl(body.dataUrl);
+        if (!parsed) {
+          res.status(400).json({ error: 'Only JPG, PNG, or PDF files up to 2.5 MB are allowed.' });
+          return;
+        }
+        const validCats: HostelStudentDocument['category'][] = [
+          'Photograph',
+          'Admission Document',
+          'Identity Document',
+          'Other',
+        ];
+        const category = validCats.includes(body.category)
+          ? (body.category as HostelStudentDocument['category'])
+          : 'Other';
+        const doc: HostelStudentDocument = {
+          id: makeSafeId('hdoc'),
+          title: sanitizeStr(String(body.title || body.fileName || 'Document'), 120),
+          category,
+          fileName: sanitizeStr(String(body.fileName || 'document'), 120),
+          mimeType: parsed.mimeType,
+          sizeBytes: Math.round((parsed.dataUrl.length * 3) / 4),
+          dataUrl: parsed.dataUrl,
+          uploadedBy: actor.name,
+          uploadedAt: nowLabel(),
+        };
+
+        const result = await mutateHostelData((cur) => {
+          const profiles = [...(cur.profiles || [])];
+          const idx = profiles.findIndex((p) => p.studentId === studentId);
+          const prev: HostelStudentProfileExtra =
+            idx >= 0 ? profiles[idx] : { studentId, documents: [] };
+          const updatedProfile: HostelStudentProfileExtra = {
+            ...prev,
+            photoDataUrl:
+              category === 'Photograph' && parsed.mimeType.startsWith('image/')
+                ? parsed.dataUrl
+                : prev.photoDataUrl,
+            documents: [doc, ...(prev.documents || [])].slice(0, 30),
+            updatedBy: actor.name,
+            updatedAt: nowLabel(),
+          };
+          if (idx >= 0) profiles[idx] = updatedProfile;
+          else profiles.push(updatedProfile);
+
+          const auditLogs = [
+            makeHostelAudit(
+              actor,
+              'Uploaded Student Document',
+              `Uploaded ${category} "${doc.title}" for ${student.name}.`,
+              { id: student.id, name: student.name }
+            ),
+            ...(cur.auditLogs || []),
+          ].slice(0, 600);
+
+          const next = { ...cur, profiles, auditLogs };
+          return { next, result: { document: doc, profile: updatedProfile, hostel: next } };
+        });
+
+        res.json(result);
+      } catch (err) {
+        sendRouteError(res, 'POST /api/hostel/profiles/:studentId/documents', err);
+      }
+    }
+  );
+
+  app.delete(
+    '/api/hostel/profiles/:studentId/documents/:docId',
+    requireAuth,
+    requirePermission('manage_hostel'),
+    async (req: AuthedErpRequest, res) => {
+      try {
+        const actor = req.authUser!;
+        if (!hasUserPermission(actor, 'delete') && !actor.isDirectorOrPrincipal && actor.role !== 'super_admin') {
+          res.status(403).json({ error: 'Delete permission is required to remove student documents.' });
+          return;
+        }
+        const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+        const docId = sanitizeStr(String(req.params.docId || ''), 80);
+
+        const result = await mutateHostelData((cur) => {
+          const profiles = [...(cur.profiles || [])];
+          const idx = profiles.findIndex((p) => p.studentId === studentId);
+          if (idx < 0) return { next: cur, result: null };
+          const prev = profiles[idx];
+          const updatedProfile: HostelStudentProfileExtra = {
+            ...prev,
+            documents: (prev.documents || []).filter((d) => d.id !== docId),
+            updatedBy: actor.name,
+            updatedAt: nowLabel(),
+          };
+          profiles[idx] = updatedProfile;
+          const next = { ...cur, profiles };
+          return { next, result: { profile: updatedProfile, hostel: next } };
+        });
+
+        if (!result) {
+          res.status(404).json({ error: 'Student profile not found.' });
+          return;
+        }
+        res.json(result);
+      } catch (err) {
+        sendRouteError(res, 'DELETE /api/hostel/profiles/:studentId/documents/:docId', err);
+      }
+    }
+  );
+
+  app.post('/api/hostel/payments', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!hasUserPermission(actor, 'manage_hostel') && !hasUserPermission(actor, 'manage_fees')) {
+        res.status(403).json({ error: 'Hostel or Fee management permission is required to collect payments.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const studentId = sanitizeStr(String(body.studentId || ''), 120);
+      const student = await getStudentById(studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found in Common Student Database.' });
+        return;
+      }
+
+      const amount = sanitizeAmount(body.amount);
+      if (amount <= 0) {
+        res.status(400).json({ error: 'Payment amount must be greater than ₹0.' });
+        return;
+      }
+
+      const paymentDate = isValidIsoDate(String(body.paymentDate || ''))
+        ? String(body.paymentDate)
+        : todayIsoDate();
+      const method = sanitizePaymentMethod(body.method);
+      const transactionRef = sanitizeStr(String(body.transactionRef || ''), 80);
+      const notes = sanitizeStr(String(body.notes || ''), 240);
+      const selectedInstallmentIds: string[] = Array.isArray(body.installmentIds)
+        ? body.installmentIds.map((x: unknown) => sanitizeStr(String(x || ''), 120)).filter(Boolean)
+        : [];
+
+      const outcome = await mutateHostelData((cur) => {
+        const today = todayIsoDate();
+        const settingsNow: HostelFeeSettings = {
+          ...DEFAULT_HOSTEL_FEE_SETTINGS,
+          ...(cur.feeSettings || {}),
+        };
+
+        // Ensure installments are freshly synced before allocating payment
+        const preSync = syncHostelBillingEngine(cur, today, actor.name);
+        const allStudentInsts = preSync.installments
+          .filter((i) => i.studentId === student.id)
+          .sort((a, b) => a.periodStart.localeCompare(b.periodStart) || a.cycleIndex - b.cycleIndex);
+
+        const activeOrLatestAlloc =
+          cur.allocations.find((a) => a.studentId === student.id && a.status === 'Active') ||
+          cur.allocations.find((a) => a.studentId === student.id);
+
+        const totalFeeSnapshot = roundMoney(allStudentInsts.reduce((s, i) => s + i.netAmount, 0));
+        const previousOutstanding = roundMoney(
+          allStudentInsts.reduce((s, i) => s + i.pendingAmount, 0)
+        );
+
+        // Build target list: selected installments first (in chronological order), then remaining unpaid FIFO
+        const unpaidInsts = allStudentInsts.filter((i) => i.pendingAmount > 0);
+        const prioritized =
+          selectedInstallmentIds.length > 0
+            ? [
+                ...unpaidInsts.filter((i) => selectedInstallmentIds.includes(i.id)),
+                ...unpaidInsts.filter((i) => !selectedInstallmentIds.includes(i.id)),
+              ]
+            : unpaidInsts;
+
+        const allocations: HostelPaymentAllocation[] = [];
+        let remainingToAllocate = amount;
+        for (const inst of prioritized) {
+          if (remainingToAllocate <= 0) break;
+          const take = roundMoney(Math.min(remainingToAllocate, inst.pendingAmount));
+          if (take > 0) {
+            allocations.push({
+              installmentId: inst.id,
+              monthLabel: inst.monthLabel,
+              amountAllocated: take,
+            });
+            remainingToAllocate = roundMoney(remainingToAllocate - take);
+          }
+        }
+        // If student pays advance above current due, credit onto latest installment
+        if (remainingToAllocate > 0 && allStudentInsts.length > 0) {
+          const latest = allStudentInsts[allStudentInsts.length - 1];
+          const existingAlloc = allocations.find((a) => a.installmentId === latest.id);
+          if (existingAlloc) {
+            existingAlloc.amountAllocated = roundMoney(existingAlloc.amountAllocated + remainingToAllocate);
+          } else {
+            allocations.push({
+              installmentId: latest.id,
+              monthLabel: latest.monthLabel,
+              amountAllocated: remainingToAllocate,
+            });
+          }
+        }
+
+        const seq = Math.max(1, Number(settingsNow.receiptNextNumber) || 1001);
+        const receiptNo = `${settingsNow.receiptPrefix || 'SVN-HST'}-${paymentDate.slice(0, 4)}-${seq}`;
+        const nextSettings: HostelFeeSettings = { ...settingsNow, receiptNextNumber: seq + 1 };
+
+        const remainingBalance = Math.max(0, roundMoney(previousOutstanding - amount));
+        const tx: HostelPaymentTransaction = {
+          id: makeSafeId('hpay'),
+          receiptNo,
+          studentId: student.id,
+          allocationId: activeOrLatestAlloc?.id || '',
+          studentName: student.name,
+          admissionNo: student.admissionNo,
+          className: student.className,
+          roomNo: activeOrLatestAlloc?.roomNo || '—',
+          amount,
+          paymentDate,
+          method,
+          transactionRef,
+          receivedBy: actor.name,
+          receivedById: actor.id,
+          notes,
+          allocations,
+          totalFeeSnapshot,
+          previousOutstanding,
+          remainingBalance,
+          createdAt: nowLabel(),
+        };
+
+        const payments = [tx, ...(cur.payments || [])];
+        const postSync = syncHostelBillingEngine(
+          { ...cur, installments: preSync.installments, payments, feeSettings: nextSettings },
+          today,
+          actor.name
+        );
+
+        // Mirror into legacy hostel.fees so legacy views/reports remain in sync
+        const fees = [...cur.fees];
+        const lfIdx = fees.findIndex((f) => f.studentId === student.id);
+        const legacyPay: HostelFeePayment = {
+          id: tx.id,
+          amount: tx.amount,
+          date: tx.paymentDate,
+          monthLabel: allocations.map((a) => a.monthLabel.split('(')[0].trim()).join(', ') || 'Hostel Fee',
+          mode: tx.method,
+          receiptNo: tx.receiptNo,
+          note: tx.notes,
+          recordedBy: actor.name,
+          recordedAt: tx.createdAt,
+        };
+        if (lfIdx >= 0) {
+          const prevLf = fees[lfIdx];
+          const nextP = [legacyPay, ...prevLf.payments].slice(0, 300);
+          fees[lfIdx] = {
+            ...prevLf,
+            monthlyFee: activeOrLatestAlloc?.monthlyHostelFee || prevLf.monthlyFee,
+            paidAmount: roundMoney(nextP.reduce((s, p) => s + p.amount, 0)),
+            payments: nextP,
+            updatedAt: nowLabel(),
+          };
+        } else {
+          fees.push({
+            studentId: student.id,
+            monthlyFee: activeOrLatestAlloc?.monthlyHostelFee || settingsNow.defaultMonthlyFee,
+            annualDue: (activeOrLatestAlloc?.monthlyHostelFee || settingsNow.defaultMonthlyFee) * 12,
+            discount: 0,
+            paidAmount: tx.amount,
+            payments: [legacyPay],
+            updatedAt: nowLabel(),
+          });
+        }
+
+        const auditLogs = [
+          makeHostelAudit(
+            actor,
+            'Collected Hostel Fee Payment',
+            `Receipt ${receiptNo}: Received ₹${amount} via ${method} from ${student.name}. Previous Due: ₹${previousOutstanding} → Remaining: ₹${remainingBalance}.`,
+            { id: student.id, name: student.name }
+          ),
+          ...(cur.auditLogs || []),
+        ].slice(0, 600);
+
+        const nextHostel = {
+          ...cur,
+          installments: postSync.installments,
+          payments,
+          fees,
+          feeSettings: nextSettings,
+          auditLogs,
+        };
+        return { next: nextHostel, result: { transaction: tx, hostel: nextHostel } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Collected Hostel Fee',
+        'Hostel',
+        `Receipt ${outcome.transaction.receiptNo}: ₹${amount} (${method}) from ${student.name} — Balance: ₹${outcome.transaction.remainingBalance}.`
+      );
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/hostel/payments', err);
+    }
+  });
+
+  app.post('/api/hostel/adjustments', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      const canAdjust =
+        actor.role === 'super_admin' ||
+        actor.isDirectorOrPrincipal ||
+        ((hasUserPermission(actor, 'manage_hostel') || hasUserPermission(actor, 'manage_fees')) &&
+          hasUserPermission(actor, 'edit'));
+      if (!canAdjust) {
+        res.status(403).json({ error: 'Authorized edit permission is required to apply fee adjustments.' });
+        return;
+      }
+
+      const body = req.body ?? {};
+      const studentId = sanitizeStr(String(body.studentId || ''), 120);
+      const student = await getStudentById(studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+
+      const validTypes: HostelFeeAdjustment['type'][] = [
+        'Discount',
+        'Scholarship',
+        'Late Fee Waiver',
+        'Extra Charge',
+        'Manual Adjustment',
+      ];
+      const type = validTypes.includes(body.type)
+        ? (body.type as HostelFeeAdjustment['type'])
+        : 'Discount';
+      const rawAmt = Number(body.amount);
+      if (!Number.isFinite(rawAmt) || rawAmt === 0 || Math.abs(rawAmt) > 1_000_000) {
+        res.status(400).json({ error: 'Valid non-zero adjustment amount is required.' });
+        return;
+      }
+      const reason = sanitizeStr(String(body.reason || ''), 240);
+      if (!reason) {
+        res.status(400).json({ error: 'Adjustment reason is required for audit trail.' });
+        return;
+      }
+
+      type AdjustmentOutcome =
+        | { error: string }
+        | { adjustment: HostelFeeAdjustment; hostel: HostelModuleData };
+
+      const outcome = await mutateHostelData<AdjustmentOutcome>((cur) => {
+        const settingsNow = { ...DEFAULT_HOSTEL_FEE_SETTINGS, ...(cur.feeSettings || {}) };
+        if (!settingsNow.allowFeeAdjustments && !actor.isDirectorOrPrincipal && actor.role !== 'super_admin') {
+          return { next: cur, result: { error: 'Fee adjustments are disabled in Hostel Fee Settings.' } };
+        }
+        const installmentId = sanitizeStr(String(body.installmentId || ''), 120);
+        const targetInst =
+          (cur.installments || []).find((i) => i.id === installmentId && i.studentId === student.id) ||
+          (cur.installments || [])
+            .filter((i) => i.studentId === student.id)
+            .sort((a, b) => b.periodStart.localeCompare(a.periodStart))[0];
+
+        if (!targetInst) {
+          return { next: cur, result: { error: 'No hostel fee installment found for this student.' } };
+        }
+
+        const adj: HostelFeeAdjustment = {
+          id: makeSafeId('hadj'),
+          studentId: student.id,
+          allocationId: targetInst.allocationId,
+          installmentId: targetInst.id,
+          type,
+          amount: roundMoney(rawAmt),
+          reason,
+          effectiveDate: isValidIsoDate(String(body.effectiveDate || ''))
+            ? String(body.effectiveDate)
+            : todayIsoDate(),
+          createdBy: actor.name,
+          createdAt: nowLabel(),
+        };
+
+        const adjustments = [adj, ...(cur.adjustments || [])];
+        const synced = syncHostelBillingEngine({ ...cur, adjustments }, todayIsoDate(), actor.name);
+        const auditLogs = [
+          makeHostelAudit(
+            actor,
+            `Applied Hostel ${type}`,
+            `${type} of ₹${Math.abs(adj.amount)} on ${targetInst.monthLabel} for ${student.name}. Reason: ${reason}`,
+            { id: student.id, name: student.name }
+          ),
+          ...(cur.auditLogs || []),
+        ].slice(0, 600);
+
+        const next = { ...cur, adjustments, installments: synced.installments, auditLogs };
+        return { next, result: { adjustment: adj, hostel: next } };
+      });
+
+      if ('error' in outcome) {
+        res.status(400).json({ error: outcome.error });
+        return;
+      }
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/hostel/adjustments', err);
+    }
+  });
+
+  app.put('/api/hostel/settings', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      const canConfigure =
+        actor.role === 'super_admin' ||
+        actor.isDirectorOrPrincipal ||
+        hasUserPermission(actor, 'manage_settings') ||
+        (hasUserPermission(actor, 'manage_hostel') && hasUserPermission(actor, 'edit'));
+      if (!canConfigure) {
+        res.status(403).json({ error: 'Admin or Hostel Settings permission is required.' });
+        return;
+      }
+
+      const body = req.body ?? {};
+      const outcome = await mutateHostelData((cur) => {
+        const prev = { ...DEFAULT_HOSTEL_FEE_SETTINGS, ...(cur.feeSettings || {}) };
+        const validMethods: HostelPaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Other'];
+        const enabledMethods = Array.isArray(body.enabledPaymentMethods)
+          ? (body.enabledPaymentMethods.filter((m: unknown) =>
+              validMethods.includes(m as HostelPaymentMethod)
+            ) as HostelPaymentMethod[])
+          : prev.enabledPaymentMethods;
+
+        const nextSettings: HostelFeeSettings = {
+          defaultMonthlyFee:
+            body.defaultMonthlyFee !== undefined
+              ? sanitizeAmount(body.defaultMonthlyFee)
+              : prev.defaultMonthlyFee,
+          billingMode: 'admission_date',
+          autoGenerateEnabled:
+            body.autoGenerateEnabled !== undefined
+              ? Boolean(body.autoGenerateEnabled)
+              : prev.autoGenerateEnabled,
+          gracePeriodDays:
+            body.gracePeriodDays !== undefined
+              ? clampNum(Number(body.gracePeriodDays), 0, 60)
+              : prev.gracePeriodDays,
+          lateFeeEnabled:
+            body.lateFeeEnabled !== undefined ? Boolean(body.lateFeeEnabled) : prev.lateFeeEnabled,
+          lateFeeType: body.lateFeeType === 'per_day' ? 'per_day' : body.lateFeeType === 'fixed' ? 'fixed' : prev.lateFeeType,
+          lateFeeAmount:
+            body.lateFeeAmount !== undefined ? sanitizeAmount(body.lateFeeAmount) : prev.lateFeeAmount,
+          discountEnabled:
+            body.discountEnabled !== undefined ? Boolean(body.discountEnabled) : prev.discountEnabled,
+          maxDiscountPercent:
+            body.maxDiscountPercent !== undefined
+              ? clampNum(Number(body.maxDiscountPercent), 0, 100)
+              : prev.maxDiscountPercent,
+          scholarshipEnabled:
+            body.scholarshipEnabled !== undefined
+              ? Boolean(body.scholarshipEnabled)
+              : prev.scholarshipEnabled,
+          allowFeeAdjustments:
+            body.allowFeeAdjustments !== undefined
+              ? Boolean(body.allowFeeAdjustments)
+              : prev.allowFeeAdjustments,
+          enabledPaymentMethods: enabledMethods.length > 0 ? enabledMethods : ['Cash', 'UPI'],
+          receiptPrefix:
+            sanitizeStr(String(body.receiptPrefix || prev.receiptPrefix || 'SVN-HST'), 24) || 'SVN-HST',
+          receiptNextNumber:
+            body.receiptNextNumber !== undefined
+              ? Math.max(prev.receiptNextNumber, Math.floor(Number(body.receiptNextNumber) || 1001))
+              : prev.receiptNextNumber,
+          financialYear:
+            sanitizeStr(String(body.financialYear || prev.financialYear || '2026-27'), 20) || '2026-27',
+          reminderDaysBefore:
+            body.reminderDaysBefore !== undefined
+              ? clampNum(Number(body.reminderDaysBefore), 0, 30)
+              : prev.reminderDaysBefore,
+          stopBillingOnLeave:
+            body.stopBillingOnLeave !== undefined
+              ? Boolean(body.stopBillingOnLeave)
+              : prev.stopBillingOnLeave,
+          currencySymbol: sanitizeStr(String(body.currencySymbol || prev.currencySymbol || '₹'), 6) || '₹',
+          currencyCode: sanitizeStr(String(body.currencyCode || prev.currencyCode || 'INR'), 8) || 'INR',
+          whatsappTemplate:
+            sanitizeStr(String(body.whatsappTemplate || prev.whatsappTemplate), 600) ||
+            DEFAULT_HOSTEL_FEE_SETTINGS.whatsappTemplate,
+          whatsappApiEnabled: false, // Only enabled when real Business API credentials are integrated
+          updatedBy: actor.name,
+          updatedAt: nowLabel(),
+        };
+
+        const synced = syncHostelBillingEngine(
+          { ...cur, feeSettings: nextSettings },
+          todayIsoDate(),
+          actor.name
+        );
+        const auditLogs = [
+          makeHostelAudit(
+            actor,
+            'Updated Hostel Fee Settings',
+            `Default Fee: ₹${nextSettings.defaultMonthlyFee}, Grace: ${nextSettings.gracePeriodDays}d, Late Fee: ${
+              nextSettings.lateFeeEnabled ? `₹${nextSettings.lateFeeAmount} (${nextSettings.lateFeeType})` : 'Off'
+            }, Receipt Prefix: ${nextSettings.receiptPrefix}.`
+          ),
+          ...(cur.auditLogs || []),
+        ].slice(0, 600);
+
+        const next = {
+          ...cur,
+          feeSettings: nextSettings,
+          installments: synced.installments,
+          auditLogs,
+        };
+        return { next, result: { feeSettings: nextSettings, hostel: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Updated Hostel Fee Settings',
+        'Hostel',
+        `Updated hostel fee billing & receipt rules (FY ${outcome.feeSettings.financialYear}).`
+      );
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/hostel/settings', err);
+    }
+  });
+
+  app.post('/api/hostel/reminders', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!hasUserPermission(actor, 'manage_hostel') && !hasUserPermission(actor, 'manage_fees')) {
+        res.status(403).json({ error: 'Hostel or Fee management permission is required.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const studentId = sanitizeStr(String(body.studentId || ''), 120);
+      const student = await getStudentById(studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+
+      const channel: HostelFeeReminder['channel'] =
+        body.channel === 'Phone Call'
+          ? 'Phone Call'
+          : body.channel === 'In-Person'
+            ? 'In-Person'
+            : 'WhatsApp Web (Manual)';
+
+      // Honest delivery status: NEVER falsely claim API confirmation when using manual wa.me links
+      const deliveryStatus: HostelFeeReminder['deliveryStatus'] =
+        channel === 'WhatsApp Web (Manual)' ? 'Opened in WhatsApp (Manual Send)' : 'Logged Only';
+
+      const reminder: HostelFeeReminder = {
+        id: makeSafeId('hrem'),
+        studentId: student.id,
+        studentName: student.name,
+        phone: sanitizeStr(String(body.phone || student.phone || ''), 30),
+        channel,
+        deliveryStatus,
+        pendingAmount: sanitizeAmount(body.pendingAmount),
+        feeMonth: sanitizeStr(String(body.feeMonth || ''), 80),
+        dueDate: sanitizeStr(String(body.dueDate || todayIsoDate()), 20),
+        message: sanitizeStr(String(body.message || ''), 800),
+        sentBy: actor.name,
+        sentAt: nowLabel(),
+      };
+
+      const outcome = await mutateHostelData((cur) => {
+        const reminders = [reminder, ...(cur.reminders || [])].slice(0, 600);
+        const auditLogs = [
+          makeHostelAudit(
+            actor,
+            'Logged Fee Reminder',
+            `${channel} reminder for ${student.name} (Pending: ₹${reminder.pendingAmount}) — Status: ${deliveryStatus}.`,
+            { id: student.id, name: student.name }
+          ),
+          ...(cur.auditLogs || []),
+        ].slice(0, 600);
+        const next = { ...cur, reminders, auditLogs };
+        return { next, result: { reminder, hostel: next } };
+      });
+
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/hostel/reminders', err);
     }
   });
 

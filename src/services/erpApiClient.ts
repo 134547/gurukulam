@@ -26,6 +26,16 @@ import type {
   TimetableSlot,
   WeekDay,
 } from '../types/erp';
+import type { StudentRecord } from '../types/school';
+import type {
+  HostelFeeAdjustment,
+  HostelFeeReminder,
+  HostelFeeSettings,
+  HostelPaymentMethod,
+  HostelPaymentTransaction,
+  HostelStudentDocument,
+  HostelStudentProfileExtra,
+} from '../types/hostelFee';
 
 async function erpRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
@@ -321,6 +331,214 @@ export function saveHostelExpenseApi(payload: {
   note?: string;
 }): Promise<{ expense: HostelExpenseRecord }> {
   return erpRequest('/api/hostel/expenses', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------- ADVANCED HOSTEL FEE, PROFILE & DIGITAL KHATA APIS ----------
+
+export function runHostelBillingSyncApi(asOfDate?: string): Promise<{
+  hostel: HostelModuleData;
+  newlyGeneratedCount: number;
+  changed: boolean;
+}> {
+  return erpRequest('/api/hostel/billing/run', {
+    method: 'POST',
+    body: JSON.stringify({ asOfDate }),
+  });
+}
+
+export interface HostelAdmitPayload {
+  mode: 'existing' | 'new';
+  studentId?: string;
+  studentName?: string;
+  className?: string;
+  section?: string;
+  rollNo?: string;
+  admissionNo?: string;
+  fatherName?: string;
+  motherName?: string;
+  phone?: string;
+  gender?: 'Male' | 'Female' | 'Other';
+  academicYear?: string;
+  dob?: string;
+  bloodGroup?: string;
+  schoolAdmissionDate?: string;
+  studentPhone?: string;
+  address?: string;
+  state?: string;
+  district?: string;
+  villageCity?: string;
+  guardianName?: string;
+  parentMobile?: string;
+  altPhone?: string;
+  emergencyPhone?: string;
+  parentAddress?: string;
+  photoDataUrl?: string;
+  roomId?: string;
+  hostelName?: string;
+  roomNo?: string;
+  bedNo?: string;
+  admittedOn: string;
+  monthlyHostelFee: number;
+  notes?: string;
+  initialPaymentAmount?: number;
+  initialPaymentMethod?: HostelPaymentMethod;
+  initialPaymentRef?: string;
+  admissionDocument?: {
+    title: string;
+    fileName: string;
+    dataUrl: string;
+  };
+}
+
+export function admitHostelStudentApi(payload: HostelAdmitPayload): Promise<{
+  student: StudentRecord;
+  allocation: HostelAllocation;
+  profile: HostelStudentProfileExtra;
+  initialReceipt: HostelPaymentTransaction | null;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest('/api/hostel/admit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function recordHostelLeavingApi(
+  allocationId: string,
+  payload: { vacatedOn: string; leavingReason: string }
+): Promise<{
+  allocation: HostelAllocation;
+  finalOutstanding: number;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest(`/api/hostel/allocations/${encodeURIComponent(allocationId)}/leave`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateHostelFeeRateApi(
+  allocationId: string,
+  payload: { monthlyFee: number; effectiveDate: string; note?: string }
+): Promise<{
+  allocation: HostelAllocation;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest(`/api/hostel/allocations/${encodeURIComponent(allocationId)}/fee-rate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateHostelStudentProfileApi(
+  studentId: string,
+  payload: Record<string, unknown>
+): Promise<{
+  student: StudentRecord;
+  profile: HostelStudentProfileExtra;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest(`/api/hostel/profiles/${encodeURIComponent(studentId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function uploadHostelStudentDocumentApi(
+  studentId: string,
+  payload: {
+    title: string;
+    category: HostelStudentDocument['category'];
+    fileName: string;
+    dataUrl: string;
+  }
+): Promise<{
+  document: HostelStudentDocument;
+  profile: HostelStudentProfileExtra;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest(`/api/hostel/profiles/${encodeURIComponent(studentId)}/documents`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteHostelStudentDocumentApi(
+  studentId: string,
+  docId: string
+): Promise<{
+  profile: HostelStudentProfileExtra;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest(
+    `/api/hostel/profiles/${encodeURIComponent(studentId)}/documents/${encodeURIComponent(docId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export function collectHostelPaymentApi(payload: {
+  studentId: string;
+  amount: number;
+  paymentDate: string;
+  method: HostelPaymentMethod;
+  transactionRef?: string;
+  notes?: string;
+  installmentIds?: string[];
+}): Promise<{
+  transaction: HostelPaymentTransaction;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest('/api/hostel/payments', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createHostelAdjustmentApi(payload: {
+  studentId: string;
+  installmentId?: string;
+  type: HostelFeeAdjustment['type'];
+  amount: number;
+  reason: string;
+  effectiveDate?: string;
+}): Promise<{
+  adjustment: HostelFeeAdjustment;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest('/api/hostel/adjustments', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function saveHostelFeeSettingsApi(
+  payload: Partial<HostelFeeSettings>
+): Promise<{
+  feeSettings: HostelFeeSettings;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest('/api/hostel/settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function logHostelReminderApi(payload: {
+  studentId: string;
+  phone: string;
+  channel: HostelFeeReminder['channel'];
+  pendingAmount: number;
+  feeMonth: string;
+  dueDate: string;
+  message: string;
+}): Promise<{
+  reminder: HostelFeeReminder;
+  hostel: HostelModuleData;
+}> {
+  return erpRequest('/api/hostel/reminders', {
     method: 'POST',
     body: JSON.stringify(payload),
   });

@@ -915,6 +915,8 @@ function SchoolPortalApp() {
               hostel={erp.hostel}
               students={students}
               staffAccounts={erp.staffAccounts}
+              classes={classes}
+              settings={settings}
               onRefreshData={refreshData}
             />
           )}
