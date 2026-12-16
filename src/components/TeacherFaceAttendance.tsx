@@ -17,12 +17,14 @@ import {
 } from 'lucide-react';
 import {
   AuthUser,
-  isWithinAttendanceWindow,
+  evaluateAttendanceWindows,
+  formatTime12h,
   SchoolSettings,
   TeacherAttendanceRecord,
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
+import { isSuperDesignation } from '../types/erp';
 import {
   deleteTeacherAttendanceApi,
   editTeacherAttendanceApi,
@@ -46,7 +48,10 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
   settings,
   onUpdated,
 }) => {
-  const isSuperAdmin = authUser.role === 'super_admin';
+  const isSuperAdmin =
+    authUser.role === 'super_admin' ||
+    Boolean(authUser.isDirectorOrPrincipal) ||
+    isSuperDesignation(authUser.designation);
   const today = todayIsoDate();
   const [registerDate, setRegisterDate] = useState<string>(today);
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>(teachers[0]?.id || '');
@@ -69,10 +74,28 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const windowStatus = isWithinAttendanceWindow(
-    settings.attendanceStartTime,
-    settings.attendanceEndTime,
-    settings.attendanceTimeEnabled
+  const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const windowStatus = useMemo(
+    () =>
+      evaluateAttendanceWindows(
+        settings.attendanceWindows,
+        settings.attendanceTimeEnabled,
+        settings.attendanceStartTime,
+        settings.attendanceEndTime,
+        nowTick
+      ),
+    [
+      settings.attendanceWindows,
+      settings.attendanceTimeEnabled,
+      settings.attendanceStartTime,
+      settings.attendanceEndTime,
+      nowTick,
+    ]
   );
 
   const canMarkManually = windowStatus.open || isSuperAdmin;
@@ -247,26 +270,57 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Live Attendance Window Status Banner */}
+      {/* Live Attendance Window Status Banner (IST Multi-Slot) */}
       <div
-        className={`rounded-xl px-4 py-3 border flex flex-wrap items-center justify-between gap-3 ${
+        className={`rounded-xl px-4 py-3 border space-y-2 ${
           windowStatus.open
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-            : 'bg-red-50 border-red-200 text-red-900'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+            : isSuperAdmin
+              ? 'bg-amber-50 border-amber-200 text-amber-950'
+              : 'bg-red-50 border-red-200 text-red-950'
         }`}
       >
-        <div className="flex items-center gap-2.5 text-sm font-bold">
-          <Clock className="w-4 h-4 shrink-0" />
-          <span>
-            {windowStatus.open
-              ? 'Teacher Attendance is OPEN'
-              : 'Attendance Time Closed (OFF) — Face Scan Disabled'}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+            <Clock className="w-4 h-4 shrink-0" />
+            <span>
+              {!settings.attendanceTimeEnabled
+                ? 'Teacher Attendance is OPEN (Always Open)'
+                : windowStatus.open && windowStatus.activeSlot
+                  ? `Teacher Attendance is OPEN — ${windowStatus.activeSlot.label} (${formatTime12h(windowStatus.activeSlot.startTime)} – ${formatTime12h(windowStatus.activeSlot.endTime)})`
+                  : 'Teacher Attendance Window is CLOSED'}
+            </span>
+            {!windowStatus.open && isSuperAdmin && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-200/80 text-amber-950 text-[11px] font-bold">
+                Super Admin Override Active
+              </span>
+            )}
+          </div>
+          <div className="text-xs font-bold tabular-nums opacity-85">
+            Now: {windowStatus.currentTime12h}
+          </div>
         </div>
-        <div className="text-xs font-semibold tabular-nums">
-          Allowed Window: {settings.attendanceStartTime} – {settings.attendanceEndTime} · Now:{' '}
-          {windowStatus.currentTime}
-        </div>
+        {settings.attendanceTimeEnabled && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            {windowStatus.allSlots.map((slot) => {
+              const isActiveNow = windowStatus.activeSlot?.id === slot.id;
+              return (
+                <span
+                  key={slot.id}
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border tabular-nums ${
+                    !slot.enabled
+                      ? 'bg-slate-100 border-slate-200 text-slate-400 line-through'
+                      : isActiveNow
+                        ? 'bg-emerald-600 border-emerald-700 text-white'
+                        : 'bg-white/80 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {slot.label}: {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Daily Teacher Attendance Register (All Teachers — Manual Mark + View / Edit / Delete) */}
@@ -625,7 +679,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
               <button
                 type="button"
                 disabled={
-                  !windowStatus.open ||
+                  !canMarkManually ||
                   !selectedTeacher ||
                   !selectedTeacher.photoDataUrl ||
                   Boolean(selectedTodayRecord)
@@ -639,7 +693,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
             ) : (
               <button
                 type="button"
-                disabled={verifying || !windowStatus.open || Boolean(selectedTodayRecord)}
+                disabled={verifying || !canMarkManually || Boolean(selectedTodayRecord)}
                 onClick={handleScanAndVerify}
                 className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
               >

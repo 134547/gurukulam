@@ -48,12 +48,27 @@ import {
   type HostelStudentProfileExtra,
 } from '../types/hostelFee.ts';
 import {
+  DEFAULT_SCHOOL_FEE_SETTINGS,
+  generateFeeCode,
+  recalcSchoolFeeModule,
+  roundFeeMoney,
+  type SchoolExternalFeeBill,
+  type SchoolExternalFeeItem,
+  type SchoolFeeBillKind,
+  type SchoolFeeModuleData,
+  type SchoolFeeModuleSettings,
+  type SchoolFeePaymentRecord,
+  type SchoolMonthlyBill,
+} from '../types/schoolFee.ts';
+import type { FeePaymentMode } from '../types/school.ts';
+import {
   appendActivityLog,
   getStudentAttendanceById,
   getStudentById,
   getTeacherAttendanceByDateAndTeacher,
   getUserByUsername,
   hashPassword,
+  listClassFees,
   listStudentAttendance,
   listStudents,
   listTeachers,
@@ -73,6 +88,7 @@ import {
   deleteTimetableSlot,
   generateNextEmployeeId,
   getHostelData,
+  getSchoolFeeData,
   getStaffById,
   getStaffByUsername,
   listApprovalRequests,
@@ -85,6 +101,7 @@ import {
   listTimetableSlots,
   mirrorHostelAllocationToSql,
   mutateHostelData,
+  mutateSchoolFeeData,
   recordHostelFeePaymentRepo,
   runAutomaticHostelBilling,
   saveApprovalRules,
@@ -3013,6 +3030,716 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json({ ok: true });
     } catch (err) {
       sendRouteError(res, 'DELETE /api/timetable/:id', err);
+    }
+  });
+
+  // =========================================================================
+  // SCHOOL FEE MANAGEMENT (MONTHLY BILLS, EXTERNAL FEES, PAYMENTS, LEDGER)
+  // =========================================================================
+
+  const canManageSchoolFees = (actor: AuthUser): boolean =>
+    actor.role === 'super_admin' ||
+    Boolean(actor.isDirectorOrPrincipal) ||
+    isSuperDesignation(actor.designation) ||
+    hasUserPermission(actor, 'manage_fees');
+
+  const ALLOWED_FEE_MODES: FeePaymentMode[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'];
+
+  app.get('/api/school-fees', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const schoolFees = await getSchoolFeeData();
+      res.json({ schoolFees });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/school-fees', err);
+    }
+  });
+
+  app.post('/api/school-fees/bills/generate', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const session = sanitizeStr(String(body.session || ''), 30) || DEFAULT_SCHOOL_FEE_SETTINGS.defaultSession;
+      const rawMonths: string[] = Array.isArray(body.months)
+        ? body.months.map((m: unknown) => sanitizeStr(String(m || ''), 30)).filter(Boolean)
+        : body.month
+          ? [sanitizeStr(String(body.month || ''), 30)].filter(Boolean)
+          : [];
+      if (rawMonths.length === 0) {
+        res.status(400).json({ error: 'Please select at least one month to generate a bill.' });
+        return;
+      }
+      const billDate = isValidIsoDate(String(body.billDate || '')) ? String(body.billDate) : todayIsoDate();
+      const dueDate = isValidIsoDate(String(body.dueDate || '')) ? String(body.dueDate) : undefined;
+      const notes = sanitizeStr(String(body.notes || ''), 240);
+      const mode: 'single' | 'class' | 'all' =
+        body.mode === 'class' ? 'class' : body.mode === 'all' ? 'all' : 'single';
+      const targetClass = body.className ? normalizeClassName(String(body.className)) : '';
+      const targetStudentId = sanitizeStr(String(body.studentId || ''), 120);
+      const customFeeDue =
+        body.feeDueOverride !== undefined && body.feeDueOverride !== null && body.feeDueOverride !== ''
+          ? Number(body.feeDueOverride)
+          : null;
+      const combineSelectedMonths = Boolean(body.combineSelectedMonths);
+      const carryForwardRequested = body.carryForwardPreviousBalance;
+
+      const [allStudents, classFees] = await Promise.all([listStudents(), listClassFees()]);
+      const classFeeMap = new Map<string, number>();
+      for (const cf of classFees) {
+        classFeeMap.set(normalizeClassName(cf.className), Number(cf.monthlyFee) || 0);
+      }
+
+      let targets = allStudents;
+      if (mode === 'single') {
+        targets = allStudents.filter((s) => s.id === targetStudentId);
+        if (targets.length === 0) {
+          res.status(404).json({ error: 'Selected student not found.' });
+          return;
+        }
+      } else if (mode === 'class') {
+        if (!targetClass) {
+          res.status(400).json({ error: 'Please select a class for bulk bill generation.' });
+          return;
+        }
+        targets = allStudents.filter((s) => normalizeClassName(s.className) === targetClass);
+      }
+
+      if (targets.length === 0) {
+        res.status(400).json({ error: 'No matching students found for bill generation.' });
+        return;
+      }
+
+      type GenerateOutcome =
+        | { error: string }
+        | { createdCount: number; skippedCount: number; createdBills: SchoolMonthlyBill[]; schoolFees: SchoolFeeModuleData };
+
+      const outcome = await mutateSchoolFeeData<GenerateOutcome>((cur) => {
+        const prefix = cur.settings.monthlyBillPrefix || DEFAULT_SCHOOL_FEE_SETTINGS.monthlyBillPrefix;
+        const shouldCarry =
+          typeof carryForwardRequested === 'boolean'
+            ? carryForwardRequested
+            : cur.settings.carryForwardPreviousBalance;
+
+        const nextBills = [...cur.monthlyBills];
+        const createdBills: SchoolMonthlyBill[] = [];
+        let skippedCount = 0;
+
+        for (const student of targets) {
+          const normClass = normalizeClassName(student.className);
+          const override = cur.settings.studentMonthlyOverrides?.[student.id];
+          const baseMonthlyRate =
+            override !== undefined && Number.isFinite(Number(override))
+              ? Math.max(0, Number(override))
+              : classFeeMap.get(normClass) || 0;
+
+          const monthBatches: string[][] = combineSelectedMonths ? [rawMonths] : rawMonths.map((m) => [m]);
+
+          for (const batch of monthBatches) {
+            const monthLabel = batch.join(', ');
+            const alreadyExists = nextBills.some(
+              (b) =>
+                b.studentId === student.id &&
+                b.session === session &&
+                (b.month.toLowerCase() === monthLabel.toLowerCase() ||
+                  batch.every((m) => b.months.some((bm) => bm.toLowerCase() === m.toLowerCase())))
+            );
+            if (alreadyExists) {
+              skippedCount += 1;
+              continue;
+            }
+
+            const feeDue =
+              mode === 'single' && customFeeDue !== null && Number.isFinite(customFeeDue) && customFeeDue >= 0
+                ? roundFeeMoney(Math.min(10_000_000, customFeeDue))
+                : roundFeeMoney(baseMonthlyRate * batch.length);
+
+            if (feeDue <= 0 && mode !== 'single') {
+              skippedCount += 1;
+              continue;
+            }
+
+            // Compute unpaid previous balance snapshot for this student in this session
+            let prevBal = 0;
+            if (shouldCarry) {
+              const existingStudentBills = nextBills.filter(
+                (b) => b.studentId === student.id && b.session === session && b.remainingBalance > 0
+              );
+              prevBal = roundFeeMoney(existingStudentBills.reduce((s, b) => s + b.remainingBalance, 0));
+            }
+            const totalAmountDue = roundFeeMoney(feeDue + prevBal);
+
+            const bill: SchoolMonthlyBill = {
+              id: makeSafeId('sfb'),
+              billNo: generateFeeCode(prefix, billDate),
+              studentId: student.id,
+              studentName: student.name,
+              admissionNo: student.admissionNo || student.rollNo || '',
+              className: normClass,
+              session,
+              month: monthLabel,
+              months: [...batch],
+              billDate,
+              dueDate,
+              feeDue,
+              previousBalance: prevBal,
+              totalAmountDue,
+              amountPaid: 0,
+              remainingBalance: totalAmountDue,
+              status: totalAmountDue <= 0 ? 'Paid' : 'Pending',
+              notes,
+              createdBy: actor.name,
+              createdAt: nowLabel(),
+            };
+            nextBills.unshift(bill);
+            createdBills.push(bill);
+          }
+        }
+
+        const next = recalcSchoolFeeModule({ ...cur, monthlyBills: nextBills });
+        return {
+          next,
+          result: {
+            createdCount: createdBills.length,
+            skippedCount,
+            createdBills,
+            schoolFees: next,
+          },
+        };
+      });
+
+      if ('error' in outcome) {
+        res.status(400).json({ error: outcome.error });
+        return;
+      }
+
+      await appendActivityLog(
+        actor.name,
+        'Generated School Fee Bills',
+        'Fees',
+        `Created ${outcome.createdCount} bill(s) for ${rawMonths.join(', ')} (${session})`
+      );
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/school-fees/bills/generate', err);
+    }
+  });
+
+  app.delete('/api/school-fees/bills/:id', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const id = sanitizeStr(String(req.params.id || ''), 120);
+      type DelBillOutcome = { error: string; status: number } | { ok: true; schoolFees: SchoolFeeModuleData };
+      const outcome = await mutateSchoolFeeData<DelBillOutcome>((cur) => {
+        const bill = cur.monthlyBills.find((b) => b.id === id);
+        if (!bill) return { next: cur, result: { error: 'Bill not found.', status: 404 } };
+        const hasConfirmed = cur.payments.some(
+          (p) => p.billKind === 'monthly' && p.billId === id && p.status === 'Confirmed'
+        );
+        if (hasConfirmed) {
+          return {
+            next: cur,
+            result: { error: 'Void confirmed payments on this bill before deleting it.', status: 400 },
+          };
+        }
+        const next = recalcSchoolFeeModule({
+          ...cur,
+          monthlyBills: cur.monthlyBills.filter((b) => b.id !== id),
+        });
+        return { next, result: { ok: true, schoolFees: next } };
+      });
+      if ('error' in outcome) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'DELETE /api/school-fees/bills/:id', err);
+    }
+  });
+
+  app.post('/api/school-fees/external-fees', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const studentId = sanitizeStr(String(body.studentId || ''), 120);
+      const student = await getStudentById(studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const items: SchoolExternalFeeItem[] = rawItems
+        .map((it: Record<string, unknown>) => {
+          const name = sanitizeStr(String(it?.name || ''), 100);
+          const amount = roundFeeMoney(Math.max(0, Math.min(10_000_000, Number(it?.amount) || 0)));
+          const quantity = Math.max(1, Math.min(100, Math.round(Number(it?.quantity) || 1)));
+          return {
+            id: sanitizeStr(String(it?.id || ''), 80) || makeSafeId('exti'),
+            name,
+            amount,
+            quantity,
+          };
+        })
+        .filter((it: SchoolExternalFeeItem) => it.name && it.amount > 0);
+
+      if (items.length === 0) {
+        res.status(400).json({ error: 'Add at least one external fee item with amount > ₹0.' });
+        return;
+      }
+
+      const date = isValidIsoDate(String(body.date || '')) ? String(body.date) : todayIsoDate();
+      const session = sanitizeStr(String(body.session || ''), 30) || DEFAULT_SCHOOL_FEE_SETTINGS.defaultSession;
+      const notes = sanitizeStr(String(body.notes || ''), 240);
+      const totalAmount = roundFeeMoney(items.reduce((s, it) => s + it.amount * (it.quantity || 1), 0));
+      const itemsSummary = items.map((it) => it.name).join(', ');
+
+      const outcome = await mutateSchoolFeeData<{ bill: SchoolExternalFeeBill; schoolFees: SchoolFeeModuleData }>((cur) => {
+        const prefix = cur.settings.externalBillPrefix || DEFAULT_SCHOOL_FEE_SETTINGS.externalBillPrefix;
+        const bill: SchoolExternalFeeBill = {
+          id: makeSafeId('sfx'),
+          billNo: generateFeeCode(prefix, date),
+          studentId: student.id,
+          studentName: student.name,
+          admissionNo: student.admissionNo || student.rollNo || '',
+          className: normalizeClassName(student.className),
+          session,
+          date,
+          items,
+          itemsSummary,
+          totalAmount,
+          paidAmount: 0,
+          balanceAmount: totalAmount,
+          status: totalAmount <= 0 ? 'Paid' : 'Pending',
+          notes,
+          createdBy: actor.name,
+          createdAt: nowLabel(),
+        };
+        const next = recalcSchoolFeeModule({
+          ...cur,
+          externalBills: [bill, ...cur.externalBills],
+        });
+        return { next, result: { bill, schoolFees: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Created External Fee Bill',
+        'Fees',
+        `${outcome.bill.billNo} · ${student.name} · ${itemsSummary} (₹${totalAmount})`
+      );
+      res.status(201).json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/school-fees/external-fees', err);
+    }
+  });
+
+  app.put('/api/school-fees/external-fees/:id', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const id = sanitizeStr(String(req.params.id || ''), 120);
+      const body = req.body ?? {};
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const items: SchoolExternalFeeItem[] = rawItems
+        .map((it: Record<string, unknown>) => {
+          const name = sanitizeStr(String(it?.name || ''), 100);
+          const amount = roundFeeMoney(Math.max(0, Math.min(10_000_000, Number(it?.amount) || 0)));
+          const quantity = Math.max(1, Math.min(100, Math.round(Number(it?.quantity) || 1)));
+          return {
+            id: sanitizeStr(String(it?.id || ''), 80) || makeSafeId('exti'),
+            name,
+            amount,
+            quantity,
+          };
+        })
+        .filter((it: SchoolExternalFeeItem) => it.name && it.amount > 0);
+
+      if (items.length === 0) {
+        res.status(400).json({ error: 'External fee bill must have at least one item with amount > ₹0.' });
+        return;
+      }
+      const totalAmount = roundFeeMoney(items.reduce((s, it) => s + it.amount * (it.quantity || 1), 0));
+      const itemsSummary = items.map((it) => it.name).join(', ');
+
+      type UpdateExtOutcome =
+        | { error: string; status: number }
+        | { bill: SchoolExternalFeeBill; schoolFees: SchoolFeeModuleData };
+
+      const outcome = await mutateSchoolFeeData<UpdateExtOutcome>((cur) => {
+        const idx = cur.externalBills.findIndex((b) => b.id === id);
+        if (idx < 0) return { next: cur, result: { error: 'External fee bill not found.', status: 404 } };
+        const existing = cur.externalBills[idx];
+        const updated: SchoolExternalFeeBill = {
+          ...existing,
+          date: isValidIsoDate(String(body.date || '')) ? String(body.date) : existing.date,
+          session: sanitizeStr(String(body.session || ''), 30) || existing.session,
+          items,
+          itemsSummary,
+          totalAmount,
+          notes: body.notes !== undefined ? sanitizeStr(String(body.notes || ''), 240) : existing.notes,
+          updatedAt: nowLabel(),
+        };
+        const externalBills = [...cur.externalBills];
+        externalBills[idx] = updated;
+        const next = recalcSchoolFeeModule({ ...cur, externalBills });
+        const finalBill = next.externalBills.find((b) => b.id === id) || updated;
+        return { next, result: { bill: finalBill, schoolFees: next } };
+      });
+
+      if ('error' in outcome) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/school-fees/external-fees/:id', err);
+    }
+  });
+
+  app.delete('/api/school-fees/external-fees/:id', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const id = sanitizeStr(String(req.params.id || ''), 120);
+      type DelExtOutcome = { error: string; status: number } | { ok: true; schoolFees: SchoolFeeModuleData };
+      const outcome = await mutateSchoolFeeData<DelExtOutcome>((cur) => {
+        const bill = cur.externalBills.find((b) => b.id === id);
+        if (!bill) return { next: cur, result: { error: 'External fee bill not found.', status: 404 } };
+        const hasConfirmed = cur.payments.some(
+          (p) => p.billKind === 'external' && p.billId === id && p.status === 'Confirmed'
+        );
+        if (hasConfirmed) {
+          return {
+            next: cur,
+            result: { error: 'Void confirmed payments on this external bill before deleting it.', status: 400 },
+          };
+        }
+        const next = recalcSchoolFeeModule({
+          ...cur,
+          externalBills: cur.externalBills.filter((b) => b.id !== id),
+        });
+        return { next, result: { ok: true, schoolFees: next } };
+      });
+      if ('error' in outcome) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'DELETE /api/school-fees/external-fees/:id', err);
+    }
+  });
+
+  app.post('/api/school-fees/payments', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const billKind: SchoolFeeBillKind = body.billKind === 'external' ? 'external' : 'monthly';
+      const billId = sanitizeStr(String(body.billId || ''), 120);
+      const amount = roundFeeMoney(Number(body.amount));
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+        res.status(400).json({ error: 'Please enter a valid payment amount greater than ₹0.' });
+        return;
+      }
+      const date = isValidIsoDate(String(body.date || '')) ? String(body.date) : todayIsoDate();
+      const method: FeePaymentMode = ALLOWED_FEE_MODES.includes(body.method)
+        ? (body.method as FeePaymentMode)
+        : 'Cash';
+      const reference = sanitizeStr(String(body.reference || ''), 80);
+      const notes = sanitizeStr(String(body.notes || ''), 240);
+
+      type PayOutcome =
+        | { error: string; status: number }
+        | { payment: SchoolFeePaymentRecord; schoolFees: SchoolFeeModuleData };
+
+      const outcome = await mutateSchoolFeeData<PayOutcome>((cur) => {
+        const prefix = cur.settings.receiptPrefix || DEFAULT_SCHOOL_FEE_SETTINGS.receiptPrefix;
+        if (billKind === 'monthly') {
+          const bill = cur.monthlyBills.find((b) => b.id === billId);
+          if (!bill) return { next: cur, result: { error: 'Monthly fee bill not found.', status: 404 } };
+          if (bill.remainingBalance <= 0) {
+            return { next: cur, result: { error: 'This monthly fee bill is already fully paid.', status: 400 } };
+          }
+          if (amount > bill.remainingBalance + 0.01) {
+            return {
+              next: cur,
+              result: {
+                error: `Payment amount (₹${amount}) exceeds remaining balance (₹${bill.remainingBalance}).`,
+                status: 400,
+              },
+            };
+          }
+          const payment: SchoolFeePaymentRecord = {
+            id: makeSafeId('sfp'),
+            receiptNo: generateFeeCode(prefix, date),
+            billKind: 'monthly',
+            billId: bill.id,
+            billNo: bill.billNo,
+            studentId: bill.studentId,
+            studentName: bill.studentName,
+            admissionNo: bill.admissionNo,
+            className: bill.className,
+            session: bill.session,
+            monthsLabel: bill.month,
+            date,
+            amount,
+            method,
+            reference,
+            notes,
+            status: 'Confirmed',
+            recordedBy: actor.name,
+            createdAt: nowLabel(),
+          };
+          const next = recalcSchoolFeeModule({ ...cur, payments: [payment, ...cur.payments] });
+          return { next, result: { payment, schoolFees: next } };
+        } else {
+          const bill = cur.externalBills.find((b) => b.id === billId);
+          if (!bill) return { next: cur, result: { error: 'External fee bill not found.', status: 404 } };
+          if (bill.balanceAmount <= 0) {
+            return { next: cur, result: { error: 'This external fee bill is already fully paid.', status: 400 } };
+          }
+          if (amount > bill.balanceAmount + 0.01) {
+            return {
+              next: cur,
+              result: {
+                error: `Payment amount (₹${amount}) exceeds remaining balance (₹${bill.balanceAmount}).`,
+                status: 400,
+              },
+            };
+          }
+          const payment: SchoolFeePaymentRecord = {
+            id: makeSafeId('sfp'),
+            receiptNo: generateFeeCode(prefix, date),
+            billKind: 'external',
+            billId: bill.id,
+            billNo: bill.billNo,
+            studentId: bill.studentId,
+            studentName: bill.studentName,
+            admissionNo: bill.admissionNo,
+            className: bill.className,
+            session: bill.session,
+            monthsLabel: bill.itemsSummary,
+            date,
+            amount,
+            method,
+            reference,
+            notes,
+            status: 'Confirmed',
+            recordedBy: actor.name,
+            createdAt: nowLabel(),
+          };
+          const next = recalcSchoolFeeModule({ ...cur, payments: [payment, ...cur.payments] });
+          return { next, result: { payment, schoolFees: next } };
+        }
+      });
+
+      if ('error' in outcome) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+
+      await appendActivityLog(
+        actor.name,
+        'Recorded School Fee Payment',
+        'Fees',
+        `${outcome.payment.receiptNo} · ${outcome.payment.studentName} · ₹${outcome.payment.amount} (${outcome.payment.method})`
+      );
+      res.status(201).json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/school-fees/payments', err);
+    }
+  });
+
+  app.post('/api/school-fees/payments/:id/void', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const id = sanitizeStr(String(req.params.id || ''), 120);
+      const reason = sanitizeStr(String(req.body?.reason || ''), 200) || 'Voided by administrator';
+
+      type VoidOutcome =
+        | { error: string; status: number }
+        | { payment: SchoolFeePaymentRecord; schoolFees: SchoolFeeModuleData };
+
+      const outcome = await mutateSchoolFeeData<VoidOutcome>((cur) => {
+        const idx = cur.payments.findIndex((p) => p.id === id);
+        if (idx < 0) return { next: cur, result: { error: 'Payment record not found.', status: 404 } };
+        const existing = cur.payments[idx];
+        if (existing.status === 'Void') {
+          return { next: cur, result: { error: 'Payment is already voided.', status: 400 } };
+        }
+        const updated: SchoolFeePaymentRecord = {
+          ...existing,
+          status: 'Void',
+          voidedBy: actor.name,
+          voidedAt: nowLabel(),
+          voidReason: reason,
+        };
+        const payments = [...cur.payments];
+        payments[idx] = updated;
+        const next = recalcSchoolFeeModule({ ...cur, payments });
+        return { next, result: { payment: updated, schoolFees: next } };
+      });
+
+      if ('error' in outcome) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+
+      await appendActivityLog(
+        actor.name,
+        'Voided School Fee Payment',
+        'Fees',
+        `${outcome.payment.receiptNo} · ${outcome.payment.studentName} · ₹${outcome.payment.amount} (${reason})`
+      );
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/school-fees/payments/:id/void', err);
+    }
+  });
+
+  app.put('/api/school-fees/settings', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const outcome = await mutateSchoolFeeData<{ settings: SchoolFeeModuleSettings; schoolFees: SchoolFeeModuleData }>((cur) => {
+        const nextPresets = Array.isArray(body.externalFeePresets)
+          ? body.externalFeePresets
+              .map((p: Record<string, unknown>) => ({
+                name: sanitizeStr(String(p?.name || ''), 80),
+                defaultAmount: roundFeeMoney(Math.max(0, Math.min(1_000_000, Number(p?.defaultAmount) || 0))),
+              }))
+              .filter((p: { name: string }) => Boolean(p.name))
+              .slice(0, 40)
+          : cur.settings.externalFeePresets;
+
+        const nextOverrides: Record<string, number> = { ...(cur.settings.studentMonthlyOverrides || {}) };
+        if (body.studentMonthlyOverrides && typeof body.studentMonthlyOverrides === 'object') {
+          for (const [sid, val] of Object.entries(body.studentMonthlyOverrides as Record<string, unknown>)) {
+            const cleanSid = sanitizeStr(sid, 120);
+            if (!cleanSid) continue;
+            if (val === null || val === undefined || val === '') {
+              delete nextOverrides[cleanSid];
+            } else {
+              const num = Number(val);
+              if (Number.isFinite(num) && num >= 0 && num <= 1_000_000) {
+                nextOverrides[cleanSid] = roundFeeMoney(num);
+              }
+            }
+          }
+        }
+
+        const nextSettings: SchoolFeeModuleSettings = {
+          ...cur.settings,
+          defaultSession:
+            sanitizeStr(String(body.defaultSession ?? cur.settings.defaultSession), 30) ||
+            DEFAULT_SCHOOL_FEE_SETTINGS.defaultSession,
+          monthlyBillPrefix:
+            sanitizeStr(String(body.monthlyBillPrefix ?? cur.settings.monthlyBillPrefix), 12).toUpperCase() ||
+            DEFAULT_SCHOOL_FEE_SETTINGS.monthlyBillPrefix,
+          externalBillPrefix:
+            sanitizeStr(String(body.externalBillPrefix ?? cur.settings.externalBillPrefix), 12).toUpperCase() ||
+            DEFAULT_SCHOOL_FEE_SETTINGS.externalBillPrefix,
+          receiptPrefix:
+            sanitizeStr(String(body.receiptPrefix ?? cur.settings.receiptPrefix), 12).toUpperCase() ||
+            DEFAULT_SCHOOL_FEE_SETTINGS.receiptPrefix,
+          carryForwardPreviousBalance:
+            typeof body.carryForwardPreviousBalance === 'boolean'
+              ? body.carryForwardPreviousBalance
+              : cur.settings.carryForwardPreviousBalance,
+          externalFeePresets: nextPresets,
+          studentMonthlyOverrides: nextOverrides,
+          updatedBy: actor.name,
+          updatedAt: nowLabel(),
+        };
+        const next = { ...cur, settings: nextSettings };
+        return { next, result: { settings: nextSettings, schoolFees: next } };
+      });
+
+      await appendActivityLog(actor.name, 'Updated School Fee Settings', 'Fees', 'Updated fee prefixes, session, and presets');
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/school-fees/settings', err);
+    }
+  });
+
+  app.put('/api/school-fees/student-monthly-fee/:studentId', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+      const student = await getStudentById(studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+      const rawVal = req.body?.monthlyFee;
+      const clearOverride = rawVal === null || rawVal === undefined || rawVal === '';
+      const parsedVal = clearOverride ? null : roundFeeMoney(Number(rawVal));
+      if (!clearOverride && (!Number.isFinite(parsedVal!) || parsedVal! < 0 || parsedVal! > 1_000_000)) {
+        res.status(400).json({ error: 'Please enter a valid monthly fee amount.' });
+        return;
+      }
+
+      const outcome = await mutateSchoolFeeData<{ settings: SchoolFeeModuleSettings; schoolFees: SchoolFeeModuleData }>((cur) => {
+        const nextOverrides = { ...(cur.settings.studentMonthlyOverrides || {}) };
+        if (clearOverride) delete nextOverrides[studentId];
+        else nextOverrides[studentId] = parsedVal!;
+        const nextSettings: SchoolFeeModuleSettings = {
+          ...cur.settings,
+          studentMonthlyOverrides: nextOverrides,
+          updatedBy: actor.name,
+          updatedAt: nowLabel(),
+        };
+        const next = { ...cur, settings: nextSettings };
+        return { next, result: { settings: nextSettings, schoolFees: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Updated Student Monthly Fee',
+        'Fees',
+        `${student.name}: ${clearOverride ? 'Reset to class default' : `₹${parsedVal}/month`}`
+      );
+      res.json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/school-fees/student-monthly-fee/:studentId', err);
     }
   });
 }

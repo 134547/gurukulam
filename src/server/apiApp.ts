@@ -29,10 +29,11 @@ import {
   computeResultTotals,
   DEFAULT_SCHOOL_SETTINGS,
   DEFAULT_SUBJECT_NAMES,
+  evaluateAttendanceWindows,
   getClassSubjectConfigs,
   getSubjectPassMarks,
-  isWithinAttendanceWindow,
   normalizeClassName,
+  sanitizeAttendanceWindows,
   sanitizeStr,
   todayIsoDate,
 } from '../types/school.ts';
@@ -1304,15 +1305,18 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
         includeLoginHistory: canManageStaff || isSuper,
         includeHostel: canManageHostel || isSuper || hasUserPermission(user, 'manage_fees'),
         includeApprovals: canApprove || isSuper,
+        includeSchoolFees: canManageFees || isSuper,
         userId: user.id,
       }),
     ]);
 
     const rawPortalSettings = await getPortalSettings(settings);
     const resultCreationEnabled = rawPortalSettings.examination?.resultCreationEnabled ?? true;
+    const attendanceWindows = sanitizeAttendanceWindows(rawPortalSettings.attendance?.attendanceWindows);
     const settingsWithFlags = {
       ...settings,
       resultCreationEnabled,
+      attendanceWindows,
     };
     const portalSettingsForUser = isSuper
       ? rawPortalSettings
@@ -1405,14 +1409,30 @@ app.put('/api/settings', requireAuth, requireSuperAdmin, async (req: AuthedReque
       data.resultCreationEnabled !== undefined
         ? Boolean(data.resultCreationEnabled)
         : currentPortal.examination?.resultCreationEnabled ?? true;
+    const nextAttendanceWindows =
+      data.attendanceWindows !== undefined
+        ? sanitizeAttendanceWindows(data.attendanceWindows)
+        : sanitizeAttendanceWindows(currentPortal.attendance?.attendanceWindows);
 
-    if (
-      data.resultCreationEnabled !== undefined &&
-      resultCreationEnabled !== (currentPortal.examination?.resultCreationEnabled ?? true)
-    ) {
+    const shouldUpdatePortal =
+      (data.resultCreationEnabled !== undefined &&
+        resultCreationEnabled !== (currentPortal.examination?.resultCreationEnabled ?? true)) ||
+      data.attendanceWindows !== undefined ||
+      data.attendanceTimeEnabled !== undefined ||
+      data.attendanceStartTime !== undefined ||
+      data.attendanceEndTime !== undefined;
+
+    if (shouldUpdatePortal) {
       await savePortalSettings(
         {
           ...currentPortal,
+          attendance: {
+            ...currentPortal.attendance,
+            attendanceStartTime: updated.attendanceStartTime,
+            attendanceEndTime: updated.attendanceEndTime,
+            attendanceTimeEnabled: updated.attendanceTimeEnabled,
+            attendanceWindows: nextAttendanceWindows,
+          },
           examination: {
             ...currentPortal.examination,
             resultCreationEnabled,
@@ -1426,11 +1446,18 @@ app.put('/api/settings', requireAuth, requireSuperAdmin, async (req: AuthedReque
       req.authUser!.name,
       'Updated Settings',
       'Super Admin',
-      `Saved school settings, attendance window (${startTime} - ${endTime}), Create Result: ${
-        resultCreationEnabled ? 'ON' : 'OFF'
-      }.`
+      `Saved school settings, attendance timings (${nextAttendanceWindows
+        .filter((w) => w.enabled)
+        .map((w) => `${w.label} ${w.startTime}-${w.endTime}`)
+        .join(', ') || 'Always Open'}), Create Result: ${resultCreationEnabled ? 'ON' : 'OFF'}.`
     );
-    res.json({ settings: { ...updated, resultCreationEnabled } });
+    res.json({
+      settings: {
+        ...updated,
+        resultCreationEnabled,
+        attendanceWindows: nextAttendanceWindows,
+      },
+    });
   } catch (err) {
     sendRouteError(res, 'PUT /api/settings', err);
   }
@@ -2222,15 +2249,21 @@ app.post('/api/attendance', requireAuth, requirePermission('mark_attendance'), a
     const section = sanitizeStr(String(data.section || 'A'), 10).toUpperCase() || 'A';
 
     const settings = await getSettings();
-    if (!isEdit || user.role !== 'super_admin') {
-      const windowCheck = isWithinAttendanceWindow(
+    const isSuper =
+      user.role === 'super_admin' ||
+      Boolean(user.isDirectorOrPrincipal) ||
+      isSuperDesignation(user.designation);
+    if (!isSuper) {
+      const portalSettings = await getPortalSettings(settings);
+      const windowCheck = evaluateAttendanceWindows(
+        portalSettings.attendance?.attendanceWindows,
+        settings.attendanceTimeEnabled,
         settings.attendanceStartTime,
-        settings.attendanceEndTime,
-        settings.attendanceTimeEnabled
+        settings.attendanceEndTime
       );
       if (!windowCheck.open) {
         res.status(403).json({
-          error: `Attendance is currently CLOSED. Allowed window is ${settings.attendanceStartTime} to ${settings.attendanceEndTime} (current time ${windowCheck.currentTime}).`,
+          error: `Attendance is currently CLOSED. Allowed timings (IST): ${windowCheck.summaryText} (Current time: ${windowCheck.currentTime12h}).`,
         });
         return;
       }
@@ -2325,16 +2358,24 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
     const date = todayIsoDate();
 
     const settings = await getSettings();
-    const windowCheck = isWithinAttendanceWindow(
-      settings.attendanceStartTime,
-      settings.attendanceEndTime,
-      settings.attendanceTimeEnabled
-    );
-    if (!windowCheck.open) {
-      res.status(403).json({
-        error: `Attendance time is OFF. Allowed window: ${settings.attendanceStartTime} - ${settings.attendanceEndTime} (now ${windowCheck.currentTime}).`,
-      });
-      return;
+    const isSuper =
+      user.role === 'super_admin' ||
+      Boolean(user.isDirectorOrPrincipal) ||
+      isSuperDesignation(user.designation);
+    if (!isSuper) {
+      const portalSettings = await getPortalSettings(settings);
+      const windowCheck = evaluateAttendanceWindows(
+        portalSettings.attendance?.attendanceWindows,
+        settings.attendanceTimeEnabled,
+        settings.attendanceStartTime,
+        settings.attendanceEndTime
+      );
+      if (!windowCheck.open) {
+        res.status(403).json({
+          error: `Attendance is currently CLOSED. Allowed timings (IST): ${windowCheck.summaryText} (Current time: ${windowCheck.currentTime12h}).`,
+        });
+        return;
+      }
     }
 
     const teacher = await getTeacherById(teacherId);
@@ -2498,16 +2539,22 @@ app.post('/api/teacher-attendance', requireAuth, async (req: AuthedRequest, res)
     const status: 'Present' | 'Absent' | 'Late' =
       statusRaw === 'Absent' || statusRaw === 'Late' ? statusRaw : 'Present';
 
-    if (user.role !== 'super_admin') {
+    const isSuper =
+      user.role === 'super_admin' ||
+      Boolean(user.isDirectorOrPrincipal) ||
+      isSuperDesignation(user.designation);
+    if (!isSuper) {
       const settings = await getSettings();
-      const windowCheck = isWithinAttendanceWindow(
+      const portalSettings = await getPortalSettings(settings);
+      const windowCheck = evaluateAttendanceWindows(
+        portalSettings.attendance?.attendanceWindows,
+        settings.attendanceTimeEnabled,
         settings.attendanceStartTime,
-        settings.attendanceEndTime,
-        settings.attendanceTimeEnabled
+        settings.attendanceEndTime
       );
       if (!windowCheck.open) {
         res.status(403).json({
-          error: `Attendance is currently CLOSED. Allowed window is ${settings.attendanceStartTime} to ${settings.attendanceEndTime} (now ${windowCheck.currentTime}).`,
+          error: `Attendance is currently CLOSED. Allowed timings (IST): ${windowCheck.summaryText} (Current time: ${windowCheck.currentTime12h}).`,
         });
         return;
       }
@@ -3854,6 +3901,18 @@ function validateModulePayload(
     const end = String(data.attendanceEndTime || '');
     if (start && !/^\d{2}:\d{2}$/.test(start)) return 'Invalid attendance start time format.';
     if (end && !/^\d{2}:\d{2}$/.test(end)) return 'Invalid attendance end time format.';
+    if (data.attendanceWindows !== undefined) {
+      if (!Array.isArray(data.attendanceWindows) || data.attendanceWindows.length === 0) {
+        return 'At least one attendance time slot is required.';
+      }
+      for (const slot of data.attendanceWindows as Array<Record<string, unknown>>) {
+        const s = String(slot?.startTime || '');
+        const e = String(slot?.endTime || '');
+        if (!/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) {
+          return 'Every attendance slot must have valid HH:MM start and end times.';
+        }
+      }
+    }
   }
   if (moduleKey === 'examination') {
     const passPct = Number(data.passPercentage);
@@ -3885,7 +3944,10 @@ function validateModulePayload(
 app.put('/api/portal-settings', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const user = req.authUser!;
-    const isSuper = user.role === 'super_admin';
+    const isSuper =
+      user.role === 'super_admin' ||
+      Boolean(user.isDirectorOrPrincipal) ||
+      isSuperDesignation(user.designation);
     const body = req.body ?? {};
     const moduleKey = String(body.moduleKey || '');
 
@@ -3946,7 +4008,14 @@ app.put('/api/portal-settings', requireAuth, async (req: AuthedRequest, res) => 
         'Settings',
         'Saved updates across School Portal Settings.'
       );
-      res.json({ portalSettings: savedPortal, settings: syncedSchool });
+      res.json({
+        portalSettings: savedPortal,
+        settings: {
+          ...syncedSchool,
+          resultCreationEnabled: savedPortal.examination?.resultCreationEnabled ?? true,
+          attendanceWindows: sanitizeAttendanceWindows(savedPortal.attendance?.attendanceWindows),
+        },
+      });
       return;
     }
 
@@ -4063,7 +4132,11 @@ app.put('/api/portal-settings', requireAuth, async (req: AuthedRequest, res) => 
 
     res.json({
       portalSettings: isSuper ? savedPortal : redactSensitivePortalSettings(savedPortal),
-      settings: syncedSchool,
+      settings: {
+        ...syncedSchool,
+        resultCreationEnabled: savedPortal.examination?.resultCreationEnabled ?? true,
+        attendanceWindows: sanitizeAttendanceWindows(savedPortal.attendance?.attendanceWindows),
+      },
     });
   } catch (err) {
     sendRouteError(res, 'PUT /api/portal-settings', err);

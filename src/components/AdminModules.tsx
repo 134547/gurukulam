@@ -15,19 +15,25 @@ import {
   Database,
   Download,
   Lock,
+  Plus,
   Printer,
   RotateCcw,
   Save,
+  Trash2,
   Unlock,
   Upload,
 } from 'lucide-react';
 import {
   ActivityLogRecord,
+  AttendanceTimeSlot,
   AuthUser,
   ClassAdminAccount,
+  DEFAULT_ATTENDANCE_WINDOWS,
+  evaluateAttendanceWindows,
   formatFirestoreDate,
-  isWithinAttendanceWindow,
+  formatTime12h,
   ResultCardRecord,
+  sanitizeAttendanceWindows,
   SchoolClass,
   SchoolSettings,
   STANDARD_EXAMS,
@@ -328,9 +334,10 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
     defaultSession: settings.defaultSession,
     defaultExam: settings.defaultExam,
     passPercentage: settings.passPercentage,
-    attendanceStartTime: settings.attendanceStartTime || '07:00',
-    attendanceEndTime: settings.attendanceEndTime || '17:00',
+    attendanceStartTime: settings.attendanceStartTime || '08:30',
+    attendanceEndTime: settings.attendanceEndTime || '17:30',
     attendanceTimeEnabled: settings.attendanceTimeEnabled ?? true,
+    attendanceWindows: sanitizeAttendanceWindows(settings.attendanceWindows),
     resultCreationEnabled,
     seeded: settings.seeded,
   });
@@ -338,11 +345,27 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   const [savedMsg, setSavedMsg] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const windowStatus = isWithinAttendanceWindow(
+  const windowStatus = evaluateAttendanceWindows(
+    form.attendanceWindows,
+    form.attendanceTimeEnabled,
     form.attendanceStartTime,
-    form.attendanceEndTime,
-    form.attendanceTimeEnabled
+    form.attendanceEndTime
   );
+
+  const updateAttendanceSlots = (nextSlots: AttendanceTimeSlot[]) => {
+    const enabled = nextSlots.filter((s) => s.enabled);
+    const firstStart = enabled[0]?.startTime || nextSlots[0]?.startTime || form.attendanceStartTime;
+    const lastEnd =
+      enabled[enabled.length - 1]?.endTime ||
+      nextSlots[nextSlots.length - 1]?.endTime ||
+      form.attendanceEndTime;
+    setForm({
+      ...form,
+      attendanceWindows: nextSlots,
+      attendanceStartTime: firstStart,
+      attendanceEndTime: lastEnd,
+    });
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -492,13 +515,13 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
         onSubmit={handleSave}
         className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-5"
       >
-        {/* Attendance Time Window */}
+        {/* Attendance Time Windows (IST Multi-Slot) */}
         <div className="space-y-3 pb-4 border-b border-slate-100">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-[#0b245b]" />
               <h2 className="text-base font-bold text-slate-900">
-                Attendance Time Window (Auto ON / OFF)
+                Daily Attendance Time Windows (IST — Auto ON / OFF)
               </h2>
             </div>
             <span
@@ -508,34 +531,12 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                   : 'bg-red-100 text-red-800'
               }`}
             >
-              Currently {windowStatus.open ? 'OPEN' : 'CLOSED'} ({windowStatus.currentTime})
+              Currently {windowStatus.open ? 'OPEN' : 'CLOSED'} ({windowStatus.currentTime12h})
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Attendance Start Time
-              </label>
-              <input
-                type="time"
-                value={form.attendanceStartTime}
-                onChange={(e) => setForm({ ...form, attendanceStartTime: e.target.value })}
-                className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Attendance End Time
-              </label>
-              <input
-                type="time"
-                value={form.attendanceEndTime}
-                onChange={(e) => setForm({ ...form, attendanceEndTime: e.target.value })}
-                className="w-full h-10 px-3 text-sm border border-slate-200 rounded-lg font-mono-num"
-              />
-            </div>
-            <label className="flex items-center gap-2.5 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2.5 h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.attendanceTimeEnabled}
@@ -543,9 +544,123 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                 className="w-4 h-4 accent-[#0b245b]"
               />
               <span className="text-xs font-bold text-slate-800">
-                Enforce Start–End Time Limit
+                Enforce Daily Time Slots (Super Admin can always override)
               </span>
             </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  updateAttendanceSlots(DEFAULT_ATTENDANCE_WINDOWS.map((s) => ({ ...s })))
+                }
+                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                Reset 3 Defaults
+              </button>
+              <button
+                type="button"
+                disabled={(form.attendanceWindows?.length || 0) >= 8}
+                onClick={() =>
+                  updateAttendanceSlots([
+                    ...(form.attendanceWindows || []),
+                    {
+                      id: `slot_${Date.now()}`,
+                      label: `Session ${(form.attendanceWindows?.length || 0) + 1}`,
+                      startTime: '10:00',
+                      endTime: '10:30',
+                      enabled: true,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Slot
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {(form.attendanceWindows || []).map((slot, idx) => (
+              <div
+                key={slot.id}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-slate-50 border border-slate-200/80 rounded-xl p-2.5"
+              >
+                <div className="sm:col-span-4 flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={slot.enabled}
+                    onChange={(e) =>
+                      updateAttendanceSlots(
+                        (form.attendanceWindows || []).map((s, i) =>
+                          i === idx ? { ...s, enabled: e.target.checked } : s
+                        )
+                      )
+                    }
+                    className="w-4 h-4 accent-[#0b245b] shrink-0"
+                  />
+                  <input
+                    type="text"
+                    value={slot.label}
+                    onChange={(e) =>
+                      updateAttendanceSlots(
+                        (form.attendanceWindows || []).map((s, i) =>
+                          i === idx ? { ...s, label: e.target.value } : s
+                        )
+                      )
+                    }
+                    className="w-full h-9 px-2.5 text-xs font-bold bg-white border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div className="sm:col-span-3 flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-500">From</span>
+                  <input
+                    type="time"
+                    value={slot.startTime}
+                    onChange={(e) =>
+                      updateAttendanceSlots(
+                        (form.attendanceWindows || []).map((s, i) =>
+                          i === idx ? { ...s, startTime: e.target.value } : s
+                        )
+                      )
+                    }
+                    className="flex-1 h-9 px-2 text-xs font-mono-num bg-white border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div className="sm:col-span-3 flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-500">To</span>
+                  <input
+                    type="time"
+                    value={slot.endTime}
+                    onChange={(e) =>
+                      updateAttendanceSlots(
+                        (form.attendanceWindows || []).map((s, i) =>
+                          i === idx ? { ...s, endTime: e.target.value } : s
+                        )
+                      )
+                    }
+                    className="flex-1 h-9 px-2 text-xs font-mono-num bg-white border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                    {formatTime12h(slot.startTime)}–{formatTime12h(slot.endTime)}
+                  </span>
+                  {(form.attendanceWindows?.length || 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAttendanceSlots(
+                          (form.attendanceWindows || []).filter((_, i) => i !== idx)
+                        )
+                      }
+                      className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 

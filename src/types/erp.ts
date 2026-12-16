@@ -8,6 +8,7 @@ import type {
   HostelPaymentTransaction,
   HostelStudentProfileExtra,
 } from './hostelFee';
+import type { SchoolFeeModuleData } from './schoolFee';
 
 export type PermissionKey =
   | 'view'
@@ -761,6 +762,7 @@ export interface ErpBootstrapPayload {
   loginHistory: LoginHistoryRecord[];
   attendanceCorrections: AttendanceCorrectionRequest[];
   hostel: HostelModuleData;
+  schoolFees?: SchoolFeeModuleData;
   approvalRules: ApprovalRule[];
   approvalRequests: ApprovalRequestRecord[];
   homework: HomeworkRecord[];

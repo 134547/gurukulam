@@ -42,6 +42,11 @@ import {
   DEFAULT_HOSTEL_FEE_SETTINGS,
   syncHostelBillingEngine,
 } from '../types/hostelFee.ts';
+import {
+  DEFAULT_SCHOOL_FEE_SETTINGS,
+  recalcSchoolFeeModule,
+  type SchoolFeeModuleData,
+} from '../types/schoolFee.ts';
 
 export interface StoredStaffAccount extends StaffAccountRecord {
   passwordHash: string;
@@ -54,6 +59,7 @@ const PATHS = {
   loginHistory: `${ERP_PREFIX}/login-history.json`,
   attendanceCorrections: `${ERP_PREFIX}/attendance-corrections.json`,
   hostel: `${ERP_PREFIX}/hostel-data.json`,
+  schoolFees: `${ERP_PREFIX}/school-fees-data.json`,
   approvalRules: `${ERP_PREFIX}/approval-rules.json`,
   approvalRequests: `${ERP_PREFIX}/approval-requests.json`,
   homework: `${ERP_PREFIX}/homework.json`,
@@ -815,6 +821,55 @@ export async function deleteTimetableSlot(id: string): Promise<TimetableSlot | n
   });
 }
 
+// ---------- SCHOOL FEE MODULE (MONTHLY BILLS, EXTERNAL FEES, PAYMENTS, COMBINED LEDGER) ----------
+
+export function createEmptySchoolFeeData(): SchoolFeeModuleData {
+  return {
+    monthlyBills: [],
+    externalBills: [],
+    payments: [],
+    settings: {
+      ...DEFAULT_SCHOOL_FEE_SETTINGS,
+      externalFeePresets: [...DEFAULT_SCHOOL_FEE_SETTINGS.externalFeePresets],
+      studentMonthlyOverrides: {},
+    },
+  };
+}
+
+export async function getSchoolFeeData(): Promise<SchoolFeeModuleData> {
+  const empty = createEmptySchoolFeeData();
+  const raw = await readJsonFromStorage<Partial<SchoolFeeModuleData>>(PATHS.schoolFees, empty);
+  const hydrated: SchoolFeeModuleData = {
+    monthlyBills: Array.isArray(raw.monthlyBills) ? raw.monthlyBills : [],
+    externalBills: Array.isArray(raw.externalBills) ? raw.externalBills : [],
+    payments: Array.isArray(raw.payments) ? raw.payments : [],
+    settings: {
+      ...DEFAULT_SCHOOL_FEE_SETTINGS,
+      ...(raw.settings || {}),
+      externalFeePresets: Array.isArray(raw.settings?.externalFeePresets)
+        ? raw.settings.externalFeePresets
+        : [...DEFAULT_SCHOOL_FEE_SETTINGS.externalFeePresets],
+      studentMonthlyOverrides:
+        raw.settings?.studentMonthlyOverrides && typeof raw.settings.studentMonthlyOverrides === 'object'
+          ? raw.settings.studentMonthlyOverrides
+          : {},
+    },
+  };
+  return recalcSchoolFeeModule(hydrated);
+}
+
+export async function mutateSchoolFeeData<T>(
+  updater: (current: SchoolFeeModuleData) => { next: SchoolFeeModuleData; result: T }
+): Promise<T> {
+  return enqueueWrite('schoolFees', async () => {
+    const current = await getSchoolFeeData();
+    const { next, result } = updater(current);
+    const recalculated = recalcSchoolFeeModule(next);
+    await writeJsonToStorage(PATHS.schoolFees, recalculated);
+    return result;
+  });
+}
+
 // ---------- COMBINED ERP BOOTSTRAP HELPER ----------
 
 export async function loadErpBootstrap(options: {
@@ -823,6 +878,7 @@ export async function loadErpBootstrap(options: {
   includeLoginHistory: boolean;
   includeHostel: boolean;
   includeApprovals: boolean;
+  includeSchoolFees?: boolean;
   userId: string;
 }): Promise<ErpBootstrapPayload> {
   const [
@@ -831,6 +887,7 @@ export async function loadErpBootstrap(options: {
     loginHistory,
     attendanceCorrections,
     hostel,
+    schoolFees,
     approvalRules,
     approvalRequests,
     homework,
@@ -841,6 +898,7 @@ export async function loadErpBootstrap(options: {
     options.includeLoginHistory ? listLoginHistory(200) : Promise.resolve([]),
     listAttendanceCorrections(),
     options.includeHostel ? getHostelData() : Promise.resolve(createEmptyHostelData()),
+    options.includeSchoolFees !== false ? getSchoolFeeData() : Promise.resolve(createEmptySchoolFeeData()),
     listApprovalRules(),
     listApprovalRequests(),
     listHomeworkRecords(),
@@ -855,6 +913,7 @@ export async function loadErpBootstrap(options: {
       ? attendanceCorrections
       : attendanceCorrections.filter((c) => c.requestedById === options.userId),
     hostel,
+    schoolFees,
     approvalRules,
     approvalRequests: options.includeApprovals
       ? approvalRequests

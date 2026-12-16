@@ -26,7 +26,7 @@ import type {
   TimetableSlot,
   WeekDay,
 } from '../types/erp';
-import type { StudentRecord } from '../types/school';
+import type { FeePaymentMode, StudentRecord } from '../types/school';
 import type {
   HostelFeeAdjustment,
   HostelFeeReminder,
@@ -36,6 +36,15 @@ import type {
   HostelStudentDocument,
   HostelStudentProfileExtra,
 } from '../types/hostelFee';
+import type {
+  SchoolExternalFeeBill,
+  SchoolExternalFeeItem,
+  SchoolFeeBillKind,
+  SchoolFeeModuleData,
+  SchoolFeeModuleSettings,
+  SchoolFeePaymentRecord,
+  SchoolMonthlyBill,
+} from '../types/schoolFee';
 
 async function erpRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
@@ -627,3 +636,122 @@ export function deleteTimetableSlotApi(id: string): Promise<{ ok: boolean }> {
     method: 'DELETE',
   });
 }
+
+// ---------- SCHOOL FEE MANAGEMENT (MONTHLY BILLS, EXTERNAL FEES, PAYMENTS, COMBINED LEDGER) ----------
+
+export function fetchSchoolFeeDataApi(): Promise<{ schoolFees: SchoolFeeModuleData }> {
+  return erpRequest('/api/school-fees');
+}
+
+export function generateSchoolFeeBillsApi(payload: {
+  mode: 'single' | 'class' | 'all';
+  studentId?: string;
+  className?: string;
+  session: string;
+  months: string[];
+  billDate?: string;
+  dueDate?: string;
+  feeDueOverride?: number | null;
+  combineSelectedMonths?: boolean;
+  carryForwardPreviousBalance?: boolean;
+  notes?: string;
+}): Promise<{
+  createdCount: number;
+  skippedCount: number;
+  createdBills: SchoolMonthlyBill[];
+  schoolFees: SchoolFeeModuleData;
+}> {
+  return erpRequest('/api/school-fees/bills/generate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteSchoolMonthlyBillApi(
+  id: string
+): Promise<{ ok: boolean; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest(`/api/school-fees/bills/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createSchoolExternalFeeApi(payload: {
+  studentId: string;
+  date: string;
+  session: string;
+  items: Array<Pick<SchoolExternalFeeItem, 'name' | 'amount' | 'quantity'>>;
+  notes?: string;
+}): Promise<{ bill: SchoolExternalFeeBill; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest('/api/school-fees/external-fees', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSchoolExternalFeeApi(
+  id: string,
+  payload: {
+    date?: string;
+    session?: string;
+    items: Array<Pick<SchoolExternalFeeItem, 'name' | 'amount' | 'quantity'>>;
+    notes?: string;
+  }
+): Promise<{ bill: SchoolExternalFeeBill; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest(`/api/school-fees/external-fees/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteSchoolExternalFeeApi(
+  id: string
+): Promise<{ ok: boolean; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest(`/api/school-fees/external-fees/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function recordSchoolFeePaymentV2Api(payload: {
+  billKind: SchoolFeeBillKind;
+  billId: string;
+  amount: number;
+  date: string;
+  method: FeePaymentMode;
+  reference?: string;
+  notes?: string;
+}): Promise<{ payment: SchoolFeePaymentRecord; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest('/api/school-fees/payments', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function voidSchoolFeePaymentApi(
+  id: string,
+  reason?: string
+): Promise<{ payment: SchoolFeePaymentRecord; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest(`/api/school-fees/payments/${encodeURIComponent(id)}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function saveSchoolFeeSettingsApi(
+  payload: Partial<SchoolFeeModuleSettings>
+): Promise<{ settings: SchoolFeeModuleSettings; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest('/api/school-fees/settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function saveStudentMonthlyFeeOverrideApi(
+  studentId: string,
+  monthlyFee: number | null
+): Promise<{ settings: SchoolFeeModuleSettings; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest(`/api/school-fees/student-monthly-fee/${encodeURIComponent(studentId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ monthlyFee }),
+  });
+}
+

@@ -10,7 +10,14 @@ import {
   SettingsModuleKey,
   TransportRouteItem,
 } from '../../types/portalSettings';
-import { NavTab, SCHOOL_EMBLEM_URL } from '../../types/school';
+import {
+  AttendanceTimeSlot,
+  DEFAULT_ATTENDANCE_WINDOWS,
+  formatTime12h,
+  NavTab,
+  sanitizeAttendanceWindows,
+  SCHOOL_EMBLEM_URL,
+} from '../../types/school';
 import {
   SelectInputField,
   SettingsCard,
@@ -750,20 +757,43 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
   // 4. ATTENDANCE SETTINGS
   if (moduleKey === 'attendance') {
     const att = draft.attendance;
+    const slots = sanitizeAttendanceWindows(att.attendanceWindows);
+
+    const patchSlots = (nextSlots: AttendanceTimeSlot[]) => {
+      const enabled = nextSlots.filter((s) => s.enabled);
+      const firstStart = enabled[0]?.startTime || nextSlots[0]?.startTime || att.attendanceStartTime;
+      const lastEnd =
+        enabled[enabled.length - 1]?.endTime ||
+        nextSlots[nextSlots.length - 1]?.endTime ||
+        att.attendanceEndTime;
+      onPatchSection('attendance', {
+        attendanceWindows: nextSlots,
+        attendanceStartTime: firstStart,
+        attendanceEndTime: lastEnd,
+      });
+    };
+
+    const enabledBadge = att.attendanceTimeEnabled
+      ? slots
+          .filter((s) => s.enabled)
+          .map((s) => `${s.label} ${formatTime12h(s.startTime)}–${formatTime12h(s.endTime)}`)
+          .join(' · ') || 'No active slots'
+      : 'Always Open';
+
     return (
       <div className="space-y-5">
         <SettingsCard
-          title="Attendance Mode & Timing Window"
-          description="Timing window syncs live with the Attendance Register lock."
-          badge={att.attendanceTimeEnabled ? `${att.attendanceStartTime} – ${att.attendanceEndTime}` : 'Always Open'}
+          title="Attendance Mode & Daily Timing Windows (IST)"
+          description="Configure Morning, Afternoon, and Evening attendance windows (IST). Syncs live with both Student & Teacher Attendance registers."
+          badge={enabledBadge}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <SelectInputField
               label="Attendance Marking Mode"
               value={att.mode}
               disabled={dis}
               options={[
-                { value: 'daily', label: 'Daily Once (Morning Roll Call)' },
+                { value: 'daily', label: 'Daily Sessions (Morning / Afternoon / Evening)' },
                 { value: 'period_wise', label: 'Period-Wise Attendance' },
               ]}
               onChange={(v) =>
@@ -771,20 +801,6 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
                   mode: v as PortalSettingsConfig['attendance']['mode'],
                 })
               }
-            />
-            <TextInputField
-              label="Window Start Time"
-              type="time"
-              value={att.attendanceStartTime}
-              disabled={dis}
-              onChange={(v) => onPatchSection('attendance', { attendanceStartTime: v })}
-            />
-            <TextInputField
-              label="Window End Time"
-              type="time"
-              value={att.attendanceEndTime}
-              disabled={dis}
-              onChange={(v) => onPatchSection('attendance', { attendanceEndTime: v })}
             />
             <TextInputField
               label="Late Entry Threshold (Mins)"
@@ -797,9 +813,6 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
                 onPatchSection('attendance', { lateThresholdMinutes: Number(v) || 0 })
               }
             />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <TextInputField
               label="Half-Day Cutoff Time"
               type="time"
@@ -807,13 +820,140 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
               disabled={dis}
               onChange={(v) => onPatchSection('attendance', { halfDayCutoffTime: v })}
             />
-            <ToggleSwitch
-              label="Enforce Daily Attendance Time Window"
-              description="Restrict class teacher attendance marking to configured school hours"
-              checked={att.attendanceTimeEnabled}
-              disabled={dis}
-              onChange={(v) => onPatchSection('attendance', { attendanceTimeEnabled: v })}
-            />
+          </div>
+
+          <ToggleSwitch
+            label="Enforce Daily Attendance Time Windows (IST)"
+            description="Restrict teachers to marking attendance only during the enabled time slots below (Super Admin can always override)"
+            checked={att.attendanceTimeEnabled}
+            disabled={dis}
+            onChange={(v) => onPatchSection('attendance', { attendanceTimeEnabled: v })}
+          />
+
+          {/* Multi-Slot Editor */}
+          <div className="space-y-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                Daily Attendance Time Slots (India Standard Time — IST)
+              </div>
+              {!dis && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchSlots(DEFAULT_ATTENDANCE_WINDOWS.map((s) => ({ ...s })))
+                    }
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Reset 3 Defaults
+                  </button>
+                  <button
+                    type="button"
+                    disabled={slots.length >= 8}
+                    onClick={() =>
+                      patchSlots([
+                        ...slots,
+                        {
+                          id: `slot_${Date.now()}`,
+                          label: `Session ${slots.length + 1}`,
+                          startTime: '10:00',
+                          endTime: '10:30',
+                          enabled: true,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0b245b] text-white text-[11px] font-bold hover:bg-[#081b45] cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="w-3 h-3" /> Add Slot
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {slots.map((slot, idx) => (
+                <div
+                  key={slot.id}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center bg-slate-50 border border-slate-200/80 rounded-xl p-3"
+                >
+                  <div className="sm:col-span-4 flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      disabled={dis}
+                      checked={slot.enabled}
+                      onChange={(e) =>
+                        patchSlots(
+                          slots.map((s, i) =>
+                            i === idx ? { ...s, enabled: e.target.checked } : s
+                          )
+                        )
+                      }
+                      className="w-4 h-4 accent-[#0b245b] shrink-0"
+                    />
+                    <input
+                      type="text"
+                      disabled={dis}
+                      value={slot.label}
+                      onChange={(e) =>
+                        patchSlots(
+                          slots.map((s, i) =>
+                            i === idx ? { ...s, label: e.target.value } : s
+                          )
+                        )
+                      }
+                      className="w-full h-9 px-2.5 text-xs font-bold bg-white border border-slate-200 rounded-lg text-slate-900 disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-500">Start</span>
+                    <input
+                      type="time"
+                      disabled={dis}
+                      value={slot.startTime}
+                      onChange={(e) =>
+                        patchSlots(
+                          slots.map((s, i) =>
+                            i === idx ? { ...s, startTime: e.target.value } : s
+                          )
+                        )
+                      }
+                      className="flex-1 h-9 px-2 text-xs font-mono-num bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-500">End</span>
+                    <input
+                      type="time"
+                      disabled={dis}
+                      value={slot.endTime}
+                      onChange={(e) =>
+                        patchSlots(
+                          slots.map((s, i) =>
+                            i === idx ? { ...s, endTime: e.target.value } : s
+                          )
+                        )
+                      }
+                      className="flex-1 h-9 px-2 text-xs font-mono-num bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                      {formatTime12h(slot.startTime)}–{formatTime12h(slot.endTime)}
+                    </span>
+                    {!dis && slots.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => patchSlots(slots.filter((_, i) => i !== idx))}
+                        title="Remove slot"
+                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

@@ -19,6 +19,7 @@ import {
   Printer,
   ScanFace,
   Search,
+  Settings,
   Trash2,
   Trophy,
   Upload,
@@ -31,17 +32,21 @@ import {
   AttendanceEntry,
   AttendanceRecord,
   AttendanceRosterStudent,
+  AttendanceTimeSlot,
   AuthUser,
   ClassAdminAccount,
+  DEFAULT_ATTENDANCE_WINDOWS,
   DEFAULT_SECTIONS,
   DEFAULT_SUBJECT_NAMES,
+  evaluateAttendanceWindows,
   ExaminationRecord,
   findAllMatchingStudentResults,
   findMatchingStudentResult,
+  formatTime12h,
   getAllAvailableClasses,
-  isWithinAttendanceWindow,
   normalizeClassName,
   ResultCardRecord,
+  sanitizeAttendanceWindows,
   SchoolClass,
   SchoolSettings,
   StudentFeeRecord,
@@ -50,7 +55,8 @@ import {
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
-import type { HostelModuleData } from '../types/erp';
+import { isSuperDesignation, type HostelModuleData } from '../types/erp';
+import { savePortalSettingsApi } from '../services/apiClient';
 import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { ReportCardPreview } from './ReportCardPreview';
@@ -3106,7 +3112,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   onDeleteAttendance,
   onRefreshData,
 }) => {
-  const isSuperAdmin = authUser.role === 'super_admin';
+  const isSuperAdmin =
+    authUser.role === 'super_admin' ||
+    Boolean(authUser.isDirectorOrPrincipal) ||
+    isSuperDesignation(authUser.designation);
   const [mode, setMode] = useState<'students' | 'teachers'>('students');
   const [date, setDate] = useState(todayIsoDate());
   const [selectedClass, setSelectedClass] = useState(
@@ -3122,12 +3131,103 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [deleteSheetTarget, setDeleteSheetTarget] = useState<AttendanceRecord | null>(null);
   const [deletingSheet, setDeletingSheet] = useState(false);
 
-  const classOptions = useMemo(() => getAllAvailableClasses(classes), [classes]);
-  const windowStatus = isWithinAttendanceWindow(
-    settings.attendanceStartTime,
-    settings.attendanceEndTime,
-    settings.attendanceTimeEnabled
+  // Live IST clock tick (every 30s) so window status never goes stale
+  const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Super Admin inline attendance timing editor state
+  const [showTimingEditor, setShowTimingEditor] = useState(false);
+  const [draftTimeEnabled, setDraftTimeEnabled] = useState<boolean>(settings.attendanceTimeEnabled);
+  const [draftSlots, setDraftSlots] = useState<AttendanceTimeSlot[]>(() =>
+    sanitizeAttendanceWindows(settings.attendanceWindows)
   );
+  const [savingTimings, setSavingTimings] = useState(false);
+  const [timingMsg, setTimingMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setDraftTimeEnabled(settings.attendanceTimeEnabled);
+    setDraftSlots(sanitizeAttendanceWindows(settings.attendanceWindows));
+  }, [settings.attendanceTimeEnabled, settings.attendanceWindows]);
+
+  const classOptions = useMemo(() => getAllAvailableClasses(classes), [classes]);
+  const windowStatus = useMemo(
+    () =>
+      evaluateAttendanceWindows(
+        settings.attendanceWindows,
+        settings.attendanceTimeEnabled,
+        settings.attendanceStartTime,
+        settings.attendanceEndTime,
+        nowTick
+      ),
+    [
+      settings.attendanceWindows,
+      settings.attendanceTimeEnabled,
+      settings.attendanceStartTime,
+      settings.attendanceEndTime,
+      nowTick,
+    ]
+  );
+
+  const handleUpdateSlot = (idx: number, patch: Partial<AttendanceTimeSlot>) => {
+    setDraftSlots((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  };
+
+  const handleAddSlot = () => {
+    if (draftSlots.length >= 8) return;
+    setDraftSlots((prev) => [
+      ...prev,
+      {
+        id: `slot_${Date.now()}`,
+        label: `Session ${prev.length + 1}`,
+        startTime: '10:00',
+        endTime: '10:30',
+        enabled: true,
+      },
+    ]);
+  };
+
+  const handleRemoveSlot = (idx: number) => {
+    if (draftSlots.length <= 1) return;
+    setDraftSlots((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveTimings = async () => {
+    setTimingMsg(null);
+    const cleaned = sanitizeAttendanceWindows(draftSlots);
+    const activeSlots = cleaned.filter((s) => s.enabled);
+    const firstStart = activeSlots[0]?.startTime || cleaned[0]?.startTime || '08:30';
+    const lastEnd =
+      activeSlots[activeSlots.length - 1]?.endTime ||
+      cleaned[cleaned.length - 1]?.endTime ||
+      '17:30';
+    setSavingTimings(true);
+    try {
+      await savePortalSettingsApi({
+        moduleKey: 'attendance',
+        data: {
+          attendanceTimeEnabled: draftTimeEnabled,
+          attendanceStartTime: firstStart,
+          attendanceEndTime: lastEnd,
+          attendanceWindows: cleaned,
+        },
+      });
+      await onRefreshData();
+      setTimingMsg({
+        type: 'ok',
+        text: 'Attendance timings updated and synced across school & server (IST).',
+      });
+    } catch (err) {
+      setTimingMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save attendance timings.',
+      });
+    } finally {
+      setSavingTimings(false);
+    }
+  };
 
   const existingSheet = useMemo(
     () =>
@@ -3141,7 +3241,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   );
 
   const isLocked = Boolean(existingSheet) && !editUnlocked;
-  const canModifyNow = windowStatus.open || (isSuperAdmin && editUnlocked);
+  const canModifyNow = windowStatus.open || isSuperAdmin;
 
   useEffect(() => {
     setSavedNotice(null);
@@ -3309,27 +3409,215 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         />
       ) : (
         <>
-          {/* Live Attendance Time Window Banner */}
+          {/* Live Attendance Time Window Banner (IST Multi-Slot) */}
           <div
-            className={`rounded-xl px-4 py-3 border flex flex-wrap items-center justify-between gap-2 ${
+            className={`rounded-xl px-4 py-3.5 border space-y-2.5 ${
               windowStatus.open
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-red-50 border-red-200 text-red-900'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                : isSuperAdmin
+                  ? 'bg-amber-50 border-amber-200 text-amber-950'
+                  : 'bg-red-50 border-red-200 text-red-950'
             }`}
           >
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
-              <Clock className="w-4 h-4 shrink-0" />
-              <span>
-                {windowStatus.open
-                  ? 'Student Attendance Window is OPEN'
-                  : 'Attendance Time Finished (OFF) — Attendance Closed'}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>
+                  {!settings.attendanceTimeEnabled
+                    ? 'Student Attendance Window is OPEN (Always Open)'
+                    : windowStatus.open && windowStatus.activeSlot
+                      ? `Student Attendance Window is OPEN — ${windowStatus.activeSlot.label} (${formatTime12h(windowStatus.activeSlot.startTime)} – ${formatTime12h(windowStatus.activeSlot.endTime)})`
+                      : 'Student Attendance Window is CLOSED'}
+                </span>
+                {!windowStatus.open && isSuperAdmin && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-200/80 text-amber-950 text-[11px] font-bold">
+                    Super Admin Override Active
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] sm:text-xs font-bold tabular-nums opacity-85">
+                  Now: {windowStatus.currentTime12h}
+                </span>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTimingMsg(null);
+                      setShowTimingEditor((v) => !v);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-bold hover:bg-slate-50 cursor-pointer shadow-2xs"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-[#0b245b]" />
+                    {showTimingEditor ? 'Hide Timings' : 'Change Timings'}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="text-[11px] sm:text-xs font-semibold tabular-nums">
-              {settings.attendanceStartTime} – {settings.attendanceEndTime} · Now:{' '}
-              {windowStatus.currentTime}
-            </div>
+
+            {settings.attendanceTimeEnabled && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                {windowStatus.allSlots.map((slot) => {
+                  const isActiveNow = windowStatus.activeSlot?.id === slot.id;
+                  return (
+                    <span
+                      key={slot.id}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border tabular-nums ${
+                        !slot.enabled
+                          ? 'bg-slate-100 border-slate-200 text-slate-400 line-through'
+                          : isActiveNow
+                            ? 'bg-emerald-600 border-emerald-700 text-white shadow-2xs'
+                            : 'bg-white/80 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <span>{slot.label}:</span>
+                      <span>
+                        {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
+
+          {/* Super Admin Inline Attendance Timings Editor */}
+          {isSuperAdmin && showTimingEditor && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#0b245b]" />
+                    Manage Daily Student Attendance Timings (IST)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Configure Morning, Afternoon, and Evening attendance windows. Teachers can mark attendance only during enabled slots; Super Admin can update timings anytime.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
+                  <input
+                    type="checkbox"
+                    checked={draftTimeEnabled}
+                    onChange={(e) => setDraftTimeEnabled(e.target.checked)}
+                    className="w-4 h-4 accent-[#0b245b]"
+                  />
+                  Enforce Time Windows
+                </label>
+              </div>
+
+              <div className="space-y-2.5">
+                {draftSlots.map((slot, idx) => (
+                  <div
+                    key={slot.id}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center bg-slate-50/80 border border-slate-200/80 rounded-xl p-3"
+                  >
+                    <div className="sm:col-span-4 flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={slot.enabled}
+                        onChange={(e) => handleUpdateSlot(idx, { enabled: e.target.checked })}
+                        title="Enable or disable this slot"
+                        className="w-4 h-4 accent-[#0b245b] shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={slot.label}
+                        onChange={(e) => handleUpdateSlot(idx, { label: e.target.value })}
+                        placeholder="Slot Name (e.g. Morning)"
+                        className="w-full h-9 px-2.5 text-xs font-bold bg-white border border-slate-200 rounded-lg text-slate-900"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-500 w-10">From</span>
+                      <input
+                        type="time"
+                        value={slot.startTime}
+                        onChange={(e) => handleUpdateSlot(idx, { startTime: e.target.value })}
+                        className="flex-1 h-9 px-2 text-xs font-mono-num bg-white border border-slate-200 rounded-lg"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-500 w-10">To</span>
+                      <input
+                        type="time"
+                        value={slot.endTime}
+                        onChange={(e) => handleUpdateSlot(idx, { endTime: e.target.value })}
+                        className="flex-1 h-9 px-2 text-xs font-mono-num bg-white border border-slate-200 rounded-lg"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                        {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                      </span>
+                      {draftSlots.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSlot(idx)}
+                          title="Remove slot"
+                          className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {timingMsg && (
+                <div
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold border ${
+                    timingMsg.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {timingMsg.text}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={draftSlots.length >= 8}
+                    onClick={handleAddSlot}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Time Slot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftSlots(DEFAULT_ATTENDANCE_WINDOWS.map((s) => ({ ...s })));
+                      setDraftTimeEnabled(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Reset Default (Morning / Afternoon / Evening)
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTimingEditor(false)}
+                    className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingTimings}
+                    onClick={handleSaveTimings}
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] cursor-pointer disabled:opacity-50"
+                  >
+                    {savingTimings ? 'Saving...' : 'Save Timings'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Controls */}
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 bg-white border border-slate-200/80 rounded-xl p-3.5 sm:p-4">

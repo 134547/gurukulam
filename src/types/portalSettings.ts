@@ -1,4 +1,9 @@
-import type { SchoolSettings } from './school';
+import {
+  DEFAULT_ATTENDANCE_WINDOWS,
+  sanitizeAttendanceWindows,
+  type AttendanceTimeSlot,
+  type SchoolSettings,
+} from './school';
 
 export type SettingsModuleKey =
   | 'general'
@@ -81,12 +86,12 @@ export const PORTAL_SETTINGS_MODULES: SettingsModuleMeta[] = [
   {
     number: 3,
     key: 'userRole',
-    title: 'User & Role Management',
-    shortTitle: 'User & Role',
-    subtitle: 'Admin, Principal, Teachers & RBAC',
+    title: 'Staff & User Account Management',
+    shortTitle: 'Staff & User Accounts',
+    subtitle: 'Role IDs, passwords, staff accounts & RBAC',
     category: 'Core Admin',
     sensitive: true,
-    keywords: ['roles', 'permissions', 'rbac', 'principal', 'teacher', 'accountant', 'librarian', 'parent', 'access'],
+    keywords: ['staff', 'user', 'account', 'password', 'id', 'roles', 'permissions', 'rbac', 'president', 'director', 'principal', 'teacher', 'accountant', 'warden', 'hostel admin', 'school admin', 'access'],
     accentBg: 'bg-violet-50',
     accentText: 'text-violet-700',
   },
@@ -393,6 +398,7 @@ export interface PortalSettingsConfig {
     attendanceTimeEnabled: boolean;
     attendanceStartTime: string;
     attendanceEndTime: string;
+    attendanceWindows: AttendanceTimeSlot[];
     lateThresholdMinutes: number;
     halfDayCutoffTime: string;
     autoMarkAbsentAfterCutoff: boolean;
@@ -733,8 +739,11 @@ export function createDefaultPortalSettings(
     attendance: {
       mode: 'daily',
       attendanceTimeEnabled: schoolSettings?.attendanceTimeEnabled ?? true,
-      attendanceStartTime: schoolSettings?.attendanceStartTime || '07:00',
-      attendanceEndTime: schoolSettings?.attendanceEndTime || '17:00',
+      attendanceStartTime: schoolSettings?.attendanceStartTime || '08:30',
+      attendanceEndTime: schoolSettings?.attendanceEndTime || '17:30',
+      attendanceWindows: sanitizeAttendanceWindows(
+        schoolSettings?.attendanceWindows || DEFAULT_ATTENDANCE_WINDOWS
+      ),
       lateThresholdMinutes: 15,
       halfDayCutoffTime: '11:30',
       autoMarkAbsentAfterCutoff: false,
@@ -1060,6 +1069,11 @@ export function mergePortalSettingsWithDefaults(
         schoolSettings?.attendanceEndTime ||
         raw.attendance?.attendanceEndTime ||
         defaults.attendance.attendanceEndTime,
+      attendanceWindows: sanitizeAttendanceWindows(
+        raw.attendance?.attendanceWindows ||
+          schoolSettings?.attendanceWindows ||
+          defaults.attendance.attendanceWindows
+      ),
     },
     feesPayment: {
       ...defaults.feesPayment,

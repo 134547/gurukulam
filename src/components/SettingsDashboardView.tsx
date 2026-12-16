@@ -41,10 +41,11 @@ import {
   SchoolSettings,
   StudentFeeRecord,
   StudentRecord,
+  TeacherAttendanceRecord,
   TeacherRecord,
   todayIsoDate,
 } from '../types/school';
-import { isSuperDesignation } from '../types/erp';
+import { ErpBootstrapPayload, hasUserPermission, isSuperDesignation } from '../types/erp';
 import {
   mergePortalSettingsWithDefaults,
   PORTAL_SETTINGS_MODULES,
@@ -61,6 +62,7 @@ import {
 import { SettingsCorePanels } from './settings/SettingsCorePanels';
 import { SettingsOpsPanels } from './settings/SettingsOpsPanels';
 import { FeesManagementSection } from './FeesManagementSection';
+import { StaffManagementView } from './StaffManagementView';
 
 interface SettingsDashboardViewProps {
   authUser: AuthUser;
@@ -68,10 +70,14 @@ interface SettingsDashboardViewProps {
   portalSettings?: PortalSettingsConfig;
   students: StudentRecord[];
   teachers: TeacherRecord[];
+  teacherAttendance?: TeacherAttendanceRecord[];
   classes: SchoolClass[];
   results: ResultCardRecord[];
   classFees?: ClassFeeConfig[];
   studentFees?: StudentFeeRecord[];
+  erp?: ErpBootstrapPayload;
+  initialModule?: SettingsModuleKey | null;
+  onClearInitialModule?: () => void;
   logsCount: number;
   onNavigate: (tab: NavTab) => void;
   onRefreshData: () => Promise<void>;
@@ -132,10 +138,14 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   portalSettings,
   students,
   teachers,
+  teacherAttendance = [],
   classes,
   results,
   classFees = [],
   studentFees = [],
+  erp,
+  initialModule = null,
+  onClearInitialModule,
   logsCount,
   onNavigate,
   onRefreshData,
@@ -144,6 +154,8 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
     authUser.role === 'super_admin' ||
     Boolean(authUser.isDirectorOrPrincipal) ||
     isSuperDesignation(authUser.designation);
+  const canManageStaff = isSuperAdmin || hasUserPermission(authUser, 'manage_staff');
+  const canManageFees = isSuperAdmin || hasUserPermission(authUser, 'manage_fees');
 
   const canonicalSettings = useMemo(
     () => mergePortalSettingsWithDefaults(portalSettings, settings),
@@ -151,7 +163,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   );
 
   const [draft, setDraft] = useState<PortalSettingsConfig>(canonicalSettings);
-  const [selectedModule, setSelectedModule] = useState<SettingsModuleKey | null>(null);
+  const [selectedModule, setSelectedModule] = useState<SettingsModuleKey | null>(initialModule);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | SettingsCategory>('ALL');
   const [saving, setSaving] = useState(false);
@@ -160,6 +172,13 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   const [downloadingBackup, setDownloadingBackup] = useState(false);
   const [dirtyModules, setDirtyModules] = useState<Set<SettingsModuleKey>>(new Set());
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (initialModule) {
+      setSelectedModule(initialModule);
+      onClearInitialModule?.();
+    }
+  }, [initialModule, onClearInitialModule]);
 
   useEffect(() => {
     setDraft(canonicalSettings);
@@ -176,6 +195,8 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   // RBAC permissions helpers
   const canViewModule = (key: SettingsModuleKey): boolean => {
     if (isSuperAdmin) return true;
+    if (key === 'userRole' && canManageStaff) return true;
+    if (key === 'feesPayment' && canManageFees) return true;
     return canonicalSettings.userRole.teacherViewableModules.includes(key);
   };
 
@@ -978,12 +999,25 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
 
             {/* Active Module Detail Content */}
             <div className="space-y-5 min-w-0">
-              {selectedModule === 'feesPayment' && isSuperAdmin && (
+              {selectedModule === 'userRole' && canManageStaff && erp && (
+                <StaffManagementView
+                  authUser={authUser}
+                  staffAccounts={erp.staffAccounts}
+                  roles={erp.roles}
+                  loginHistory={erp.loginHistory}
+                  classes={classes}
+                  teacherAttendance={teacherAttendance}
+                  onRefreshData={onRefreshData}
+                />
+              )}
+
+              {selectedModule === 'feesPayment' && canManageFees && (
                 <FeesManagementSection
                   students={students}
                   classes={classes}
                   classFees={classFees}
                   studentFees={studentFees}
+                  schoolFeeData={erp?.schoolFees}
                   settings={settings}
                   onRefreshData={onRefreshData}
                 />

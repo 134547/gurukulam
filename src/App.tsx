@@ -88,7 +88,6 @@ import { ReportsAnalyticsView } from './components/ReportsAnalyticsView';
 import { RankHoldersView } from './components/RankHoldersView';
 import { CertificatesView } from './components/CertificatesView';
 import { SyllabusView } from './components/SyllabusView';
-import { StaffManagementView } from './components/StaffManagementView';
 import { RolesPermissionsView } from './components/RolesPermissionsView';
 import { ApprovalsCenterView } from './components/ApprovalsCenterView';
 import { HostelManagementView } from './components/HostelManagementView';
@@ -97,6 +96,7 @@ import { StaffAttendancePageView } from './components/StaffAttendancePageView';
 import { FeesManagementSection } from './components/FeesManagementSection';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { initGoogleDriveAuth } from './services/googleDriveService';
+import type { SettingsModuleKey } from './types/portalSettings';
 import {
   ErpBootstrapPayload,
   hasAnyPermission,
@@ -148,12 +148,6 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     canAccess: (u) =>
       isUserSuper(u) ||
       hasAnyPermission(u, ['manage_students', 'mark_attendance', 'manage_exams', 'manage_school', 'manage_fees', 'manage_hostel']),
-  },
-  {
-    id: 'staff',
-    label: 'Staff & User Management',
-    icon: UserCog,
-    canAccess: (u) => hasUserPermission(u, 'manage_staff'),
   },
   {
     id: 'teachers',
@@ -308,7 +302,7 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     id: 'settings',
     label: 'Settings',
     icon: Settings,
-    canAccess: (u) => isUserSuper(u) || hasUserPermission(u, 'manage_settings'),
+    canAccess: (u) => isUserSuper(u) || hasAnyPermission(u, ['manage_settings', 'manage_staff']),
   },
   { id: 'profile', label: 'My Profile', icon: UserCircle2, canAccess: () => true },
 ];
@@ -322,8 +316,18 @@ function SchoolPortalApp() {
   const [seeding, setSeeding] = useState(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [settingsInitialModule, setSettingsInitialModule] = useState<SettingsModuleKey | null>(null);
   const [sibaqMenuOpen, setSibaqMenuOpen] = useState(false);
   const [logoErr, setLogoErr] = useState(false);
+
+  const handleNavigate = useCallback((tab: NavTab) => {
+    if (tab === 'staff') {
+      setSettingsInitialModule('userRole');
+      setActiveTab('settings');
+      return;
+    }
+    setActiveTab(tab);
+  }, []);
 
   const [editingResult, setEditingResult] = useState<ResultCardRecord | null>(null);
   const [prefillStudent, setPrefillStudent] = useState<StudentRecord | null>(null);
@@ -443,11 +447,9 @@ function SchoolPortalApp() {
     isHostelAdmin || (hasUserPermission(authUser, 'manage_hostel') && !isUserSchoolScope(authUser))
       ? { id: 'hostel', label: 'Hostel', icon: BedDouble }
       : { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-    isSuperAdmin
-      ? { id: 'staff', label: 'Staff', icon: UserCog }
-      : hasUserPermission(authUser, 'manage_fees')
-        ? { id: 'fees', label: 'Fees', icon: IndianRupee }
-        : { id: 'results', label: 'Results', icon: Trophy },
+    isSuperAdmin || hasUserPermission(authUser, 'manage_fees')
+      ? { id: 'fees', label: 'Fees', icon: IndianRupee }
+      : { id: 'results', label: 'Results', icon: Trophy },
   ];
 
   const activeScreenTitle =
@@ -838,22 +840,10 @@ function SchoolPortalApp() {
               studentFees={studentFees}
               erp={erp}
               seeding={seeding}
-              onNavigate={setActiveTab}
+              onNavigate={handleNavigate}
               onCreateResult={handleCreateResult}
               onOpenResult={handleEditResult}
               onSeedSampleData={handleSeedSampleData}
-            />
-          )}
-
-          {activeTab === 'staff' && hasUserPermission(authUser, 'manage_staff') && (
-            <StaffManagementView
-              authUser={authUser}
-              staffAccounts={erp.staffAccounts}
-              roles={erp.roles}
-              loginHistory={erp.loginHistory}
-              classes={classes}
-              teacherAttendance={teacherAttendance}
-              onRefreshData={refreshData}
             />
           )}
 
@@ -904,6 +894,7 @@ function SchoolPortalApp() {
               classes={classes}
               classFees={classFees}
               studentFees={studentFees}
+              schoolFeeData={erp.schoolFees}
               settings={settings}
               onRefreshData={refreshData}
             />
@@ -1189,12 +1180,16 @@ function SchoolPortalApp() {
               portalSettings={portalSettings}
               students={students}
               teachers={teachers}
+              teacherAttendance={teacherAttendance}
               classes={classes}
               results={results}
               classFees={classFees}
               studentFees={studentFees}
+              erp={erp}
+              initialModule={settingsInitialModule}
+              onClearInitialModule={() => setSettingsInitialModule(null)}
               logsCount={logs.length}
-              onNavigate={setActiveTab}
+              onNavigate={handleNavigate}
               onRefreshData={refreshData}
             />
           )}

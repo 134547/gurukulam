@@ -80,6 +80,20 @@ export interface SubjectMark {
   remarks: string;
 }
 
+export interface AttendanceTimeSlot {
+  id: string;
+  label: string;
+  startTime: string; // HH:MM (24h IST)
+  endTime: string; // HH:MM (24h IST)
+  enabled: boolean;
+}
+
+export const DEFAULT_ATTENDANCE_WINDOWS: AttendanceTimeSlot[] = [
+  { id: 'morning', label: 'Morning', startTime: '08:30', endTime: '09:00', enabled: true },
+  { id: 'afternoon', label: 'Afternoon', startTime: '13:30', endTime: '14:00', enabled: true },
+  { id: 'evening', label: 'Evening', startTime: '17:00', endTime: '17:30', enabled: true },
+];
+
 export interface SchoolSettings {
   id: string;
   ownerId: string;
@@ -94,6 +108,7 @@ export interface SchoolSettings {
   attendanceStartTime: string;
   attendanceEndTime: string;
   attendanceTimeEnabled: boolean;
+  attendanceWindows?: AttendanceTimeSlot[];
   resultCreationEnabled?: boolean;
   seeded: boolean;
   createdAt?: unknown;
@@ -397,9 +412,10 @@ export const DEFAULT_SCHOOL_SETTINGS: Omit<SchoolSettings, 'id' | 'ownerId'> = {
   defaultSession: '2026-27',
   defaultExam: 'HALF YEARLY EXAMINATION',
   passPercentage: 33,
-  attendanceStartTime: '07:00',
-  attendanceEndTime: '17:00',
+  attendanceStartTime: '08:30',
+  attendanceEndTime: '17:30',
   attendanceTimeEnabled: true,
+  attendanceWindows: DEFAULT_ATTENDANCE_WINDOWS,
   resultCreationEnabled: true,
   seeded: false,
 };
@@ -571,22 +587,141 @@ export function normalizeClassName(raw: string | undefined | null): string {
   return cleaned.slice(0, 50);
 }
 
+export function getCurrentIstTime24(now = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const rawHour = parts.find((p) => p.type === 'hour')?.value ?? '00';
+    const hh = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+    const mm = (parts.find((p) => p.type === 'minute')?.value ?? '00').padStart(2, '0');
+    return `${hh}:${mm}`;
+  } catch {
+    // Fallback to UTC+05:30 offset calculation
+    const istMs = now.getTime() + 330 * 60_000;
+    const d = new Date(istMs);
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const mm = String(d.getUTCMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+}
+
+export function formatTime12h(hhmm: string): string {
+  if (!/^\d{2}:\d{2}$/.test(hhmm)) return hhmm;
+  const [hRaw, mRaw] = hhmm.split(':').map(Number);
+  const suffix = hRaw >= 12 ? 'PM' : 'AM';
+  const h12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
+  return `${h12}:${String(mRaw).padStart(2, '0')} ${suffix}`;
+}
+
+export function sanitizeAttendanceWindows(raw: unknown): AttendanceTimeSlot[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_ATTENDANCE_WINDOWS.map((s) => ({ ...s }));
+  }
+  const clean: AttendanceTimeSlot[] = [];
+  for (let i = 0; i < Math.min(raw.length, 8); i++) {
+    const item = raw[i] as Record<string, unknown> | null;
+    if (!item || typeof item !== 'object') continue;
+    const start = /^\d{2}:\d{2}$/.test(String(item.startTime || ''))
+      ? String(item.startTime)
+      : DEFAULT_ATTENDANCE_WINDOWS[i]?.startTime || '08:30';
+    const end = /^\d{2}:\d{2}$/.test(String(item.endTime || ''))
+      ? String(item.endTime)
+      : DEFAULT_ATTENDANCE_WINDOWS[i]?.endTime || '09:00';
+    const label = sanitizeStr(String(item.label || ''), 40) || `Session ${i + 1}`;
+    const id = sanitizeStr(String(item.id || ''), 40) || `slot_${i + 1}`;
+    clean.push({
+      id,
+      label,
+      startTime: start,
+      endTime: end,
+      enabled: item.enabled !== false,
+    });
+  }
+  return clean.length > 0 ? clean : DEFAULT_ATTENDANCE_WINDOWS.map((s) => ({ ...s }));
+}
+
+export interface AttendanceWindowEvaluation {
+  open: boolean;
+  currentTime: string; // HH:MM (IST)
+  currentTime12h: string; // e.g. '8:45 AM IST'
+  activeSlot: AttendanceTimeSlot | null;
+  enabledSlots: AttendanceTimeSlot[];
+  allSlots: AttendanceTimeSlot[];
+  summaryText: string;
+}
+
+export function evaluateAttendanceWindows(
+  windows: AttendanceTimeSlot[] | undefined,
+  enabled: boolean,
+  _fallbackStart?: string,
+  _fallbackEnd?: string,
+  now = new Date()
+): AttendanceWindowEvaluation {
+  const currentTime = getCurrentIstTime24(now);
+  const currentTime12h = `${formatTime12h(currentTime)} IST`;
+  const allSlots = sanitizeAttendanceWindows(windows);
+  const enabledSlots = allSlots.filter((s) => s.enabled);
+  const summaryText =
+    enabledSlots.length > 0
+      ? enabledSlots
+          .map((s) => `${s.label}: ${formatTime12h(s.startTime)} – ${formatTime12h(s.endTime)}`)
+          .join(' · ')
+      : 'No active slots configured';
+
+  if (!enabled) {
+    return {
+      open: true,
+      currentTime,
+      currentTime12h,
+      activeSlot: null,
+      enabledSlots,
+      allSlots,
+      summaryText: 'Always Open',
+    };
+  }
+
+  let activeSlot: AttendanceTimeSlot | null = null;
+  for (const slot of enabledSlots) {
+    const inside =
+      slot.startTime <= slot.endTime
+        ? currentTime >= slot.startTime && currentTime <= slot.endTime
+        : currentTime >= slot.startTime || currentTime <= slot.endTime;
+    if (inside) {
+      activeSlot = slot;
+      break;
+    }
+  }
+
+  return {
+    open: Boolean(activeSlot),
+    currentTime,
+    currentTime12h,
+    activeSlot,
+    enabledSlots,
+    allSlots,
+    summaryText,
+  };
+}
+
 export function isWithinAttendanceWindow(
   startTime: string,
   endTime: string,
   enabled: boolean,
-  now = new Date()
-): { open: boolean; currentTime: string } {
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  const currentTime = `${hh}:${mm}`;
-  if (!enabled) return { open: true, currentTime };
-  const start = /^\d{2}:\d{2}$/.test(startTime) ? startTime : '07:00';
-  const end = /^\d{2}:\d{2}$/.test(endTime) ? endTime : '17:00';
-  if (start <= end) {
-    return { open: currentTime >= start && currentTime <= end, currentTime };
-  }
-  return { open: currentTime >= start || currentTime <= end, currentTime };
+  now = new Date(),
+  windows?: AttendanceTimeSlot[]
+): { open: boolean; currentTime: string; currentTime12h: string; activeSlot: AttendanceTimeSlot | null; summaryText: string } {
+  const res = evaluateAttendanceWindows(windows, enabled, startTime, endTime, now);
+  return {
+    open: res.open,
+    currentTime: res.currentTime,
+    currentTime12h: res.currentTime12h,
+    activeSlot: res.activeSlot,
+    summaryText: res.summaryText,
+  };
 }
 
 export function getAllAvailableClasses(classes: SchoolClass[]): string[] {
