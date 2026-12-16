@@ -511,13 +511,35 @@ function parseImageDataUrl(dataUrl: string): { mimeType: string; data: string } 
   return { mimeType, data: match[2] };
 }
 
+function safeDecodeUriComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 function sendRouteError(res: Response, label: string, err: unknown): void {
+  if (res.headersSent) return;
   if (err instanceof SupabaseConfigError) {
     res.status(503).json({ error: err.message });
     return;
   }
+  const errObj = err as { status?: number; statusCode?: number; message?: string } | null;
+  const msg = String(errObj?.message || '');
+  const status = Number(errObj?.status || errObj?.statusCode || 0);
+  if (status === 413 || /payload too large|entity\.too\.large|exceeded the maximum allowed size/i.test(msg)) {
+    res.status(413).json({
+      error: 'Uploaded file or data exceeds the maximum allowed size. Please upload a smaller file.',
+    });
+    return;
+  }
   console.error(`Route error (${label}):`, err);
-  res.status(500).json({ error: 'Supabase database request failed. Please try again.' });
+  res.status(500).json({
+    error: /supabase|database|storage|bucket/i.test(msg)
+      ? 'Database or storage request failed. Please try again in a moment.'
+      : 'Server error while processing the request. Please try again.',
+  });
 }
 
 export const apiApp = express();
@@ -2624,36 +2646,36 @@ app.delete(
 // ---------- PDF / IMAGE STUDENT EXTRACTION ----------
 
 app.post('/api/extract-students', requireAuth, async (req: AuthedRequest, res) => {
-  const rawMime = String(req.body?.mimeType || '').toLowerCase();
-  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-  const base64Data = String(req.body?.base64Data || '');
-  const fileName = sanitizeStr(String(req.body?.fileName || ''), 120);
-  const allowedMimes = [
-    'application/pdf',
-    'image/png',
-    'image/jpeg',
-    'image/webp',
-    'text/csv',
-    'text/plain',
-  ];
-
-  if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
-    res.status(400).json({
-      error: 'Please upload a valid Excel, CSV, PDF, PNG, JPG, or WebP file under 10MB.',
-    });
-    return;
-  }
-
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({
-      error:
-        'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Secrets to extract students from PDF/Images.',
-    });
-    return;
-  }
-
   try {
+    const rawMime = String(req.body?.mimeType || '').toLowerCase();
+    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    const base64Data = String(req.body?.base64Data || '');
+    const fileName = sanitizeStr(String(req.body?.fileName || ''), 120);
+    const allowedMimes = [
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'text/csv',
+      'text/plain',
+    ];
+
+    if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
+      res.status(400).json({
+        error: 'Please upload a valid Excel, CSV, PDF, PNG, JPG, or WebP file under 10MB.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Secrets to extract students from PDF/Images.',
+      });
+      return;
+    }
+
     const isTextDoc = mimeType === 'text/csv' || mimeType === 'text/plain';
     const textBody = isTextDoc
       ? Buffer.from(base64Data, 'base64').toString('utf8').slice(0, 120_000)
@@ -2737,45 +2759,45 @@ app.post('/api/extract-students', requireAuth, async (req: AuthedRequest, res) =
 // ---------- PDF / IMAGE / FILE MARKS EXTRACTION ----------
 
 app.post('/api/extract-marks', requireAuth, async (req: AuthedRequest, res) => {
-  const rawMime = String(req.body?.mimeType || '').toLowerCase();
-  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-  const base64Data = String(req.body?.base64Data || '');
-  const fileName = sanitizeStr(String(req.body?.fileName || ''), 120);
-  const studentName = sanitizeStr(String(req.body?.studentName || ''), 120);
-  const rollNo = sanitizeStr(String(req.body?.rollNo || ''), 25);
-  const rawSubjects = Array.isArray(req.body?.targetSubjects)
-    ? (req.body.targetSubjects as unknown[])
-        .map((s) => sanitizeStr(String(s || ''), 80))
-        .filter(Boolean)
-        .slice(0, 30)
-    : [];
-
-  const allowedMimes = [
-    'application/pdf',
-    'image/png',
-    'image/jpeg',
-    'image/webp',
-    'text/csv',
-    'text/plain',
-  ];
-
-  if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
-    res.status(400).json({
-      error: 'Please upload a valid Excel, CSV, PDF, PNG, JPG, or WebP file under 10MB.',
-    });
-    return;
-  }
-
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({
-      error:
-        'Gemini API key is not configured on the server. Use Excel/CSV upload or configure GEMINI_API_KEY in Secrets for PDF/Image marksheets.',
-    });
-    return;
-  }
-
   try {
+    const rawMime = String(req.body?.mimeType || '').toLowerCase();
+    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    const base64Data = String(req.body?.base64Data || '');
+    const fileName = sanitizeStr(String(req.body?.fileName || ''), 120);
+    const studentName = sanitizeStr(String(req.body?.studentName || ''), 120);
+    const rollNo = sanitizeStr(String(req.body?.rollNo || ''), 25);
+    const rawSubjects = Array.isArray(req.body?.targetSubjects)
+      ? (req.body.targetSubjects as unknown[])
+          .map((s) => sanitizeStr(String(s || ''), 80))
+          .filter(Boolean)
+          .slice(0, 30)
+      : [];
+
+    const allowedMimes = [
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'text/csv',
+      'text/plain',
+    ];
+
+    if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
+      res.status(400).json({
+        error: 'Please upload a valid Excel, CSV, PDF, PNG, JPG, or WebP file under 10MB.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Gemini API key is not configured on the server. Use Excel/CSV upload or configure GEMINI_API_KEY in Secrets for PDF/Image marksheets.',
+      });
+      return;
+    }
+
     const isTextDoc = mimeType === 'text/csv' || mimeType === 'text/plain';
     const textBody = isTextDoc
       ? Buffer.from(base64Data, 'base64').toString('utf8').slice(0, 120_000)
@@ -2915,39 +2937,40 @@ app.post(
   requireAuth,
   requireSuperAdmin,
   async (req: AuthedRequest, res) => {
-    const rawMime = String(req.body?.mimeType || '').toLowerCase();
-    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-    const base64Data = String(req.body?.base64Data || '').trim();
-    const fileName = sanitizeStr(String(req.body?.fileName || 'report_card.pdf'), 140) || 'report_card.pdf';
-
-    const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
-    if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
-      res.status(400).json({
-        error: 'Please upload a valid Report Card PDF or image (PNG/JPG/WebP) under 10MB.',
-      });
-      return;
-    }
-
-    const currentSettings = await getSettings();
-    const currentPortalSettings = await getPortalSettings(currentSettings);
-    if ((currentPortalSettings.examination?.resultCreationEnabled ?? true) === false) {
-      res.status(403).json({
-        error:
-          'Create Result abhi OFF hai. Result PDF upload se naya result banane ke liye Super Admin ko ise ON karna hoga.',
-      });
-      return;
-    }
-
-    const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error:
-          'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Secrets to auto-extract Report Card PDFs.',
-      });
-      return;
-    }
-
+    const fileName =
+      sanitizeStr(String(req.body?.fileName || 'report_card.pdf'), 140) || 'report_card.pdf';
     try {
+      const rawMime = String(req.body?.mimeType || '').toLowerCase();
+      const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      const base64Data = String(req.body?.base64Data || '').trim();
+
+      const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+      if (!allowedMimes.includes(mimeType) || !base64Data || base64Data.length > 13_500_000) {
+        res.status(400).json({
+          error: 'Please upload a valid Report Card PDF or image (PNG/JPG/WebP) under 10MB.',
+        });
+        return;
+      }
+
+      const currentSettings = await getSettings();
+      const currentPortalSettings = await getPortalSettings(currentSettings);
+      if ((currentPortalSettings.examination?.resultCreationEnabled ?? true) === false) {
+        res.status(403).json({
+          error:
+            'Create Result abhi OFF hai. Result PDF upload se naya result banane ke liye Super Admin ko ise ON karna hoga.',
+        });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error:
+            'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Secrets to auto-extract Report Card PDFs.',
+        });
+        return;
+      }
+
       const promptText =
         `You are extracting a complete official school Report Card / Progress Report (file: "${fileName}") for Swami Vivekanand Gurukulam Residential School. ` +
         'Extract EVERY available field accurately as structured JSON. If any field on the card is blank or missing, return an empty string "" (or 0 for blank marks) rather than skipping the rest of the card:\n' +
@@ -4443,7 +4466,7 @@ app.patch('/api/syllabus/:id/status', requireAuth, async (req: AuthedRequest, re
 app.delete('/api/syllabus/class/:className', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
   try {
     const user = req.authUser!;
-    const className = normalizeClassName(decodeURIComponent(req.params.className || ''));
+    const className = normalizeClassName(safeDecodeUriComponent(req.params.className || ''));
     const deletedCount = await deleteClassSyllabus(className);
     await appendActivityLog(
       user.name,
@@ -4494,6 +4517,40 @@ registerErpRoutes(app, {
 // Catch unknown API endpoints with JSON 404 instead of SPA HTML
 app.all('/api/*', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+// Global JSON error handler for all /api routes & middleware (never return Express HTML stack traces)
+app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (res.headersSent) return;
+  const errObj = err as {
+    type?: string;
+    status?: number;
+    statusCode?: number;
+    name?: string;
+  } | null;
+  const status = Number(errObj?.status || errObj?.statusCode || 0);
+  if (
+    errObj?.type === 'entity.too.large' ||
+    errObj?.name === 'PayloadTooLargeError' ||
+    status === 413
+  ) {
+    res.status(413).json({
+      error: 'Uploaded file or request is too large (max 15MB). Please reduce the size and try again.',
+    });
+    return;
+  }
+  if (err instanceof SyntaxError || errObj?.type === 'entity.parse.failed' || status === 400) {
+    res.status(400).json({ error: 'Invalid request data format.' });
+    return;
+  }
+  if (err instanceof SupabaseConfigError) {
+    res.status(503).json({ error: err.message });
+    return;
+  }
+  console.error('Unhandled API middleware error:', err);
+  res.status(status >= 400 && status < 600 ? status : 500).json({
+    error: 'Unexpected server error while processing your request. Please try again.',
+  });
 });
 
 export default apiApp;

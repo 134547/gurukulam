@@ -46,6 +46,20 @@ import type {
   SchoolMonthlyBill,
 } from '../types/schoolFee';
 
+function buildErpHttpFallbackError(status: number, url: string, rawText: string): string {
+  console.error(`[ERP API Error] ${status} on ${url}:`, rawText.slice(0, 300));
+  if (status === 413) {
+    return 'Uploaded file or data is too large. Please choose a smaller file and try again.';
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return 'Server is temporarily busy or unreachable. Please wait a moment and try again.';
+  }
+  if (status >= 500) {
+    return 'Server encountered an unexpected error while processing your request. Please try again.';
+  }
+  return `Unable to complete the request (HTTP ${status}). Please try again.`;
+}
+
 async function erpRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -55,7 +69,13 @@ async function erpRequest<T>(url: string, options: RequestInit = {}): Promise<T>
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(url, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch (err) {
+    console.error(`[ERP Network Error] ${options.method || 'GET'} ${url}:`, err);
+    throw new Error('Network connection failed. Please check your internet or server connection and try again.');
+  }
   const text = await res.text();
   let json: Record<string, unknown> = {};
   try {
@@ -64,7 +84,8 @@ async function erpRequest<T>(url: string, options: RequestInit = {}): Promise<T>
     json = {};
   }
   if (!res.ok) {
-    throw new Error(String(json.error || `Request failed (${res.status})`));
+    const serverMsg = typeof json.error === 'string' && json.error.trim() ? json.error.trim() : '';
+    throw new Error(serverMsg || buildErpHttpFallbackError(res.status, url, text));
   }
   return json as T;
 }
