@@ -283,15 +283,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                   </span>
                 )}
               </button>
-
-              {!isSetupMode && (
-                <div className="rounded-xl bg-white/80 border border-stone-200 px-3.5 py-2.5 text-[11px] text-stone-600 text-center leading-relaxed">
-                  <span className="font-bold text-[#0b245b]">Separate Role Logins:</span>{' '}
-                  President, Vice President, Director, Principal, Vice Principal, School Admin,
-                  Hostel Admin, Hostel Warden, Accountant, Office Staff &amp; Teachers sign in with
-                  their individual Username &amp; Password to open their dedicated dashboard.
-                </div>
-              )}
             </form>
           )}
         </div>
