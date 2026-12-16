@@ -7,8 +7,8 @@ import type {
   HostelMonthlyInstallment,
   HostelPaymentTransaction,
   HostelStudentProfileExtra,
-} from './hostelFee';
-import type { SchoolFeeModuleData } from './schoolFee';
+} from './hostelFee.ts';
+import type { SchoolFeeModuleData } from './schoolFee.ts';
 
 export type PermissionKey =
   | 'view'

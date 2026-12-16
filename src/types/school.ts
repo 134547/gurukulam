@@ -1,5 +1,5 @@
-import type { PortalSettingsConfig } from './portalSettings';
-import type { DepartmentScope, ErpBootstrapPayload, PermissionKey } from './erp';
+import type { PortalSettingsConfig } from './portalSettings.ts';
+import type { DepartmentScope, ErpBootstrapPayload, PermissionKey } from './erp.ts';
 
 export type NavTab =
   | 'super-admin'

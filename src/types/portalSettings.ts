@@ -3,7 +3,7 @@ import {
   sanitizeAttendanceWindows,
   type AttendanceTimeSlot,
   type SchoolSettings,
-} from './school';
+} from './school.ts';
 
 export type SettingsModuleKey =
   | 'general'

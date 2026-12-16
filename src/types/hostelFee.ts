@@ -1,5 +1,5 @@
-import type { HostelAllocation, HostelModuleData } from './erp';
-import type { StudentRecord } from './school';
+import type { HostelAllocation, HostelModuleData } from './erp.ts';
+import type { StudentRecord } from './school.ts';
 
 // ============================================================================
 // ADVANCED HOSTEL FEE MANAGEMENT, DIGITAL KHATA & ADMISSION-DATE BILLING ENGINE
