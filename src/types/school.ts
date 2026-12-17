@@ -28,6 +28,7 @@ export type NavTab =
   | 'rank-holders'
   | 'certificates'
   | 'activity-logs'
+  | 'academic-calendar'
   | 'settings'
   | 'profile';
 

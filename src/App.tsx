@@ -10,6 +10,7 @@ import {
   Building2,
   CalendarCheck,
   CalendarClock,
+  CalendarDays,
   ClipboardCheck,
   ClipboardList,
   Crown,
@@ -94,6 +95,7 @@ import { HostelManagementView } from './components/HostelManagementView';
 import { HomeworkView, TimetableView } from './components/AcademicsExtraView';
 import { StaffAttendancePageView } from './components/StaffAttendancePageView';
 import { FeesManagementSection } from './components/FeesManagementSection';
+import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { initGoogleDriveAuth } from './services/googleDriveService';
 import type { SettingsModuleKey } from './types/portalSettings';
@@ -124,6 +126,7 @@ const EMPTY_ERP_PAYLOAD: ErpBootstrapPayload = {
   approvalRequests: [],
   homework: [],
   timetable: [],
+  academicCalendars: [],
 };
 
 interface NavItem {
@@ -215,6 +218,12 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     icon: ClipboardList,
     canAccess: (u) =>
       isUserSchoolScope(u) && (isUserSuper(u) || hasAnyPermission(u, ['manage_exams', 'manage_school'])),
+  },
+  {
+    id: 'academic-calendar',
+    label: 'Academic Calendar',
+    icon: CalendarDays,
+    canAccess: () => true,
   },
   {
     id: 'results',
@@ -1119,6 +1128,15 @@ function SchoolPortalApp() {
                 await deleteExamApi(id);
                 await refreshData();
               }}
+            />
+          )}
+
+          {activeTab === 'academic-calendar' && (
+            <AcademicCalendarView
+              authUser={authUser}
+              settings={settings}
+              initialSessions={erp.academicCalendars}
+              onRefreshData={refreshData}
             />
           )}
 

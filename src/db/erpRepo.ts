@@ -48,6 +48,10 @@ import {
   recalcSchoolFeeModule,
   type SchoolFeeModuleData,
 } from '../types/schoolFee.ts';
+import {
+  buildDefaultAcademicCalendars,
+  type AcademicCalendarSession,
+} from '../types/academicCalendar.ts';
 
 export interface StoredStaffAccount extends StaffAccountRecord {
   passwordHash: string;
@@ -67,6 +71,7 @@ const PATHS = {
   timetable: `${ERP_PREFIX}/timetable.json`,
   studentAdmissionDates: `${ERP_PREFIX}/student-admission-dates.json`,
   smsDispatchLogs: `${ERP_PREFIX}/sms-dispatch-logs.json`,
+  academicCalendars: `${ERP_PREFIX}/academic-calendars.json`,
 } as const;
 
 const writeQueues = new Map<string, Promise<unknown>>();
@@ -951,6 +956,35 @@ export async function mutateSmsDispatchLogs<T>(
   });
 }
 
+// ---------- ANNUAL ACADEMIC CALENDARS ----------
+
+export async function listAcademicCalendars(): Promise<AcademicCalendarSession[]> {
+  const raw = await readJsonFromStorage<AcademicCalendarSession[] | null>(
+    PATHS.academicCalendars,
+    null
+  );
+  if (!Array.isArray(raw) || raw.length === 0) {
+    const seeded = buildDefaultAcademicCalendars();
+    await writeJsonToStorage(PATHS.academicCalendars, seeded).catch(() => {});
+    return seeded;
+  }
+  return raw;
+}
+
+export async function mutateAcademicCalendars<T>(
+  mutator: (current: AcademicCalendarSession[]) => {
+    next: AcademicCalendarSession[];
+    result: T;
+  }
+): Promise<T> {
+  return enqueueWrite('academicCalendars', async () => {
+    const current = await listAcademicCalendars();
+    const { next, result } = mutator(current);
+    await writeJsonToStorage(PATHS.academicCalendars, next);
+    return result;
+  });
+}
+
 // ---------- COMBINED ERP BOOTSTRAP HELPER ----------
 
 export async function loadErpBootstrap(options: {
@@ -973,6 +1007,7 @@ export async function loadErpBootstrap(options: {
     approvalRequests,
     homework,
     timetable,
+    academicCalendars,
   ] = await Promise.all([
     options.includeStaff ? listStoredStaffAccounts() : Promise.resolve([]),
     options.includeRoles ? listRoleDefinitions() : Promise.resolve([]),
@@ -984,6 +1019,7 @@ export async function loadErpBootstrap(options: {
     listApprovalRequests(),
     listHomeworkRecords(),
     listTimetableSlots(),
+    listAcademicCalendars(),
   ]);
 
   return {
@@ -1001,6 +1037,7 @@ export async function loadErpBootstrap(options: {
       : approvalRequests.filter((r) => r.requestedById === options.userId),
     homework,
     timetable,
+    academicCalendars,
   };
 }
 

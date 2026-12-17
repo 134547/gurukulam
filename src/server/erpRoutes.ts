@@ -72,6 +72,7 @@ import {
   getUserByUsername,
   hashPassword,
   listClassFees,
+  listExams,
   listStudentAttendance,
   listStudents,
   listTeachers,
@@ -84,6 +85,8 @@ import {
 } from '../db/schoolRepo.ts';
 import {
   getStudentAdmissionDateMap,
+  listAcademicCalendars,
+  mutateAcademicCalendars,
   mutateSmsDispatchLogs,
   createApprovalRequest,
   createAttendanceCorrection,
@@ -120,6 +123,17 @@ import {
   upsertRoleDefinition,
   upsertTimetableSlot,
 } from '../db/erpRepo.ts';
+import {
+  CALENDAR_EVENT_CATEGORIES,
+  generateDefaultCalendarSession,
+  isIsoDateString,
+  type AcademicCalendarEvent,
+  type AcademicCalendarSession,
+  type CalendarColorKey,
+  type CalendarEventCategory,
+  type CalendarEventScope,
+  type CalendarHolidayRulePreset,
+} from '../types/academicCalendar.ts';
 import {
   computeAutoMonthlySmsOverview,
   renderAutoMonthlySmsTemplate,
@@ -3995,6 +4009,463 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json({ log: logEntry, overview });
     } catch (err) {
       sendRouteError(res, 'POST /api/sms/send-test', err);
+    }
+  });
+
+  // ---------- ANNUAL SCHOOL ACADEMIC CALENDAR ----------
+
+  const canManageAcademicCalendar = (user: AuthUser): boolean =>
+    user.role === 'super_admin' ||
+    Boolean(user.isDirectorOrPrincipal) ||
+    isSuperDesignation(user.designation) ||
+    hasUserPermission(user, 'manage_school') ||
+    hasUserPermission(user, 'manage_exams') ||
+    hasUserPermission(user, 'manage_hostel') ||
+    hasUserPermission(user, 'manage_settings');
+
+  const VALID_COLORS: CalendarColorKey[] = ['red', 'blue', 'yellow', 'green', 'orange', 'purple', 'grey'];
+  const VALID_SCOPES: CalendarEventScope[] = ['Common', 'School', 'Hostel'];
+  const VALID_PRESETS: CalendarHolidayRulePreset[] = [
+    'sunday_only',
+    'sunday_and_2nd_4th_sat',
+    'saturday_sunday',
+    'custom',
+  ];
+
+  app.get('/api/academic-calendar', requireAuth, async (_req: AuthedErpRequest, res) => {
+    try {
+      const sessions = await listAcademicCalendars();
+      res.json({ sessions });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/academic-calendar', err);
+    }
+  });
+
+  app.post('/api/academic-calendar/session', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAcademicCalendar(actor)) {
+        res.status(403).json({ error: 'Only authorized administrators can create or configure academic calendars.' });
+        return;
+      }
+
+      const body = req.body ?? {};
+      const startYear = Math.min(2100, Math.max(2020, Math.round(Number(body.startYear) || 2027)));
+      const startMonth = Math.min(12, Math.max(1, Math.round(Number(body.startMonth) || 4)));
+      const endYear = startMonth === 1 ? startYear : startYear + 1;
+      const sessionLabel =
+        sanitizeStr(String(body.sessionLabel || ''), 30) || `${startYear}-${endYear}`;
+      const templateMode = body.templateMode === 'blank' ? 'blank' : body.templateMode === 'clone' ? 'clone' : 'standard';
+      const cloneFromSessionId = sanitizeStr(String(body.cloneFromSessionId || ''), 80);
+
+      const schoolSettings = await getSettings();
+      const baseSession = generateDefaultCalendarSession({
+        sessionLabel,
+        startYear,
+        startMonth,
+        schoolTitle:
+          sanitizeStr(String(body.schoolTitle || ''), 120) ||
+          'S.V.N GURUKULAM RESIDENTIAL SCHOOL',
+      });
+
+      const created = await mutateAcademicCalendars((current) => {
+        if (
+          current.some(
+            (s) =>
+              s.id === baseSession.id ||
+              s.sessionLabel.trim().toLowerCase() === sessionLabel.trim().toLowerCase()
+          )
+        ) {
+          throw new Error(`DUPLICATE_SESSION::Calendar for session ${sessionLabel} already exists.`);
+        }
+
+        let events = baseSession.events;
+        if (templateMode === 'blank') {
+          events = [];
+        } else if (templateMode === 'clone' && cloneFromSessionId) {
+          const source = current.find((s) => s.id === cloneFromSessionId);
+          if (source) {
+            const yearDelta = startYear - source.startYear;
+            events = source.events.map((ev, idx) => {
+              const shiftIso = (iso: string) => {
+                const [y, m, d] = iso.split('-').map(Number);
+                if (!y || !m || !d) return iso;
+                return `${String(y + yearDelta).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+              };
+              return {
+                ...ev,
+                id: `cal_${startYear}_${idx}_${makeSafeId('ev')}`,
+                startDate: shiftIso(ev.startDate),
+                endDate: shiftIso(ev.endDate),
+              };
+            });
+          }
+        }
+
+        const nextSession: AcademicCalendarSession = {
+          ...baseSession,
+          schoolTitle:
+            sanitizeStr(String(body.schoolTitle || ''), 120) ||
+            baseSession.schoolTitle ||
+            schoolSettings.schoolName ||
+            'S.V.N GURUKULAM RESIDENTIAL SCHOOL',
+          events,
+          createdAt: nowLabel(),
+          updatedAt: nowLabel(),
+        };
+
+        const next = [...current, nextSession].sort((a, b) => a.startYear - b.startYear);
+        return { next, result: { session: nextSession, sessions: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Created Academic Calendar Session',
+        'Academic Calendar',
+        `Generated ${sessionLabel} (${templateMode}) calendar without altering prior sessions.`
+      );
+      res.json(created);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('DUPLICATE_SESSION::')) {
+        res.status(409).json({ error: err.message.replace('DUPLICATE_SESSION::', '') });
+        return;
+      }
+      sendRouteError(res, 'POST /api/academic-calendar/session', err);
+    }
+  });
+
+  app.put('/api/academic-calendar/session/:sessionId', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAcademicCalendar(actor)) {
+        res.status(403).json({ error: 'Only authorized administrators can update calendar settings.' });
+        return;
+      }
+      const sessionId = sanitizeStr(String(req.params.sessionId || ''), 80);
+      const body = req.body ?? {};
+
+      const updated = await mutateAcademicCalendars((current) => {
+        const idx = current.findIndex((s) => s.id === sessionId);
+        if (idx === -1) {
+          throw new Error('NOT_FOUND::Academic calendar session not found.');
+        }
+        const prev = current[idx];
+        const nextPreset = VALID_PRESETS.includes(body.holidayRulePreset)
+          ? (body.holidayRulePreset as CalendarHolidayRulePreset)
+          : prev.holidayRulePreset;
+        const nextWeeklyDays: number[] = Array.isArray(body.weeklyHolidayDays)
+          ? Array.from(
+              new Set<number>(
+                (body.weeklyHolidayDays as unknown[])
+                  .map((d) => Number(d))
+                  .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+              )
+            )
+          : prev.weeklyHolidayDays;
+
+        const nextSession: AcademicCalendarSession = {
+          ...prev,
+          sessionLabel: sanitizeStr(String(body.sessionLabel ?? prev.sessionLabel), 40) || prev.sessionLabel,
+          startMonth:
+            body.startMonth !== undefined
+              ? Math.min(12, Math.max(1, Math.round(Number(body.startMonth) || prev.startMonth)))
+              : prev.startMonth,
+          schoolTitle:
+            sanitizeStr(String(body.schoolTitle ?? prev.schoolTitle), 140) || prev.schoolTitle,
+          reportTitle:
+            sanitizeStr(String(body.reportTitle ?? prev.reportTitle), 120) || prev.reportTitle,
+          headerNote:
+            body.headerNote !== undefined
+              ? sanitizeStr(String(body.headerNote), 500)
+              : prev.headerNote,
+          weekStartsOn: body.weekStartsOn === 'monday' ? 'monday' : body.weekStartsOn === 'sunday' ? 'sunday' : prev.weekStartsOn,
+          holidayRulePreset: nextPreset,
+          weeklyHolidayDays: nextWeeklyDays.length > 0 ? nextWeeklyDays : [0],
+          secondSaturdayHoliday:
+            body.secondSaturdayHoliday !== undefined
+              ? Boolean(body.secondSaturdayHoliday)
+              : prev.secondSaturdayHoliday,
+          fourthSaturdayHoliday:
+            body.fourthSaturdayHoliday !== undefined
+              ? Boolean(body.fourthSaturdayHoliday)
+              : prev.fourthSaturdayHoliday,
+          semester1Start: isIsoDateString(body.semester1Start) ? body.semester1Start : prev.semester1Start,
+          semester1End: isIsoDateString(body.semester1End) ? body.semester1End : prev.semester1End,
+          semester2Start: isIsoDateString(body.semester2Start) ? body.semester2Start : prev.semester2Start,
+          semester2End: isIsoDateString(body.semester2End) ? body.semester2End : prev.semester2End,
+          updatedAt: nowLabel(),
+        };
+
+        const next = current.map((item, i) => (i === idx ? nextSession : item));
+        return { next, result: { session: nextSession, sessions: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Updated Calendar Configuration',
+        'Academic Calendar',
+        `Updated configuration & semester dates for session ${updated.session.sessionLabel}.`
+      );
+      res.json(updated);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('NOT_FOUND::')) {
+        res.status(404).json({ error: err.message.replace('NOT_FOUND::', '') });
+        return;
+      }
+      sendRouteError(res, 'PUT /api/academic-calendar/session/:sessionId', err);
+    }
+  });
+
+  app.delete('/api/academic-calendar/session/:sessionId', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAcademicCalendar(actor)) {
+        res.status(403).json({ error: 'Only authorized administrators can delete calendar sessions.' });
+        return;
+      }
+      const sessionId = sanitizeStr(String(req.params.sessionId || ''), 80);
+      const outcome = await mutateAcademicCalendars((current) => {
+        if (current.length <= 1) {
+          throw new Error('LAST_SESSION::At least one academic calendar session must remain.');
+        }
+        const exists = current.some((s) => s.id === sessionId);
+        if (!exists) {
+          throw new Error('NOT_FOUND::Calendar session not found.');
+        }
+        const next = current.filter((s) => s.id !== sessionId);
+        return { next, result: { sessions: next } };
+      });
+      res.json(outcome);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('LAST_SESSION::')) {
+        res.status(400).json({ error: err.message.replace('LAST_SESSION::', '') });
+        return;
+      }
+      if (err instanceof Error && err.message.startsWith('NOT_FOUND::')) {
+        res.status(404).json({ error: err.message.replace('NOT_FOUND::', '') });
+        return;
+      }
+      sendRouteError(res, 'DELETE /api/academic-calendar/session/:sessionId', err);
+    }
+  });
+
+  app.post('/api/academic-calendar/session/:sessionId/event', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAcademicCalendar(actor)) {
+        res.status(403).json({ error: 'Only authorized administrators can add or edit calendar events.' });
+        return;
+      }
+      const sessionId = sanitizeStr(String(req.params.sessionId || ''), 80);
+      const body = req.body ?? {};
+      const title = sanitizeStr(String(body.title || ''), 140);
+      const startDate = String(body.startDate || '').trim();
+      const endDateRaw = String(body.endDate || startDate).trim();
+      const endDate = endDateRaw < startDate ? startDate : endDateRaw;
+
+      if (!title) {
+        res.status(400).json({ error: 'Event title is required.' });
+        return;
+      }
+      if (!isIsoDateString(startDate) || !isIsoDateString(endDate)) {
+        res.status(400).json({ error: 'Valid Start Date and End Date (YYYY-MM-DD) are required.' });
+        return;
+      }
+
+      const allowedCategories = new Set(CALENDAR_EVENT_CATEGORIES.map((c) => c.category));
+      const category = allowedCategories.has(body.category)
+        ? (body.category as CalendarEventCategory)
+        : 'Special School Event';
+      const colorKey = VALID_COLORS.includes(body.colorKey)
+        ? (body.colorKey as CalendarColorKey)
+        : 'green';
+      const scope = VALID_SCOPES.includes(body.scope)
+        ? (body.scope as CalendarEventScope)
+        : 'Common';
+      const customHexRaw = sanitizeStr(String(body.customHex || ''), 20);
+      const customHex = /^#[0-9a-fA-F]{6}$/.test(customHexRaw) ? customHexRaw : undefined;
+      const existingId = sanitizeStr(String(body.id || ''), 80);
+
+      const saved = await mutateAcademicCalendars((current) => {
+        const idx = current.findIndex((s) => s.id === sessionId);
+        if (idx === -1) {
+          throw new Error('NOT_FOUND::Academic calendar session not found.');
+        }
+        const session = current[idx];
+        const eventId = existingId || makeSafeId('calev');
+        const nextEvent: AcademicCalendarEvent = {
+          id: eventId,
+          title,
+          startDate,
+          endDate,
+          category,
+          colorKey,
+          customHex,
+          scope,
+          description: sanitizeStr(String(body.description || ''), 360),
+          isVacation:
+            body.isVacation !== undefined
+              ? Boolean(body.isVacation)
+              : category === 'Summer Vacation' || category === 'Winter Vacation',
+          isNonWorkingHoliday:
+            body.isNonWorkingHoliday !== undefined
+              ? Boolean(body.isNonWorkingHoliday)
+              : colorKey === 'red' || colorKey === 'blue' || colorKey === 'yellow',
+          updatedAt: nowLabel(),
+          createdAt: nowLabel(),
+        };
+
+        const existingIndex = session.events.findIndex((e) => e.id === eventId);
+        const nextEvents =
+          existingIndex >= 0
+            ? session.events.map((e, i) => (i === existingIndex ? { ...e, ...nextEvent } : e))
+            : [...session.events, nextEvent];
+        nextEvents.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title));
+
+        const nextSession: AcademicCalendarSession = {
+          ...session,
+          events: nextEvents,
+          updatedAt: nowLabel(),
+        };
+        const next = current.map((s, i) => (i === idx ? nextSession : s));
+        return { next, result: { event: nextEvent, session: nextSession, sessions: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        existingId ? 'Updated Calendar Event' : 'Added Calendar Event',
+        'Academic Calendar',
+        `${title} (${startDate}${endDate !== startDate ? ` to ${endDate}` : ''}) [${scope}]`
+      );
+      res.json(saved);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('NOT_FOUND::')) {
+        res.status(404).json({ error: err.message.replace('NOT_FOUND::', '') });
+        return;
+      }
+      sendRouteError(res, 'POST /api/academic-calendar/session/:sessionId/event', err);
+    }
+  });
+
+  app.delete('/api/academic-calendar/session/:sessionId/event/:eventId', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAcademicCalendar(actor)) {
+        res.status(403).json({ error: 'Only authorized administrators can delete calendar events.' });
+        return;
+      }
+      const sessionId = sanitizeStr(String(req.params.sessionId || ''), 80);
+      const eventId = sanitizeStr(String(req.params.eventId || ''), 80);
+
+      const outcome = await mutateAcademicCalendars((current) => {
+        const idx = current.findIndex((s) => s.id === sessionId);
+        if (idx === -1) {
+          throw new Error('NOT_FOUND::Academic calendar session not found.');
+        }
+        const session = current[idx];
+        const target = session.events.find((e) => e.id === eventId);
+        if (!target) {
+          throw new Error('NOT_FOUND::Calendar event not found.');
+        }
+        const nextSession: AcademicCalendarSession = {
+          ...session,
+          events: session.events.filter((e) => e.id !== eventId),
+          updatedAt: nowLabel(),
+        };
+        const next = current.map((s, i) => (i === idx ? nextSession : s));
+        return { next, result: { removedTitle: target.title, session: nextSession, sessions: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Deleted Calendar Event',
+        'Academic Calendar',
+        `Removed "${outcome.removedTitle}" from session ${outcome.session.sessionLabel}.`
+      );
+      res.json({ session: outcome.session, sessions: outcome.sessions });
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('NOT_FOUND::')) {
+        res.status(404).json({ error: err.message.replace('NOT_FOUND::', '') });
+        return;
+      }
+      sendRouteError(res, 'DELETE /api/academic-calendar/session/:sessionId/event/:eventId', err);
+    }
+  });
+
+  app.post('/api/academic-calendar/session/:sessionId/sync-exams', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAcademicCalendar(actor)) {
+        res.status(403).json({ error: 'Only authorized administrators can sync examination schedules.' });
+        return;
+      }
+      const sessionId = sanitizeStr(String(req.params.sessionId || ''), 80);
+      const examsList = await listExams();
+
+      const synced = await mutateAcademicCalendars((current) => {
+        const idx = current.findIndex((s) => s.id === sessionId);
+        if (idx === -1) {
+          throw new Error('NOT_FOUND::Academic calendar session not found.');
+        }
+        const session = current[idx];
+        const sessionNorm = session.sessionLabel.replace(/\s+/g, '');
+        const matchingExams = examsList.filter((ex) => {
+          const d = String(ex.examDate || '').trim();
+          if (!isIsoDateString(d)) return false;
+          const exYear = Number(d.slice(0, 4));
+          const exSess = String(ex.session || '').replace(/\s+/g, '');
+          return (
+            exSess === sessionNorm ||
+            exSess.startsWith(String(session.startYear)) ||
+            exYear === session.startYear ||
+            exYear === session.startYear + 1
+          );
+        });
+
+        let addedCount = 0;
+        const nextEvents = [...session.events];
+        for (const ex of matchingExams) {
+          const syncId = `exam_sync_${ex.id}`;
+          const exists = nextEvents.some(
+            (ev) =>
+              ev.id === syncId ||
+              (ev.title.toLowerCase() === ex.name.trim().toLowerCase() && ev.startDate === ex.examDate)
+          );
+          if (!exists) {
+            addedCount += 1;
+            nextEvents.push({
+              id: syncId,
+              title: ex.name,
+              startDate: ex.examDate,
+              endDate: ex.examDate,
+              category: 'Examination Dates',
+              colorKey: 'orange',
+              scope: 'School',
+              description: `Synced from Examination Schedule (${ex.classesScope || 'All Classes'})`,
+              isVacation: false,
+              isNonWorkingHoliday: false,
+              createdAt: nowLabel(),
+              updatedAt: nowLabel(),
+            });
+          }
+        }
+        nextEvents.sort((a, b) => a.startDate.localeCompare(b.startDate));
+        const nextSession: AcademicCalendarSession = {
+          ...session,
+          events: nextEvents,
+          updatedAt: nowLabel(),
+        };
+        const next = current.map((s, i) => (i === idx ? nextSession : s));
+        return { next, result: { addedCount, session: nextSession, sessions: next } };
+      });
+
+      res.json(synced);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('NOT_FOUND::')) {
+        res.status(404).json({ error: err.message.replace('NOT_FOUND::', '') });
+        return;
+      }
+      sendRouteError(res, 'POST /api/academic-calendar/session/:sessionId/sync-exams', err);
     }
   });
 }

@@ -9,6 +9,7 @@ import type {
   HostelStudentProfileExtra,
 } from './hostelFee.ts';
 import type { SchoolFeeModuleData } from './schoolFee.ts';
+import type { AcademicCalendarSession } from './academicCalendar.ts';
 
 export type PermissionKey =
   | 'view'
@@ -828,6 +829,7 @@ export interface ErpBootstrapPayload {
   approvalRequests: ApprovalRequestRecord[];
   homework: HomeworkRecord[];
   timetable: TimetableSlot[];
+  academicCalendars?: AcademicCalendarSession[];
 }
 
 export function isSuperDesignation(designation?: string): boolean {

@@ -6,6 +6,7 @@ import {
   GraduationCap,
   LogIn,
   MapPin,
+  MessageCircle,
   Phone,
   ShieldCheck,
   Trophy,
@@ -22,6 +23,9 @@ import {
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 
 const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250469.jpg';
+const ZAFAR_WHATSAPP_URL = `https://wa.me/916299345370?text=${encodeURIComponent(
+  'Namaste Zafar Sir, mujhe Swami Vivekanand Gurukulam Residential School me admission ke baare me jankari chahiye.'
+)}`;
 
 interface HomeLandingProps {
   onOpenLogin: () => void;
@@ -536,20 +540,31 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
+                    <a
+                      href="tel:6299345370"
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0b245b] text-white text-sm font-extrabold font-mono-num hover:bg-[#081b45] transition-colors whitespace-nowrap"
+                    >
+                      <Phone className="w-4 h-4 text-[#e5a91f] shrink-0" />
+                      6299345370
+                    </a>
+                    <a
+                      href="tel:8409503992"
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0b245b] text-white text-sm font-extrabold font-mono-num hover:bg-[#081b45] transition-colors whitespace-nowrap"
+                    >
+                      <Phone className="w-4 h-4 text-[#e5a91f] shrink-0" />
+                      8409503992
+                    </a>
+                  </div>
                   <a
-                    href="tel:6299345370"
-                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0b245b] text-white text-sm font-extrabold font-mono-num hover:bg-[#081b45] transition-colors whitespace-nowrap"
+                    href={ZAFAR_WHATSAPP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-extrabold transition-colors whitespace-nowrap shadow-xs"
                   >
-                    <Phone className="w-4 h-4 text-[#e5a91f] shrink-0" />
-                    6299345370
-                  </a>
-                  <a
-                    href="tel:8409503992"
-                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0b245b] text-white text-sm font-extrabold font-mono-num hover:bg-[#081b45] transition-colors whitespace-nowrap"
-                  >
-                    <Phone className="w-4 h-4 text-[#e5a91f] shrink-0" />
-                    8409503992
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    WhatsApp Zafar Sir (6299345370)
                   </a>
                 </div>
               </div>
@@ -685,6 +700,15 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
             </a>
             <a href="#examinations" className="hover:text-white transition-colors">
               Examinations
+            </a>
+            <a
+              href={ZAFAR_WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-emerald-400 font-bold hover:text-emerald-300 transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              WhatsApp Zafar Sir
             </a>
             <button
               type="button"

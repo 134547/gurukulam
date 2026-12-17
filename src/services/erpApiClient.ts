@@ -48,6 +48,10 @@ import type {
   SchoolFeePaymentRecord,
   SchoolMonthlyBill,
 } from '../types/schoolFee';
+import type {
+  AcademicCalendarEvent,
+  AcademicCalendarSession,
+} from '../types/academicCalendar';
 
 function buildErpHttpFallbackError(status: number, url: string, rawText: string): string {
   console.error(`[ERP API Error] ${status} on ${url}:`, rawText.slice(0, 300));
@@ -831,6 +835,96 @@ export function sendTestSmsApi(payload: {
   return erpRequest('/api/sms/send-test', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+// ---------- ANNUAL SCHOOL ACADEMIC CALENDAR ----------
+
+export function fetchAcademicCalendarsApi(): Promise<{
+  sessions: AcademicCalendarSession[];
+}> {
+  return erpRequest('/api/academic-calendar');
+}
+
+export function createAcademicCalendarSessionApi(payload: {
+  sessionLabel: string;
+  startYear: number;
+  startMonth: number;
+  schoolTitle?: string;
+  templateMode?: 'standard' | 'clone' | 'blank';
+  cloneFromSessionId?: string;
+}): Promise<{
+  session: AcademicCalendarSession;
+  sessions: AcademicCalendarSession[];
+}> {
+  return erpRequest('/api/academic-calendar/session', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAcademicCalendarSessionApi(
+  sessionId: string,
+  payload: Partial<Omit<AcademicCalendarSession, 'id' | 'events'>>
+): Promise<{
+  session: AcademicCalendarSession;
+  sessions: AcademicCalendarSession[];
+}> {
+  return erpRequest(`/api/academic-calendar/session/${encodeURIComponent(sessionId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAcademicCalendarSessionApi(sessionId: string): Promise<{
+  sessions: AcademicCalendarSession[];
+}> {
+  return erpRequest(`/api/academic-calendar/session/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function saveAcademicCalendarEventApi(
+  sessionId: string,
+  payload: Partial<AcademicCalendarEvent> & {
+    title: string;
+    startDate: string;
+    endDate?: string;
+  }
+): Promise<{
+  event: AcademicCalendarEvent;
+  session: AcademicCalendarSession;
+  sessions: AcademicCalendarSession[];
+}> {
+  return erpRequest(`/api/academic-calendar/session/${encodeURIComponent(sessionId)}/event`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAcademicCalendarEventApi(
+  sessionId: string,
+  eventId: string
+): Promise<{
+  session: AcademicCalendarSession;
+  sessions: AcademicCalendarSession[];
+}> {
+  return erpRequest(
+    `/api/academic-calendar/session/${encodeURIComponent(sessionId)}/event/${encodeURIComponent(eventId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
+export function syncPortalExamsToCalendarApi(sessionId: string): Promise<{
+  addedCount: number;
+  session: AcademicCalendarSession;
+  sessions: AcademicCalendarSession[];
+}> {
+  return erpRequest(`/api/academic-calendar/session/${encodeURIComponent(sessionId)}/sync-exams`, {
+    method: 'POST',
+    body: JSON.stringify({}),
   });
 }
 
