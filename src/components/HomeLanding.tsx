@@ -6,7 +6,6 @@ import {
   GraduationCap,
   LogIn,
   MapPin,
-  MessageCircle,
   Phone,
   ShieldCheck,
   Trophy,
@@ -21,11 +20,9 @@ import {
   PublicOverviewResponse,
 } from '../services/apiClient';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
+import { WhatsAppActionLink } from './WhatsAppActionLink';
 
 const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250469.jpg';
-const ZAFAR_WHATSAPP_URL = `https://wa.me/916299345370?text=${encodeURIComponent(
-  'Namaste Zafar Sir, mujhe Swami Vivekanand Gurukulam Residential School me admission ke baare me jankari chahiye.'
-)}`;
 
 interface HomeLandingProps {
   onOpenLogin: () => void;
@@ -224,6 +221,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                     <LogIn className="w-4 h-4" />
                     Admin &amp; Teacher Portal Login
                   </button>
+                  <WhatsAppActionLink variant="hero" />
                   <PWAInstallButton variant="hero" />
                 </div>
                 <OfflineIndicator />
@@ -557,15 +555,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                       8409503992
                     </a>
                   </div>
-                  <a
-                    href={ZAFAR_WHATSAPP_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-extrabold transition-colors whitespace-nowrap shadow-xs"
-                  >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    WhatsApp Zafar Sir (6299345370)
-                  </a>
+                  <WhatsAppActionLink variant="solid" className="w-full" />
                 </div>
               </div>
             </div>
@@ -583,13 +573,16 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                 Examination Schedule ({defaultSession})
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={onOpenLogin}
-              className="text-sm font-bold text-[#0b245b] hover:underline cursor-pointer whitespace-nowrap"
-            >
-              Staff Portal Sign In
-            </button>
+            <div className="flex items-center gap-3">
+              <WhatsAppActionLink variant="inline" />
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="text-sm font-bold text-[#0b245b] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Staff Portal Sign In
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto border border-stone-200 rounded-[24px] bg-white">
@@ -701,15 +694,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
             <a href="#examinations" className="hover:text-white transition-colors">
               Examinations
             </a>
-            <a
-              href={ZAFAR_WHATSAPP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-emerald-400 font-bold hover:text-emerald-300 transition-colors whitespace-nowrap"
-            >
-              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-              WhatsApp Zafar Sir
-            </a>
+            <WhatsAppActionLink variant="footer" />
             <button
               type="button"
               onClick={onOpenLogin}
@@ -769,26 +754,35 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                 </a>
               ))}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenLogin();
-                }}
-                className="mt-4 w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-[#e5a91f] text-[#0f1b33] hover:bg-[#f2ba34] transition-colors cursor-pointer"
-              >
-                <span className="flex items-baseline gap-3">
-                  <span className="font-mono-num text-xs font-extrabold">05</span>
-                  <span className="font-display text-xl font-black">Portal Login</span>
-                </span>
-                <span className="w-7 h-7 rounded-full bg-[#0b245b] text-white flex items-center justify-center">
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </button>
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenLogin();
+                  }}
+                  className="w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-[#e5a91f] text-[#0f1b33] hover:bg-[#f2ba34] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-baseline gap-3">
+                    <span className="font-mono-num text-xs font-extrabold">05</span>
+                    <span className="font-display text-lg font-black">Portal Login</span>
+                  </span>
+                  <span className="w-7 h-7 rounded-full bg-[#0b245b] text-white flex items-center justify-center">
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+                <WhatsAppActionLink
+                  variant="menu"
+                  onClick={() => setMenuOpen(false)}
+                  className="w-full min-h-[48px] rounded-2xl text-base"
+                />
+              </div>
             </nav>
           </div>
         </div>
       )}
+
+      <WhatsAppActionLink variant="floating" />
     </div>
   );
 };

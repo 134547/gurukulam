@@ -7,6 +7,7 @@ import {
   loginWithPassword,
   setupSuperAdmin,
 } from '../services/apiClient';
+import { WhatsAppActionLink } from './WhatsAppActionLink';
 
 interface AuthGateProps {
   onAuthenticated: (user: AuthUser) => void;
@@ -102,7 +103,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
   return (
     <div className="min-h-screen sibaq-page-canvas flex flex-col items-center justify-center p-4 sm:p-6">
       {onBackToHome && (
-        <div className="w-full max-w-[460px] mb-4">
+        <div className="w-full max-w-[460px] mb-4 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBackToHome}
@@ -111,6 +112,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
             <ArrowLeft className="w-3.5 h-3.5 text-[#0b245b]" />
             Back to School Home
           </button>
+          <WhatsAppActionLink variant="inline" />
         </div>
       )}
 
@@ -286,6 +288,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
             </form>
           )}
         </div>
+      </div>
+
+      <div className="mt-4">
+        <WhatsAppActionLink variant="inline" />
       </div>
     </div>
   );

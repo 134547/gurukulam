@@ -32,7 +32,7 @@ export type CalendarEventCategory =
   | 'Special School Event';
 
 export type CalendarWeekStart = 'sunday' | 'monday';
-export type CalendarReportLayoutMode = 'paired' | 'overview';
+export type CalendarReportLayoutMode = 'a3-full' | 'overview' | 'paired';
 
 export type CalendarHolidayRulePreset =
   | 'sunday_only'

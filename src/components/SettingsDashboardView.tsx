@@ -63,6 +63,7 @@ import { SettingsCorePanels } from './settings/SettingsCorePanels';
 import { SettingsOpsPanels } from './settings/SettingsOpsPanels';
 import { FeesManagementSection } from './FeesManagementSection';
 import { StaffManagementView } from './StaffManagementView';
+import { AcademicCalendarView } from './AcademicCalendarView';
 
 interface SettingsDashboardViewProps {
   authUser: AuthUser;
@@ -856,7 +857,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
       {selectedModule && activeMeta && (
         <div className="space-y-5">
           {/* Detail Top Header with Back, Reset, Cancel, Save Changes */}
-          <div className="rounded-[24px] bg-[#0b245b] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+          <div className="no-print rounded-[24px] bg-[#0b245b] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -954,9 +955,9 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
           )}
 
           {/* 2-Column Detail Layout: Compact Quick Switcher + Active Detail Page */}
-          <div className="grid grid-cols-1 xl:grid-cols-[260px_1fr] gap-5 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[260px_1fr] print:grid-cols-1 gap-5 items-start">
             {/* Compact Module Quick-Switcher (Desktop) */}
-            <aside className="hidden xl:block bg-white border border-slate-200/90 rounded-[22px] p-3 sticky top-4 max-h-[78vh] overflow-y-auto space-y-1">
+            <aside className="no-print hidden xl:block bg-white border border-slate-200/90 rounded-[22px] p-3 sticky top-4 max-h-[78vh] overflow-y-auto space-y-1">
               <div className="px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                 All 20 Settings Modules
               </div>
@@ -1023,39 +1024,50 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                 />
               )}
 
-              {CORE_MODULE_KEYS.has(selectedModule) ? (
-                <SettingsCorePanels
-                  moduleKey={selectedModule}
-                  draft={draft}
-                  canEdit={activeCanEdit}
-                  isSuperAdmin={isSuperAdmin}
-                  onPatchSection={handlePatchSection}
-                  onNavigate={onNavigate}
-                />
-              ) : (
-                <SettingsOpsPanels
-                  moduleKey={selectedModule}
-                  draft={draft}
-                  canEdit={activeCanEdit}
-                  isSuperAdmin={isSuperAdmin}
-                  stats={{
-                    studentsCount: students.length,
-                    teachersCount: teachers.length,
-                    classesCount: classes.length,
-                    resultsCount: results.length,
-                    logsCount,
-                  }}
-                  downloadingBackup={downloadingBackup}
-                  onDownloadJsonBackup={handleDownloadJsonBackup}
-                  onDownloadExcelBackup={handleDownloadExcelBackup}
-                  onPatchSection={handlePatchSection}
-                  onNavigate={onNavigate}
+              {selectedModule === 'calendarHoliday' && (
+                <AcademicCalendarView
+                  authUser={authUser}
+                  settings={settings}
+                  initialSessions={erp?.academicCalendars}
+                  onRefreshData={onRefreshData}
                 />
               )}
 
+              <div className={selectedModule === 'calendarHoliday' ? 'no-print' : ''}>
+                {CORE_MODULE_KEYS.has(selectedModule) ? (
+                  <SettingsCorePanels
+                    moduleKey={selectedModule}
+                    draft={draft}
+                    canEdit={activeCanEdit}
+                    isSuperAdmin={isSuperAdmin}
+                    onPatchSection={handlePatchSection}
+                    onNavigate={onNavigate}
+                  />
+                ) : (
+                  <SettingsOpsPanels
+                    moduleKey={selectedModule}
+                    draft={draft}
+                    canEdit={activeCanEdit}
+                    isSuperAdmin={isSuperAdmin}
+                    stats={{
+                      studentsCount: students.length,
+                      teachersCount: teachers.length,
+                      classesCount: classes.length,
+                      resultsCount: results.length,
+                      logsCount,
+                    }}
+                    downloadingBackup={downloadingBackup}
+                    onDownloadJsonBackup={handleDownloadJsonBackup}
+                    onDownloadExcelBackup={handleDownloadExcelBackup}
+                    onPatchSection={handlePatchSection}
+                    onNavigate={onNavigate}
+                  />
+                )}
+              </div>
+
               {/* Bottom Sticky Action Footer */}
               {activeCanEdit && (
-                <div className="rounded-[22px] bg-[#eef1f6] border border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="no-print rounded-[22px] bg-[#eef1f6] border border-slate-200/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs font-semibold text-slate-600">
                     {dirtyModules.has(selectedModule)
                       ? 'You have unsaved changes in this settings module.'

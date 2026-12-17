@@ -11,6 +11,7 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  Save,
   Search,
   Sliders,
   Trash2,
@@ -85,7 +86,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
 
   const [activeSubTab, setActiveSubTab] = useState<'report' | 'events'>('report');
   const [scopeFilter, setScopeFilter] = useState<'All' | CalendarEventScope>('All');
-  const [layoutMode, setLayoutMode] = useState<CalendarReportLayoutMode>('paired');
+  const [layoutMode, setLayoutMode] = useState<CalendarReportLayoutMode>('a3-full');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
@@ -214,6 +215,34 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     }
   };
 
+  const handleSaveCalendar = async () => {
+    if (!canEdit || !activeSession) return;
+    setSaving(true);
+    try {
+      const res = await updateAcademicCalendarSessionApi(activeSession.id, {
+        schoolTitle: activeSession.schoolTitle,
+        reportTitle: activeSession.reportTitle,
+        headerNote: activeSession.headerNote,
+        weekStartsOn: activeSession.weekStartsOn,
+        holidayRulePreset: activeSession.holidayRulePreset,
+        weeklyHolidayDays: activeSession.weeklyHolidayDays,
+        secondSaturdayHoliday: activeSession.secondSaturdayHoliday,
+        fourthSaturdayHoliday: activeSession.fourthSaturdayHoliday,
+        semester1Start: activeSession.semester1Start,
+        semester1End: activeSession.semester1End,
+        semester2Start: activeSession.semester2Start,
+        semester2End: activeSession.semester2End,
+      });
+      setSessions(res.sessions);
+      notify('ok', `Saved Academic Calendar (${res.session.sessionLabel}) to server.`);
+      await onRefreshData().catch(() => {});
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Failed to save Academic Calendar.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleGenerateSession = async (payload: {
     sessionLabel: string;
     startYear: number;
@@ -279,9 +308,9 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     }
 
     const targets: HTMLDivElement[] =
-      layoutMode === 'overview'
-        ? ([singlePageRef.current].filter(Boolean) as HTMLDivElement[])
-        : ([page1Ref.current, page2Ref.current].filter(Boolean) as HTMLDivElement[]);
+      layoutMode === 'paired'
+        ? ([page1Ref.current, page2Ref.current].filter(Boolean) as HTMLDivElement[])
+        : ([singlePageRef.current].filter(Boolean) as HTMLDivElement[]);
 
     if (targets.length === 0) {
       notify('err', 'Calendar sheet is still rendering. Please try again.');
@@ -293,7 +322,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
       const doc = new jsPDF({
         orientation: 'landscape',
         unit: 'mm',
-        format: 'a4',
+        format: 'a3',
       });
       const pageW = doc.internal.pageSize.getWidth();
       const pageH = doc.internal.pageSize.getHeight();
@@ -302,13 +331,20 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
       const availH = pageH - margin * 2;
 
       for (let i = 0; i < targets.length; i += 1) {
-        if (i > 0) doc.addPage('a4', 'landscape');
+        if (i > 0) doc.addPage('a3', 'landscape');
         const el = targets[i];
-        const dataUrl = await toPng(el, {
-          cacheBust: true,
-          pixelRatio: 2,
-          backgroundColor: '#ffffff',
-        });
+        el.classList.add('a3-capture-mode');
+        let dataUrl = '';
+        try {
+          await new Promise((r) => setTimeout(r, 40));
+          dataUrl = await toPng(el, {
+            cacheBust: true,
+            pixelRatio: 2,
+            backgroundColor: '#ffffff',
+          });
+        } finally {
+          el.classList.remove('a3-capture-mode');
+        }
         const imgProps = doc.getImageProperties(dataUrl);
         const ratio = Math.min(availW / imgProps.width, availH / imgProps.height);
         const renderW = imgProps.width * ratio;
@@ -318,13 +354,13 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         doc.addImage(dataUrl, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
       }
 
-      const fileSlug = `SVN_Gurukulam_Academic_Calendar_${activeSession.sessionLabel.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      const fileSlug = `SVN_Gurukulam_Academic_Calendar_${activeSession.sessionLabel.replace(/[^a-zA-Z0-9_-]/g, '_')}_A3.pdf`;
       doc.save(fileSlug);
-      notify('ok', `Downloaded A4 Landscape PDF (${fileSlug}).`);
+      notify('ok', `Saved A3 Landscape PDF (${fileSlug}).`);
     } catch (err) {
       notify(
         'err',
-        err instanceof Error ? err.message : 'PDF generation failed. You can also use Print -> Save as PDF.'
+        err instanceof Error ? err.message : 'PDF generation failed. You can also use Print -> Save as PDF (A3 Landscape).'
       );
     } finally {
       setExportingPdf(false);
@@ -350,7 +386,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               {activeSession.schoolTitle}
             </h2>
             <p className="text-xs text-slate-600">
-              Manage school &amp; hostel events, examinations, PTMs, holidays, semester working days, and export printable A4 Landscape PDF reports.
+              Manage school &amp; hostel events, examinations, PTMs, holidays, semester working days, and print or save all 12 months in A3 Landscape.
             </p>
           </div>
 
@@ -385,6 +421,15 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                   <Sliders className="w-4 h-4 text-[#0f766e]" />
                   Terms &amp; Rules
                 </button>
+                <button
+                  type="button"
+                  onClick={handleSaveCalendar}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  {saving ? 'Saving...' : 'Save Calendar'}
+                </button>
               </>
             )}
 
@@ -394,7 +439,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-4 h-4 text-[#0b245b]" />
-              Print A4 Landscape
+              Print (A3)
             </button>
             <button
               type="button"
@@ -403,7 +448,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
             >
               <Download className="w-4 h-4 text-[#e5a91f]" />
-              {exportingPdf ? 'Generating PDF...' : 'Download PDF'}
+              {exportingPdf ? 'Saving A3 PDF...' : 'Save PDF (A3)'}
             </button>
           </div>
         </div>
@@ -470,16 +515,16 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveSubTab('report');
-                  setLayoutMode('paired');
+                  setLayoutMode('a3-full');
                 }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  activeSubTab === 'report' && layoutMode === 'paired'
+                  activeSubTab === 'report' && layoutMode === 'a3-full'
                     ? 'bg-white text-[#0f766e] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                2-Col Report (2 Pages)
+                All 12 Months (A3 1 Sheet)
               </button>
               <button
                 type="button"
@@ -494,7 +539,22 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                4×3 Wall Sheet (1 Page)
+                4×3 Wall Sheet (A3)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSubTab('report');
+                  setLayoutMode('paired');
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  activeSubTab === 'report' && layoutMode === 'paired'
+                    ? 'bg-white text-[#0f766e] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                2-Page Split (6+6)
               </button>
               <button
                 type="button"
@@ -579,6 +639,44 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               setEventModalOpen(true);
             }}
           />
+
+          {/* Bottom Save / Print / Save PDF Bar */}
+          <div className="no-print bg-white border border-slate-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs font-semibold text-slate-600">
+              Paper Size: <span className="font-extrabold text-[#0f172a]">A3 Landscape (420mm × 297mm)</span> ·{' '}
+              <span className="tabular-nums">All 12 Months ({activeSession.sessionLabel})</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={handleSaveCalendar}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  {saving ? 'Saving...' : 'Save Calendar'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handlePrintLandscape}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4 text-[#0b245b]" />
+                Print (A3)
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={exportingPdf}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <Download className="w-4 h-4 text-[#e5a91f]" />
+                {exportingPdf ? 'Saving A3 PDF...' : 'Save PDF (A3)'}
+              </button>
+            </div>
+          </div>
         </div>
       ) : (
         <div className="no-print bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">

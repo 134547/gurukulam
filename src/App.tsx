@@ -97,6 +97,7 @@ import { StaffAttendancePageView } from './components/StaffAttendancePageView';
 import { FeesManagementSection } from './components/FeesManagementSection';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { WhatsAppActionLink } from './components/WhatsAppActionLink';
 import { initGoogleDriveAuth } from './services/googleDriveService';
 import type { SettingsModuleKey } from './types/portalSettings';
 import {
@@ -669,6 +670,7 @@ function SchoolPortalApp() {
               </div>
             </button>
             <PWAInstallButton variant="sidebar" />
+            <WhatsAppActionLink variant="sidebar" />
             <button
               type="button"
               onClick={handleSignOut}
@@ -718,6 +720,7 @@ function SchoolPortalApp() {
               <div className="hidden sm:inline-flex">
                 <PWAInstallButton variant="mobile-bar" />
               </div>
+              <WhatsAppActionLink variant="mobile-header" />
               <button
                 type="button"
                 onClick={handleCreateResult}
@@ -789,6 +792,7 @@ function SchoolPortalApp() {
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0">
+                  <WhatsAppActionLink variant="banner" />
                   {activeTab !== 'result-maker' && canCreateOrManageResults && (
                     <button
                       type="button"
@@ -1306,6 +1310,7 @@ function SchoolPortalApp() {
               >
                 My Profile
               </button>
+              <WhatsAppActionLink variant="footer" />
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -1482,6 +1487,7 @@ function SchoolPortalApp() {
             <div className="px-6 sm:px-8 py-4 border-t border-white/15 bg-[#071940]/60 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <PWAInstallButton variant="sheet" />
+                <WhatsAppActionLink variant="menu" onClick={() => setSibaqMenuOpen(false)} />
               </div>
               <div className="flex items-center gap-2.5">
                 <button
@@ -1514,6 +1520,7 @@ function SchoolPortalApp() {
         </div>
       )}
 
+      <WhatsAppActionLink variant="floating" />
       <OfflineIndicator />
     </div>
   );

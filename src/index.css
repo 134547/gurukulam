@@ -203,7 +203,7 @@
   }
 
   @page landscape-calendar {
-    size: A4 landscape;
+    size: A3 landscape;
     margin: 5mm;
   }
 
@@ -211,10 +211,40 @@
     page: landscape-calendar;
     box-shadow: none !important;
     border: 1px solid #cbd5e1 !important;
-    padding: 12px 14px !important;
+    padding: 10px 12px !important;
     margin: 0 !important;
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  body.print-calendar-landscape .a3-12month-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  body.print-calendar-landscape .a3-overview-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+  }
+
+  body.print-calendar-landscape .a3-overview-months {
+    grid-column: span 8 / span 8 !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  body.print-calendar-landscape .a3-overview-sidebar {
+    grid-column: span 4 / span 4 !important;
+  }
+
+  body.print-calendar-landscape .a3-metrics-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  }
+
+  body.print-calendar-landscape .a3-header-summary {
+    display: flex !important;
+  }
+
+  body.print-calendar-landscape .a3-overview-scroll {
+    max-height: none !important;
+    overflow: visible !important;
   }
 
   body.print-calendar-landscape .calendar-page-break {
@@ -222,3 +252,42 @@
     page-break-before: always;
   }
 }
+
+/* Transient snapshot layout for full 12-month A3 Landscape PDF generation */
+.calendar-report-sheet.a3-capture-mode {
+  width: 1520px !important;
+  max-width: none !important;
+  padding: 16px 20px !important;
+  box-shadow: none !important;
+}
+
+.calendar-report-sheet.a3-capture-mode .a3-12month-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.calendar-report-sheet.a3-capture-mode .a3-overview-grid {
+  grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+}
+
+.calendar-report-sheet.a3-capture-mode .a3-overview-months {
+  grid-column: span 8 / span 8 !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+.calendar-report-sheet.a3-capture-mode .a3-overview-sidebar {
+  grid-column: span 4 / span 4 !important;
+}
+
+.calendar-report-sheet.a3-capture-mode .a3-metrics-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+}
+
+.calendar-report-sheet.a3-capture-mode .a3-header-summary {
+  display: flex !important;
+}
+
+.calendar-report-sheet.a3-capture-mode .a3-overview-scroll {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
