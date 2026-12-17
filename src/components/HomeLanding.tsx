@@ -6,6 +6,7 @@ import {
   GraduationCap,
   LogIn,
   MapPin,
+  Phone,
   ShieldCheck,
   Trophy,
   X,
@@ -321,7 +322,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
         </div>
       </section>
 
-      {/* Section 2: About the School (Sibaq Concave-Tabbed Grey Editorial Panel) */}
+      {/* Section 2: About the School, Management, Hostel Facilities, Fee Structure & Mission */}
       <section id="about" className="px-4 sm:px-6 lg:px-8 py-6">
         <div className="max-w-[1200px] mx-auto">
           <div className="flex justify-center">
@@ -329,47 +330,227 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               About Our Gurukulam
             </div>
           </div>
-          <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] px-6 sm:px-10 py-10">
+
+          <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] px-6 sm:px-10 py-10 space-y-10">
+            {/* Row 1: About Our School & Our School Management */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-              <div className="lg:col-span-5 space-y-3">
-                <div className="text-xs font-extrabold text-[#0b245b]">Institution Profile</div>
-                <h2 className="font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tracking-tight leading-tight">
-                  Disciplined Education Rooted in Character
+              <div className="lg:col-span-6 space-y-4">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#0b245b]">
+                  <span>About Our School</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">Established 2023</span>
+                </div>
+                <h2
+                  className="font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tracking-tight leading-tight"
+                  style={{ textWrap: 'balance' }}
+                >
+                  A Place Where Education Meets Discipline, Safety &amp; Care
                 </h2>
-                <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
-                  Guided by the motto <em>{motto}</em>, {schoolName} in Chainpur, Palamu nurtures
-                  academic clarity, everyday discipline, and personal responsibility across primary,
-                  middle, and secondary classes.
+                <div className="space-y-3 text-sm sm:text-[15px] text-stone-700 leading-relaxed">
+                  <p>
+                    <strong className="text-[#0f1b33]">{schoolName}</strong> was established in{' '}
+                    <strong className="tabular-nums text-[#0f1b33]">2023</strong> with the vision of
+                    providing quality education, discipline, moral values, and a bright future to
+                    every student.
+                  </p>
+                  <p>
+                    Our school is committed to the overall development of students by providing a
+                    positive and supportive learning environment. Along with academic excellence,
+                    we focus on character building, confidence, discipline, and essential life
+                    skills.
+                  </p>
+                  <p>
+                    We believe that education is not just about academic achievements but also about
+                    developing responsible, confident, and successful individuals. Guided by{' '}
+                    <em>{motto}</em>, we serve students from Nursery to Class 10 with structured
+                    three-term evaluations and {passPercentage}%+ passing standards.
+                  </p>
+                </div>
+              </div>
+
+              {/* Right Column: Our School Management + Academic Standards */}
+              <div className="lg:col-span-6 space-y-6">
+                <div className="rounded-[24px] bg-white border border-stone-200 p-6 sm:p-7 space-y-5">
+                  <div className="flex items-baseline justify-between gap-4 border-b border-stone-200 pb-3">
+                    <div>
+                      <div className="text-xs font-bold text-[#0b245b]">Leadership</div>
+                      <h3 className="font-display text-xl font-black text-[#0f1b33] mt-0.5">
+                        Our School Management
+                      </h3>
+                    </div>
+                    <span className="text-xs font-medium text-stone-500">Nursery – Class 10</span>
+                  </div>
+
+                  <div className="divide-y divide-stone-200">
+                    {[
+                      { role: 'Director', name: 'Zaffar Husain' },
+                      { role: 'Principal', name: 'Dr. Mobinuddin Quraishi' },
+                      { role: 'Vice Principal', name: 'Sajiya Praween' },
+                    ].map((leader, idx) => (
+                      <div
+                        key={leader.role}
+                        className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-4"
+                      >
+                        <div className="flex items-baseline gap-3 min-w-0">
+                          <span className="font-mono-num text-xs font-bold text-[#c98b0e]">
+                            0{idx + 1}.
+                          </span>
+                          <span className="font-display text-lg font-extrabold text-[#0f1b33] truncate">
+                            {leader.name}
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold text-[#0b245b] whitespace-nowrap shrink-0">
+                          {leader.role}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-stone-600 px-1">
+                  <div className="space-y-1">
+                    <div className="font-extrabold text-[#0f1b33]">Complete Academic Progression</div>
+                    <p className="leading-relaxed">
+                      English, Hindi, Maths, Sanskrit, Science, Social Science, Computer, G.K, E.V.S,
+                      Art &amp; Physical Training.
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="font-extrabold text-[#0f1b33]">Verified Faculty &amp; Evaluation</div>
+                    <p className="leading-relaxed">
+                      Middle, Half Yearly &amp; Final Year Examinations with official A4 report cards
+                      and dedicated staff oversight.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 2: Our Hostel Facilities & Hostel Fee Structure */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <div className="lg:col-span-7 rounded-[24px] bg-white border border-stone-200 p-6 sm:p-8 flex flex-col justify-between space-y-5">
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-[#0b245b]">Residential Campus Care</div>
+                  <h3 className="font-display text-2xl font-black text-[#0f1b33] tracking-tight">
+                    Our Hostel Facilities
+                  </h3>
+                  <p className="text-sm text-stone-600 leading-relaxed">
+                    Our school provides safe, comfortable, and well-managed residential facilities
+                    for students. The safety, security, and well-being of every student are our top
+                    priorities.
+                  </p>
+                </div>
+
+                <div className="border-t border-stone-200 pt-4">
+                  <div className="text-xs font-extrabold text-[#0f1b33] mb-3">
+                    Key Hostel Facilities
+                  </div>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 divide-y divide-stone-100 sm:divide-y-0 sm:gap-y-2.5 text-sm text-stone-700">
+                    {[
+                      '24×7 Security Arrangements.',
+                      '24×7 CCTV Camera Surveillance.',
+                      'Two Day Security Guards.',
+                      'Two Night Security Guards.',
+                      'Experienced Hostel Warden.',
+                      'Regular Supervision and Care of Students.',
+                      'Safe, Disciplined, and Student-Friendly Environment.',
+                    ].map((facility, idx) => (
+                      <li
+                        key={facility}
+                        className={`py-2 sm:py-0 flex items-baseline gap-2.5 ${
+                          idx === 6 ? 'sm:col-span-2 sm:pt-1 sm:border-t sm:border-stone-100' : ''
+                        }`}
+                      >
+                        <span className="font-mono-num text-xs font-bold text-[#c98b0e] shrink-0">
+                          0{idx + 1}.
+                        </span>
+                        <span className="font-medium text-[#0f1b33]">{facility}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 rounded-[24px] sibaq-hero-pattern text-white p-6 sm:p-8 flex flex-col justify-between space-y-6">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-[#fff1b8]">Residential Fee Plan</div>
+                  <h3 className="font-display text-2xl font-black text-white tracking-tight">
+                    Hostel Fee Structure
+                  </h3>
+                  <p className="text-xs text-white/80 leading-relaxed">
+                    Clear, straightforward hostel charges with supervised residential care.
+                  </p>
+                </div>
+
+                <div className="divide-y divide-white/20 border-t border-b border-white/20">
+                  <div className="py-5 space-y-1">
+                    <div className="text-xs font-bold text-[#fff1b8]">Hostel Admission Charge</div>
+                    <div className="font-display text-3xl sm:text-4xl font-black text-[#e5a91f] tabular-nums leading-none">
+                      ₹4,850
+                    </div>
+                    <div className="text-xs text-white/85 pt-1">One-Time Admission Charge</div>
+                  </div>
+
+                  <div className="py-5 space-y-1">
+                    <div className="text-xs font-bold text-[#fff1b8]">Monthly Hostel Fee</div>
+                    <div className="font-display text-3xl sm:text-4xl font-black text-white tabular-nums leading-none">
+                      ₹3,000 <span className="text-lg sm:text-xl font-bold text-white/85">/ Month</span>
+                    </div>
+                    <div className="text-xs text-white/85 pt-1">Monthly Residential Fee</div>
+                  </div>
+                </div>
+
+                <div className="text-xs text-white/85 leading-relaxed">
+                  Includes 24×7 warden supervision, CCTV-monitored premises, and round-the-clock
+                  security guards.
+                </div>
+              </div>
+            </div>
+
+            {/* Row 3: Our Mission & Admissions Open Contact Strip */}
+            <div className="rounded-[24px] bg-white border border-stone-200 overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+              <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-center space-y-3">
+                <div className="text-xs font-bold text-[#0b245b]">Our Mission</div>
+                <h3
+                  className="font-display text-2xl sm:text-[28px] font-black text-[#0f1b33] tracking-tight leading-snug"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Building Bright Futures Through Education, Values, Discipline &amp; Care.
+                </h3>
+                <p className="text-sm sm:text-[15px] text-stone-600 leading-relaxed max-w-[58ch]">
+                  We are committed to providing every student with the knowledge, confidence, and
+                  guidance needed to succeed in life.
                 </p>
               </div>
 
-              <div className="lg:col-span-7 divide-y divide-stone-300/80 border-t border-b border-stone-300/80">
-                <div className="py-5 space-y-1">
-                  <h3 className="text-base font-extrabold text-[#0f1b33]">
-                    01. Complete Nursery to Class 10 Progression
-                  </h3>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    Structured classrooms covering English, Hindi, Mathematics, Sanskrit, Science,
-                    Social Science, Computer, G.K, E.V.S, Art, and Physical Training.
+              <div className="lg:col-span-5 bg-[#e5a91f] text-[#0f1b33] p-6 sm:p-8 flex flex-col justify-between space-y-4">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-extrabold text-[#0b245b]">
+                    Contact Us · Admissions Open!
+                  </div>
+                  <div className="font-display text-lg font-black leading-snug text-[#0f1b33]">
+                    SWAMI VIVEKANAND GURUKULAM RESIDENTIAL SCHOOL
+                  </div>
+                  <p className="text-xs font-semibold text-[#0f1b33]/85 leading-relaxed">
+                    For Admission Enquiries and Further Information, Please Contact Us.
                   </p>
                 </div>
-                <div className="py-5 space-y-1">
-                  <h3 className="text-base font-extrabold text-[#0f1b33]">
-                    02. Three-Term Evaluation &amp; {passPercentage}-Mark Standard
-                  </h3>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    Regular assessment through Middle Examination, Half Yearly Examination, and Final
-                    Year Examination with subject-wise Pass/Fail remarks and official A4 report cards.
-                  </p>
-                </div>
-                <div className="py-5 space-y-1">
-                  <h3 className="text-base font-extrabold text-[#0f1b33]">
-                    03. Verified Class Teachers &amp; Secure Administration
-                  </h3>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    Authorized Class Admins and Super Admin manage student records, attendance, and
-                    official report cards inside the secure staff portal.
-                  </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
+                  <a
+                    href="tel:6299345370"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0b245b] text-white text-sm font-extrabold font-mono-num hover:bg-[#081b45] transition-colors whitespace-nowrap"
+                  >
+                    <Phone className="w-4 h-4 text-[#e5a91f] shrink-0" />
+                    6299345370
+                  </a>
+                  <a
+                    href="tel:8409503992"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0b245b] text-white text-sm font-extrabold font-mono-num hover:bg-[#081b45] transition-colors whitespace-nowrap"
+                  >
+                    <Phone className="w-4 h-4 text-[#e5a91f] shrink-0" />
+                    8409503992
+                  </a>
                 </div>
               </div>
             </div>
@@ -487,7 +668,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
             <div>
               <div className="font-display text-sm font-bold text-white">{schoolName}</div>
               <div className="text-xs text-stone-400 mt-0.5">
-                {address} · Affiliation No. {affiliationNo}
+                {address} · Affiliation No. {affiliationNo} · Helpline: 6299345370 / 8409503992
               </div>
             </div>
           </div>
