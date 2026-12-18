@@ -97,6 +97,7 @@ import { HostelManagementView } from './components/HostelManagementView';
 import { HomeworkView, TimetableView } from './components/AcademicsExtraView';
 import { StaffAttendancePageView } from './components/StaffAttendancePageView';
 import { FeesManagementSection } from './components/FeesManagementSection';
+import { FeePortalWorkspace } from './components/FeePortalWorkspace';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { WhatsAppActionLink } from './components/WhatsAppActionLink';
@@ -330,6 +331,8 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
 function SchoolPortalApp() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [showLogin, setShowLogin] = useState(false);
+  const [loginModeTarget, setLoginModeTarget] = useState<'school' | 'fee'>('school');
+  const [inFeeWorkspace, setInFeeWorkspace] = useState(false);
   const [data, setData] = useState<SchoolBootstrapData | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -393,6 +396,8 @@ function SchoolPortalApp() {
     setAuthToken(null);
     setAuthUser(null);
     setShowLogin(false);
+    setLoginModeTarget('school');
+    setInFeeWorkspace(false);
     setData(null);
     setEditingResult(null);
     setPrefillStudent(null);
@@ -402,14 +407,23 @@ function SchoolPortalApp() {
 
   if (!authUser) {
     if (!showLogin) {
-      return <HomeLanding onOpenLogin={() => setShowLogin(true)} />;
+      return (
+        <HomeLanding
+          onOpenLogin={(initialMode = 'school') => {
+            setLoginModeTarget(initialMode);
+            setShowLogin(true);
+          }}
+        />
+      );
     }
     return (
       <AuthGate
+        initialLoginMode={loginModeTarget}
         onBackToHome={() => setShowLogin(false)}
         onAuthenticated={(user) => {
           setAuthUser(user);
           setShowLogin(false);
+          setInFeeWorkspace(user.accountType === 'fee_controller' || user.loginMode === 'fee');
           setActiveTab('dashboard');
         }}
       />
@@ -573,6 +587,49 @@ function SchoolPortalApp() {
   const pendingApprovalBadge =
     erp.approvalRequests.filter((r) => r.status === 'Pending' || r.status === 'Partially Approved').length +
     erp.attendanceCorrections.filter((c) => c.status === 'Pending').length;
+
+  const isDedicatedFeeSession =
+    authUser.accountType === 'fee_controller' || inFeeWorkspace;
+
+  if (isDedicatedFeeSession && hasUserPermission(authUser, 'manage_fees')) {
+    return (
+      <FeePortalWorkspace
+        authUser={authUser}
+        settings={settings}
+        classes={classes}
+        students={students}
+        results={results}
+        classFees={classFees}
+        studentFees={studentFees}
+        schoolFeeData={erp.schoolFees}
+        hostel={erp.hostel}
+        onRefreshData={refreshData}
+        onSaveStudent={async (id, form) => {
+          await saveStudentApi(id, form);
+          await refreshData();
+        }}
+        onDeleteStudent={async (id) => {
+          await deleteStudentApi(id);
+          await refreshData();
+        }}
+        onBulkDeleteStudents={async (payload) => {
+          const res = await bulkDeleteStudentsApi(payload);
+          await refreshData();
+          return res;
+        }}
+        onUserUpdated={(updatedUser) => setAuthUser(updatedUser)}
+        onSignOut={handleSignOut}
+        onExitToSchoolPortal={
+          isSuperAdmin
+            ? () => {
+                setInFeeWorkspace(false);
+                setActiveTab('dashboard');
+              }
+            : undefined
+        }
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex">
@@ -912,15 +969,30 @@ function SchoolPortalApp() {
           )}
 
           {activeTab === 'fees' && hasUserPermission(authUser, 'manage_fees') && (
-            <FeesManagementSection
-              students={students}
-              classes={classes}
-              classFees={classFees}
-              studentFees={studentFees}
-              schoolFeeData={erp.schoolFees}
-              settings={settings}
-              onRefreshData={refreshData}
-            />
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl px-4 py-3 print:hidden">
+                <div className="text-xs font-semibold text-slate-600">
+                  Managing fees inside School Portal. Want the full-screen dedicated Fee Dashboard?
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInFeeWorkspace(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f2042] hover:bg-[#193264] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <IndianRupee className="w-3.5 h-3.5 text-[#e5a91f]" />
+                  <span>Open Standalone Fee Dashboard</span>
+                </button>
+              </div>
+              <FeesManagementSection
+                students={students}
+                classes={classes}
+                classFees={classFees}
+                studentFees={studentFees}
+                schoolFeeData={erp.schoolFees}
+                settings={settings}
+                onRefreshData={refreshData}
+              />
+            </div>
           )}
 
           {activeTab === 'hostel' && hasUserPermission(authUser, 'manage_hostel') && (

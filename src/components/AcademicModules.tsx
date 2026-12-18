@@ -11,12 +11,14 @@ import {
   FilePlus2,
   FileSpreadsheet,
   GraduationCap,
+  IndianRupee,
   Loader2,
   Lock,
   Pencil,
   Phone,
   Plus,
   Printer,
+  Receipt,
   ScanFace,
   Search,
   Settings,
@@ -57,7 +59,7 @@ import {
   todayIsoDate,
 } from '../types/school';
 import { addMonthsClamped } from '../types/hostelFee';
-import { isSuperDesignation, type HostelModuleData } from '../types/erp';
+import { hasAnyPermission, isSuperDesignation, type HostelModuleData } from '../types/erp';
 import { savePortalSettingsApi } from '../services/apiClient';
 import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
@@ -174,6 +176,9 @@ interface StudentsViewProps {
   hostel?: HostelModuleData;
   studentFees?: StudentFeeRecord[];
   onOpenHostel?: () => void;
+  onOpenFeeLedger?: (student: StudentRecord) => void;
+  onOpenCombinedFeeBill?: (student: StudentRecord) => void;
+  hideResultActions?: boolean;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
@@ -191,10 +196,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   hostel,
   studentFees = [],
   onOpenHostel,
+  onOpenFeeLedger,
+  onOpenCombinedFeeBill,
+  hideResultActions = false,
 }) => {
-  const isSuperAdmin = authUser.role === 'super_admin';
+  const isSuperAdmin = authUser.role === 'super_admin' || Boolean(authUser.isDirectorOrPrincipal);
+  const canManageAllClasses =
+    isSuperAdmin ||
+    (authUser.assignedClass === 'ALL' &&
+      hasAnyPermission(authUser, ['manage_students', 'manage_fees', 'manage_hostel']));
   const [studentSubTab, setStudentSubTab] = useState<'directory' | 'upload'>('directory');
-  const [classFilter, setClassFilter] = useState(isSuperAdmin ? 'ALL' : authUser.assignedClass);
+  const [classFilter, setClassFilter] = useState(canManageAllClasses ? 'ALL' : authUser.assignedClass);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Active' | 'Inactive'>('ALL');
   const [sortBy, setSortBy] = useState<'class-roll' | 'name-asc' | 'roll-asc'>('class-roll');
   const [search, setSearch] = useState('');
@@ -222,7 +234,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: '',
-    className: isSuperAdmin ? 'CLASS 1' : authUser.assignedClass,
+    className: canManageAllClasses ? 'CLASS 1' : authUser.assignedClass,
     section: 'A',
     rollNo: '',
     admissionNo: '',
@@ -235,10 +247,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     status: 'Active' as 'Active' | 'Inactive',
   });
 
-  const effectiveClassFilter = isSuperAdmin ? classFilter : authUser.assignedClass;
+  const effectiveClassFilter = canManageAllClasses ? classFilter : authUser.assignedClass;
   const classOptions = useMemo(
-    () => (isSuperAdmin ? getAllAvailableClasses(classes) : [authUser.assignedClass]),
-    [classes, isSuperAdmin, authUser.assignedClass]
+    () => (canManageAllClasses ? getAllAvailableClasses(classes) : [authUser.assignedClass]),
+    [classes, canManageAllClasses, authUser.assignedClass]
   );
 
   // Prune stale selections whenever students list changes
@@ -456,7 +468,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setFormError(null);
     setForm({
       name: '',
-      className: isSuperAdmin
+      className: canManageAllClasses
         ? classFilter !== 'ALL'
           ? classFilter
           : 'CLASS 1'
@@ -481,7 +493,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setFormError(null);
     setForm({
       name: s.name,
-      className: isSuperAdmin ? s.className : authUser.assignedClass,
+      className: canManageAllClasses ? s.className : authUser.assignedClass,
       section: s.section,
       rollNo: s.rollNo,
       admissionNo: s.admissionNo,
@@ -783,7 +795,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-                {isSuperAdmin && (
+                {canManageAllClasses && (
                   <select
                     value={classFilter}
                     onChange={(e) => setClassFilter(e.target.value)}
@@ -807,7 +819,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'Active' | 'Inactive')}
                   aria-label="Filter by Status"
                   className={`h-9 px-3 sm:px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b] min-w-0 ${
-                    !isSuperAdmin ? 'col-span-2 sm:col-span-1' : ''
+                    !canManageAllClasses ? 'col-span-2 sm:col-span-1' : ''
                   }`}
                 >
                   <option value="ALL">All Status</option>
@@ -981,7 +993,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <label className="block text-xs font-semibold text-slate-600 mb-1">Class *</label>
               <select
                 value={form.className}
-                disabled={!isSuperAdmin}
+                disabled={!canManageAllClasses}
                 onChange={(e) => setForm({ ...form, className: e.target.value })}
                 className="w-full h-9 px-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0b245b] disabled:bg-slate-100"
               >
@@ -1295,7 +1307,29 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
-                          {(() => {
+                          {onOpenFeeLedger && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenFeeLedger(s)}
+                              title="Open Student Fee Ledger"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-full cursor-pointer bg-[#0b245b] text-white hover:bg-[#081b45] whitespace-nowrap"
+                            >
+                              <IndianRupee className="w-3 h-3 text-[#e5a91f]" />
+                              Fee Ledger
+                            </button>
+                          )}
+                          {onOpenCombinedFeeBill && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenCombinedFeeBill(s)}
+                              title="Open Combined Single Bill & Pura Hisab"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-full cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 whitespace-nowrap"
+                            >
+                              <Receipt className="w-3 h-3" />
+                              Bill
+                            </button>
+                          )}
+                          {!hideResultActions && (() => {
                             const studentResults = findAllMatchingStudentResults(s, results);
                             const hasResult = studentResults.length > 0;
                             if (hasResult) {
@@ -1505,18 +1539,46 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       <div className="text-[11px] font-bold uppercase text-[#0b245b]">
                         School Fee &amp; Hostel Information (Common Profile)
                       </div>
-                      {onOpenHostel && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setViewingStudent(null);
-                            onOpenHostel();
-                          }}
-                          className="text-[11px] font-bold text-[#0b245b] hover:underline cursor-pointer"
-                        >
-                          Open Hostel Module
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {onOpenFeeLedger && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = viewingStudent;
+                              setViewingStudent(null);
+                              onOpenFeeLedger(target);
+                            }}
+                            className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                          >
+                            Open Fee Ledger
+                          </button>
+                        )}
+                        {onOpenCombinedFeeBill && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = viewingStudent;
+                              setViewingStudent(null);
+                              onOpenCombinedFeeBill(target);
+                            }}
+                            className="text-[11px] font-bold text-[#0b245b] hover:underline cursor-pointer"
+                          >
+                            Combined Fee Bill
+                          </button>
+                        )}
+                        {onOpenHostel && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setViewingStudent(null);
+                              onOpenHostel();
+                            }}
+                            className="text-[11px] font-bold text-[#0b245b] hover:underline cursor-pointer"
+                          >
+                            Open Hostel Module
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-xs space-y-1">

@@ -138,6 +138,8 @@ import {
 import {
   appendLoginHistory,
   deleteStudentAdmissionDate,
+  ensureFeeControllerAccount,
+  getFeeControllerUsername,
   getStaffById,
   getStaffByUsername,
   getStudentAdmissionDateMap,
@@ -170,7 +172,8 @@ interface TokenPayload {
   sub: string;
   role: UserRole;
   username: string;
-  accountType?: 'primary_super_admin' | 'staff' | 'class_admin';
+  accountType?: 'primary_super_admin' | 'staff' | 'class_admin' | 'fee_controller';
+  loginMode?: 'school' | 'fee';
   exp: number;
 }
 
@@ -230,10 +233,17 @@ const LEGACY_CLASS_ADMIN_PERMISSIONS: PermissionKey[] = [
 ];
 
 async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUser | null> {
-  if (tokenPayload.accountType === 'staff') {
-    const staff = await getStaffById(tokenPayload.sub);
+  if (tokenPayload.accountType === 'staff' || tokenPayload.accountType === 'fee_controller') {
+    let staff = await getStaffById(tokenPayload.sub);
+    if (!staff && tokenPayload.accountType === 'fee_controller') {
+      staff = await ensureFeeControllerAccount();
+    }
     if (!staff || !staff.active || !staff.hasLoginAccount) return null;
     const isSuper = isSuperDesignation(staff.designation);
+    const isFeeController =
+      tokenPayload.accountType === 'fee_controller' ||
+      staff.id === 'fee_controller_dilshad' ||
+      staff.designation === 'Fee Controller';
     const permissions = await resolveEffectivePermissionsForStaff(staff);
     const photoDataUrl = staff.photoDataUrl || (await getUserProfilePhoto(staff.id));
     return {
@@ -241,7 +251,7 @@ async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUse
       username: staff.username,
       name: staff.fullName,
       role: isSuper ? 'super_admin' : 'class_admin',
-      assignedClass: isSuper ? 'ALL' : staff.assignedClass || 'ALL',
+      assignedClass: isSuper || isFeeController ? 'ALL' : staff.assignedClass || 'ALL',
       classTeacherName: staff.fullName,
       photoDataUrl,
       employeeId: staff.employeeId,
@@ -251,7 +261,8 @@ async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUse
       assignedSubjects: staff.assignedSubjects,
       permissions,
       isDirectorOrPrincipal: isSuper,
-      accountType: 'staff',
+      accountType: isFeeController ? 'fee_controller' : 'staff',
+      loginMode: isFeeController ? 'fee' : tokenPayload.loginMode ?? 'school',
     };
   }
 
@@ -272,6 +283,7 @@ async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUse
       permissions: [...ALL_PERMISSION_KEYS],
       isDirectorOrPrincipal: true,
       accountType: 'primary_super_admin',
+      loginMode: tokenPayload.loginMode ?? 'school',
     };
   }
   if (tokenPayload.role === 'class_admin' && row.role === 'class_admin') {
@@ -289,6 +301,7 @@ async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUse
       permissions: [...LEGACY_CLASS_ADMIN_PERMISSIONS],
       isDirectorOrPrincipal: false,
       accountType: 'class_admin',
+      loginMode: tokenPayload.loginMode ?? 'school',
     };
   }
   return null;
@@ -783,226 +796,299 @@ app.post('/api/auth/setup-super-admin', async (req, res) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
-  try {
-    if (!(await hasConfiguredSuperAdminPassword())) {
-      res.status(400).json({ error: 'Please complete first-time Super Admin setup first.' });
-      return;
-    }
-    const username = sanitizeStr(String(req.body?.username || ''), 50).toLowerCase();
-    const password = String(req.body?.password || '');
-    const ua = sanitizeStr(String(req.headers['user-agent'] || ''), 120);
+async function handleAuthLogin(
+  req: Request,
+  res: Response,
+  portalMode: 'school' | 'fee'
+): Promise<void> {
+  const username = sanitizeStr(String(req.body?.username || ''), 50).toLowerCase();
+  const password = String(req.body?.password || '');
+  const ua = sanitizeStr(String(req.headers['user-agent'] || ''), 120);
 
-    if (!username || !password) {
-      res.status(400).json({ error: 'Username and password are required.' });
-      return;
-    }
+  if (!username || !password) {
+    res.status(400).json({ error: 'Username and password are required.' });
+    return;
+  }
 
-    // 1. Primary Super Admin
-    const superAdmin = await getSuperAdmin();
-    if (username === superAdmin.username.toLowerCase()) {
-      let valid = false;
-      if (superAdmin.passwordHash) {
-        valid = verifyPasswordHash(password, superAdmin.passwordHash);
-      } else if (process.env.SUPER_ADMIN_PASSWORD?.trim()) {
-        valid = constantTimeCompareStr(password, process.env.SUPER_ADMIN_PASSWORD.trim());
-      }
-      if (!valid) {
-        void appendLoginHistory({
-          userId: superAdmin.id,
-          username,
-          fullName: superAdmin.name,
-          designation: 'Principal / Super Admin',
-          department: 'Both (School & Hostel)',
-          status: 'Failed',
-          userAgent: ua,
-        });
-        res.status(401).json({ error: 'Invalid username or password.' });
-        return;
-      }
-      const photoDataUrl = await getUserProfilePhoto(superAdmin.id);
-      const user: AuthUser = {
-        id: superAdmin.id,
-        username: superAdmin.username,
-        name: superAdmin.name,
-        role: 'super_admin',
-        assignedClass: 'ALL',
-        classTeacherName: superAdmin.name,
-        photoDataUrl,
+  const feeControllerUsername = getFeeControllerUsername();
+  const isFeeControllerUsername = username === feeControllerUsername;
+
+  if (portalMode === 'fee' || isFeeControllerUsername) {
+    await ensureFeeControllerAccount();
+  }
+
+  const superSetupDone = await hasConfiguredSuperAdminPassword();
+  if (!superSetupDone && !isFeeControllerUsername) {
+    res.status(400).json({
+      error:
+        portalMode === 'fee'
+          ? 'Use Fee Controller credentials or complete first-time Super Admin setup first.'
+          : 'Please complete first-time Super Admin setup first.',
+    });
+    return;
+  }
+
+  // 1. Primary Super Admin (when Super Admin password is configured)
+  const superAdmin = await getSuperAdmin();
+  if (superSetupDone && username === superAdmin.username.toLowerCase()) {
+    let valid = false;
+    if (superAdmin.passwordHash) {
+      valid = verifyPasswordHash(password, superAdmin.passwordHash);
+    } else if (process.env.SUPER_ADMIN_PASSWORD?.trim()) {
+      valid = constantTimeCompareStr(password, process.env.SUPER_ADMIN_PASSWORD.trim());
+    }
+    if (!valid) {
+      void appendLoginHistory({
+        userId: superAdmin.id,
+        username,
+        fullName: superAdmin.name,
         designation: 'Principal / Super Admin',
         department: 'Both (School & Hostel)',
-        permissions: [...ALL_PERMISSION_KEYS],
-        isDirectorOrPrincipal: true,
-        accountType: 'primary_super_admin',
-      };
-      const token = signToken({
-        sub: user.id,
-        role: 'super_admin',
-        username: user.username,
-        accountType: 'primary_super_admin',
-      });
-      await Promise.all([
-        appendActivityLog(user.name, 'Signed In', 'Auth', `Super Admin (${user.username}) signed in.`),
-        appendLoginHistory({
-          userId: user.id,
-          username: user.username,
-          fullName: user.name,
-          designation: 'Principal / Super Admin',
-          department: 'Both (School & Hostel)',
-          status: 'Success',
-          userAgent: ua,
-        }),
-      ]);
-      res.json({ token, user });
-      return;
-    }
-
-    // 2. Unified Staff Accounts (Director, Principal, Vice Principal, School Admin, Hostel Admin, Teachers & Staff)
-    const staff = await getStaffByUsername(username);
-    if (staff) {
-      if (!staff.active) {
-        await appendLoginHistory({
-          userId: staff.id,
-          username: staff.username,
-          fullName: staff.fullName,
-          designation: staff.designation,
-          department: staff.department,
-          status: 'Blocked (Inactive)',
-          userAgent: ua,
-        });
-        res.status(403).json({
-          error: 'This staff account has been deactivated. Please contact the Director or Principal.',
-        });
-        return;
-      }
-      if (!staff.passwordHash || !verifyPasswordHash(password, staff.passwordHash)) {
-        void appendLoginHistory({
-          userId: staff.id,
-          username: staff.username,
-          fullName: staff.fullName,
-          designation: staff.designation,
-          department: staff.department,
-          status: 'Failed',
-          userAgent: ua,
-        });
-        res.status(401).json({ error: 'Invalid username or password.' });
-        return;
-      }
-      const isSuper = isSuperDesignation(staff.designation);
-      const permissions = await resolveEffectivePermissionsForStaff(staff);
-      const photoDataUrl = staff.photoDataUrl || (await getUserProfilePhoto(staff.id));
-      const user: AuthUser = {
-        id: staff.id,
-        username: staff.username,
-        name: staff.fullName,
-        role: isSuper ? 'super_admin' : 'class_admin',
-        assignedClass: isSuper ? 'ALL' : staff.assignedClass || 'ALL',
-        classTeacherName: staff.fullName,
-        photoDataUrl,
-        employeeId: staff.employeeId,
-        designation: staff.designation,
-        department: staff.department,
-        assignedClasses: staff.assignedClasses,
-        assignedSubjects: staff.assignedSubjects,
-        permissions,
-        isDirectorOrPrincipal: isSuper,
-        accountType: 'staff',
-      };
-      const token = signToken({
-        sub: user.id,
-        role: user.role,
-        username: user.username,
-        accountType: 'staff',
-      });
-      const stamp = nowLabel();
-      await Promise.all([
-        updateStaffLastLogin(staff.id, stamp),
-        appendActivityLog(
-          user.name,
-          'Signed In',
-          'Auth',
-          `${staff.designation} (${user.username} · ${staff.department}) signed in.`
-        ),
-        appendLoginHistory({
-          userId: user.id,
-          username: user.username,
-          fullName: staff.fullName,
-          designation: staff.designation,
-          department: staff.department,
-          status: 'Success',
-          userAgent: ua,
-        }),
-      ]);
-      res.json({ token, user });
-      return;
-    }
-
-    // 3. Legacy Class Admin Accounts
-    const row = await getUserByUsername(username);
-    if (!row || row.role !== 'class_admin') {
-      res.status(401).json({ error: 'Invalid username or password.' });
-      return;
-    }
-    if (!row.active) {
-      await appendLoginHistory({
-        userId: row.id,
-        username: row.username,
-        fullName: row.classTeacherName || row.name,
-        designation: 'Class Teacher',
-        department: 'School Management',
-        status: 'Blocked (Inactive)',
+        status: 'Failed',
         userAgent: ua,
       });
-      res.status(403).json({ error: 'This account is deactivated. Contact the Principal or Director.' });
-      return;
-    }
-    if (!verifyPasswordHash(password, row.passwordHash)) {
       res.status(401).json({ error: 'Invalid username or password.' });
       return;
     }
-
-    const photoDataUrl = await getUserProfilePhoto(row.id);
+    const photoDataUrl = await getUserProfilePhoto(superAdmin.id);
     const user: AuthUser = {
-      id: row.id,
-      username: row.username,
-      name: row.name,
-      role: 'class_admin',
-      assignedClass: row.assignedClass,
-      classTeacherName: row.classTeacherName,
+      id: superAdmin.id,
+      username: superAdmin.username,
+      name: superAdmin.name,
+      role: 'super_admin',
+      assignedClass: 'ALL',
+      classTeacherName: superAdmin.name,
       photoDataUrl,
-      designation: 'Class Teacher',
-      department: 'School Management',
-      assignedClasses: row.assignedClass ? [row.assignedClass] : [],
-      permissions: [...LEGACY_CLASS_ADMIN_PERMISSIONS],
-      isDirectorOrPrincipal: false,
-      accountType: 'class_admin',
+      designation: 'Principal / Super Admin',
+      department: 'Both (School & Hostel)',
+      permissions: [...ALL_PERMISSION_KEYS],
+      isDirectorOrPrincipal: true,
+      accountType: 'primary_super_admin',
+      loginMode: portalMode,
     };
     const token = signToken({
       sub: user.id,
-      role: 'class_admin',
+      role: 'super_admin',
       username: user.username,
-      accountType: 'class_admin',
+      accountType: 'primary_super_admin',
+      loginMode: portalMode,
     });
     await Promise.all([
       appendActivityLog(
-        user.classTeacherName || user.name,
-        'Signed In',
+        user.name,
+        portalMode === 'fee' ? 'Signed In (Fee Portal)' : 'Signed In',
         'Auth',
-        `Class Admin (${user.username} - ${user.assignedClass}) signed in.`
+        `Super Admin (${user.username}) signed in.`
       ),
       appendLoginHistory({
         userId: user.id,
         username: user.username,
-        fullName: user.classTeacherName || user.name,
-        designation: 'Class Teacher',
-        department: 'School Management',
+        fullName: user.name,
+        designation: 'Principal / Super Admin',
+        department: 'Both (School & Hostel)',
         status: 'Success',
         userAgent: ua,
       }),
     ]);
     res.json({ token, user });
+    return;
+  }
+
+  // 2. Unified Staff & Fee Controller Accounts
+  const staff = await getStaffByUsername(username);
+  if (staff) {
+    if (!staff.active) {
+      await appendLoginHistory({
+        userId: staff.id,
+        username: staff.username,
+        fullName: staff.fullName,
+        designation: staff.designation,
+        department: staff.department,
+        status: 'Blocked (Inactive)',
+        userAgent: ua,
+      });
+      res.status(403).json({
+        error: 'This account has been deactivated. Please contact the Director or Principal.',
+      });
+      return;
+    }
+
+    const envFeePassword =
+      (staff.id === 'fee_controller_dilshad' || isFeeControllerUsername) &&
+      process.env.FEE_ADMIN_PASSWORD?.trim()
+        ? process.env.FEE_ADMIN_PASSWORD.trim()
+        : '';
+    const valid =
+      (envFeePassword && constantTimeCompareStr(password, envFeePassword)) ||
+      Boolean(staff.passwordHash && verifyPasswordHash(password, staff.passwordHash));
+
+    if (!valid) {
+      void appendLoginHistory({
+        userId: staff.id,
+        username: staff.username,
+        fullName: staff.fullName,
+        designation: staff.designation,
+        department: staff.department,
+        status: 'Failed',
+        userAgent: ua,
+      });
+      res.status(401).json({ error: 'Invalid username or password.' });
+      return;
+    }
+
+    const isSuper = isSuperDesignation(staff.designation);
+    const isFeeController =
+      staff.id === 'fee_controller_dilshad' ||
+      staff.designation === 'Fee Controller' ||
+      isFeeControllerUsername;
+    const permissions = await resolveEffectivePermissionsForStaff(staff);
+
+    if (portalMode === 'fee' && !isSuper && !isFeeController && !permissions.includes('manage_fees')) {
+      res.status(403).json({
+        error: 'Fee management permission is required to access the Fee Dashboard.',
+      });
+      return;
+    }
+
+    const photoDataUrl = staff.photoDataUrl || (await getUserProfilePhoto(staff.id));
+    const accountType: AuthUser['accountType'] = isFeeController ? 'fee_controller' : 'staff';
+    const effectiveLoginMode: 'school' | 'fee' = isFeeController ? 'fee' : portalMode;
+
+    const user: AuthUser = {
+      id: staff.id,
+      username: staff.username,
+      name: staff.fullName,
+      role: isSuper ? 'super_admin' : 'class_admin',
+      assignedClass: isSuper || isFeeController ? 'ALL' : staff.assignedClass || 'ALL',
+      classTeacherName: staff.fullName,
+      photoDataUrl,
+      employeeId: staff.employeeId,
+      designation: staff.designation,
+      department: staff.department,
+      assignedClasses: staff.assignedClasses,
+      assignedSubjects: staff.assignedSubjects,
+      permissions,
+      isDirectorOrPrincipal: isSuper,
+      accountType,
+      loginMode: effectiveLoginMode,
+    };
+    const token = signToken({
+      sub: user.id,
+      role: user.role,
+      username: user.username,
+      accountType,
+      loginMode: effectiveLoginMode,
+    });
+    const stamp = nowLabel();
+    await Promise.all([
+      updateStaffLastLogin(staff.id, stamp),
+      appendActivityLog(
+        user.name,
+        effectiveLoginMode === 'fee' ? 'Signed In (Fee Portal)' : 'Signed In',
+        'Auth',
+        `${staff.designation} (${user.username} · ${staff.department}) signed in.`
+      ),
+      appendLoginHistory({
+        userId: user.id,
+        username: user.username,
+        fullName: staff.fullName,
+        designation: staff.designation,
+        department: staff.department,
+        status: 'Success',
+        userAgent: ua,
+      }),
+    ]);
+    res.json({ token, user });
+    return;
+  }
+
+  // 3. Legacy Class Admin Accounts (School portal only)
+  const row = await getUserByUsername(username);
+  if (!row || row.role !== 'class_admin') {
+    res.status(401).json({ error: 'Invalid username or password.' });
+    return;
+  }
+  if (!row.active) {
+    await appendLoginHistory({
+      userId: row.id,
+      username: row.username,
+      fullName: row.classTeacherName || row.name,
+      designation: 'Class Teacher',
+      department: 'School Management',
+      status: 'Blocked (Inactive)',
+      userAgent: ua,
+    });
+    res.status(403).json({ error: 'This account is deactivated. Contact the Principal or Director.' });
+    return;
+  }
+  if (!verifyPasswordHash(password, row.passwordHash)) {
+    res.status(401).json({ error: 'Invalid username or password.' });
+    return;
+  }
+  if (portalMode === 'fee') {
+    res.status(403).json({
+      error: 'Fee management permission is required to access the Fee Dashboard.',
+    });
+    return;
+  }
+
+  const photoDataUrl = await getUserProfilePhoto(row.id);
+  const user: AuthUser = {
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    role: 'class_admin',
+    assignedClass: row.assignedClass,
+    classTeacherName: row.classTeacherName,
+    photoDataUrl,
+    designation: 'Class Teacher',
+    department: 'School Management',
+    assignedClasses: row.assignedClass ? [row.assignedClass] : [],
+    permissions: [...LEGACY_CLASS_ADMIN_PERMISSIONS],
+    isDirectorOrPrincipal: false,
+    accountType: 'class_admin',
+    loginMode: 'school',
+  };
+  const token = signToken({
+    sub: user.id,
+    role: 'class_admin',
+    username: user.username,
+    accountType: 'class_admin',
+    loginMode: 'school',
+  });
+  await Promise.all([
+    appendActivityLog(
+      user.classTeacherName || user.name,
+      'Signed In',
+      'Auth',
+      `Class Admin (${user.username} - ${user.assignedClass}) signed in.`
+    ),
+    appendLoginHistory({
+      userId: user.id,
+      username: user.username,
+      fullName: user.classTeacherName || user.name,
+      designation: 'Class Teacher',
+      department: 'School Management',
+      status: 'Success',
+      userAgent: ua,
+    }),
+  ]);
+  res.json({ token, user });
+}
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    await handleAuthLogin(req, res, 'school');
   } catch (err) {
     sendRouteError(res, 'POST /api/auth/login', err);
+  }
+});
+
+app.post('/api/auth/fee-login', async (req, res) => {
+  try {
+    await handleAuthLogin(req, res, 'fee');
+  } catch (err) {
+    sendRouteError(res, 'POST /api/auth/fee-login', err);
   }
 });
 
@@ -1025,7 +1111,7 @@ app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, re
       return;
     }
 
-    if (user.accountType === 'staff') {
+    if (user.accountType === 'staff' || user.accountType === 'fee_controller') {
       const staff = await getStaffById(user.id);
       if (!staff) {
         res.status(404).json({ error: 'Staff profile not found.' });
@@ -1108,7 +1194,7 @@ app.put('/api/auth/profile-photo', requireAuth, async (req: AuthedRequest, res) 
     }
 
     const savedPhoto = await saveUserProfilePhoto(user.id, rawPhoto);
-    if (user.accountType === 'staff') {
+    if (user.accountType === 'staff' || user.accountType === 'fee_controller') {
       await updateStaffProfilePhoto(user.id, savedPhoto);
     }
     await appendActivityLog(
@@ -1859,7 +1945,7 @@ app.post('/api/students/bulk-delete', requireAuth, async (req: AuthedRequest, re
 
     if (deleteAll) {
       let targetClass: string | undefined;
-      if (user.role === 'class_admin') {
+      if (user.role === 'class_admin' && !isClassAllowedForUser(user, 'ALL')) {
         if (
           requestedClassRaw &&
           requestedClassRaw.toUpperCase() !== 'ALL' &&
@@ -1897,7 +1983,10 @@ app.post('/api/students/bulk-delete', requireAuth, async (req: AuthedRequest, re
       return;
     }
 
-    const allowedClass = user.role === 'class_admin' ? user.assignedClass : undefined;
+    const allowedClass =
+      user.role === 'class_admin' && !isClassAllowedForUser(user, 'ALL')
+        ? user.assignedClass
+        : undefined;
     const deletedCount = await deleteStudentsByIds(cleanIds, allowedClass);
     await appendActivityLog(
       user.name,

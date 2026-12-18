@@ -1,7 +1,7 @@
 import React from 'react';
 import { MessageCircle } from 'lucide-react';
 
-export const WHATSAPP_DIRECT_URL = `https://wa.me/916299345370?text=${encodeURIComponent(
+export const WHATSAPP_DIRECT_URL = `https://wa.me/918409503992?text=${encodeURIComponent(
   'Namaste, mujhe Swami Vivekanand Gurukulam Residential School ke baare me jankari chahiye.'
 )}`;
 

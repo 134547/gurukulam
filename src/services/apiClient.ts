@@ -147,6 +147,18 @@ export async function loginWithPassword(payload: {
   return res;
 }
 
+export async function loginToFeePortal(payload: {
+  username: string;
+  password: string;
+}): Promise<{ token: string; user: AuthUser }> {
+  const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/fee-login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  setAuthToken(res.token);
+  return res;
+}
+
 export function changeOwnPassword(payload: {
   currentPassword: string;
   newPassword: string;

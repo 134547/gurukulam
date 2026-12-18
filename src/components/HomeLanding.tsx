@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calendar,
   GraduationCap,
+  IndianRupee,
   LogIn,
   MapPin,
   Phone,
@@ -25,7 +26,7 @@ import { WhatsAppActionLink } from './WhatsAppActionLink';
 const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250469.jpg';
 
 interface HomeLandingProps {
-  onOpenLogin: () => void;
+  onOpenLogin: (initialMode?: 'school' | 'fee') => void;
 }
 
 export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
@@ -123,7 +124,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
           <div className="shrink-0">
             <button
               type="button"
-              onClick={onOpenLogin}
+              onClick={() => onOpenLogin('school')}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#0b245b] text-white text-sm font-bold hover:bg-[#081b45] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Portal Login</span>
@@ -215,11 +216,19 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                 <div className="pt-2 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    onClick={onOpenLogin}
+                    onClick={() => onOpenLogin('school')}
                     className="inline-flex items-center justify-center gap-2.5 min-h-[46px] px-6 py-2.5 rounded-full bg-[#e5a91f] text-[#0f1b33] text-sm font-extrabold hover:bg-[#f2ba34] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <LogIn className="w-4 h-4" />
                     Admin &amp; Teacher Portal Login
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLogin('fee')}
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-emerald-600 text-white text-sm font-extrabold hover:bg-emerald-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                  >
+                    <IndianRupee className="w-4 h-4 text-[#fff1b8]" />
+                    Fee Dashboard Login
                   </button>
                   <WhatsAppActionLink variant="hero" />
                   <PWAInstallButton variant="hero" />
@@ -577,7 +586,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
               <WhatsAppActionLink variant="inline" />
               <button
                 type="button"
-                onClick={onOpenLogin}
+                onClick={() => onOpenLogin('school')}
                 className="text-sm font-bold text-[#0b245b] hover:underline cursor-pointer whitespace-nowrap"
               >
                 Staff Portal Sign In
@@ -697,7 +706,14 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
             <WhatsAppActionLink variant="footer" />
             <button
               type="button"
-              onClick={onOpenLogin}
+              onClick={() => onOpenLogin('fee')}
+              className="text-emerald-400 font-bold hover:text-emerald-300 transition-colors cursor-pointer"
+            >
+              Fee Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLogin('school')}
               className="text-[#e5a91f] font-bold hover:text-amber-200 transition-colors cursor-pointer"
             >
               Portal Login
@@ -759,7 +775,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    onOpenLogin();
+                    onOpenLogin('school');
                   }}
                   className="w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-[#e5a91f] text-[#0f1b33] hover:bg-[#f2ba34] transition-colors cursor-pointer"
                 >
@@ -771,10 +787,28 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                     <ArrowRight className="w-3.5 h-3.5" />
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenLogin('fee');
+                  }}
+                  className="w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-baseline gap-2.5">
+                    <span className="font-mono-num text-xs font-extrabold text-[#fff1b8]">06</span>
+                    <span className="font-display text-lg font-black">Fee Dashboard</span>
+                  </span>
+                  <span className="w-7 h-7 rounded-full bg-white text-emerald-700 flex items-center justify-center">
+                    <IndianRupee className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              </div>
+              <div className="pt-1">
                 <WhatsAppActionLink
                   variant="menu"
                   onClick={() => setMenuOpen(false)}
-                  className="w-full min-h-[48px] rounded-2xl text-base"
+                  className="w-full min-h-[46px] rounded-2xl text-base"
                 />
               </div>
             </nav>

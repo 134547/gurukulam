@@ -1,9 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Eye,
+  EyeOff,
+  IndianRupee,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import { AuthUser, SCHOOL_EMBLEM_URL } from '../types/school';
 import {
   AuthStatusResponse,
   fetchAuthStatus,
+  loginToFeePortal,
   loginWithPassword,
   setupSuperAdmin,
 } from '../services/apiClient';
@@ -12,13 +24,19 @@ import { WhatsAppActionLink } from './WhatsAppActionLink';
 interface AuthGateProps {
   onAuthenticated: (user: AuthUser) => void;
   onBackToHome?: () => void;
+  initialLoginMode?: 'school' | 'fee';
 }
 
-export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHome }) => {
+export const AuthGate: React.FC<AuthGateProps> = ({
+  onAuthenticated,
+  onBackToHome,
+  initialLoginMode = 'school',
+}) => {
   const [status, setStatus] = useState<AuthStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
 
+  const [loginMode, setLoginMode] = useState<'school' | 'fee'>(initialLoginMode);
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('Shamshad Ansari');
   const [password, setPassword] = useState('');
@@ -29,13 +47,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
   const [error, setError] = useState<string | null>(null);
   const [emblemErr, setEmblemErr] = useState(false);
 
+  useEffect(() => {
+    setLoginMode(initialLoginMode);
+  }, [initialLoginMode]);
+
   const loadAuthStatus = React.useCallback(() => {
     setLoadingStatus(true);
     setStatusError(null);
     return fetchAuthStatus()
       .then((res) => {
         setStatus(res);
-        if (res.needsSuperAdminSetup) {
+        if (res.needsSuperAdminSetup && initialLoginMode === 'school') {
           setUsername(res.defaultUsername || 'shamshad');
           setFullName(res.defaultName || 'Shamshad Ansari');
         } else {
@@ -48,17 +70,32 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
       .finally(() => {
         setLoadingStatus(false);
       });
-  }, []);
+  }, [initialLoginMode]);
 
   useEffect(() => {
     loadAuthStatus();
   }, [loadAuthStatus]);
 
+  const isSetupMode = Boolean(status?.needsSuperAdminSetup) && loginMode === 'school';
+
+  const handleSwitchMode = (nextMode: 'school' | 'fee') => {
+    setLoginMode(nextMode);
+    setError(null);
+    setPassword('');
+    setConfirmPassword('');
+    if (nextMode === 'school' && status?.needsSuperAdminSetup) {
+      setUsername(status.defaultUsername || 'shamshad');
+      setFullName(status.defaultName || 'Shamshad Ansari');
+    } else {
+      setUsername('');
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (status?.needsSuperAdminSetup) {
+    if (isSetupMode) {
       if (password.length < 6) {
         setError('Password must be at least 6 characters.');
         return;
@@ -89,7 +126,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
     }
     setSubmitting(true);
     try {
-      const res = await loginWithPassword({ username: username.trim(), password });
+      const res =
+        loginMode === 'fee'
+          ? await loginToFeePortal({ username: username.trim(), password })
+          : await loginWithPassword({ username: username.trim(), password });
       onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid username or password.');
@@ -97,8 +137,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
       setSubmitting(false);
     }
   };
-
-  const isSetupMode = Boolean(status?.needsSuperAdminSetup);
 
   return (
     <div className="min-h-screen sibaq-page-canvas flex flex-col items-center justify-center p-4 sm:p-6">
@@ -117,15 +155,29 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
       )}
 
       <div className="w-full max-w-[460px] rounded-[30px] overflow-hidden shadow-xl border border-stone-200 bg-white">
-        {/* Sibaq Vermilion Notched Top Card Header */}
-        <div className="relative sibaq-hero-pattern px-6 pt-12 pb-7 text-center text-white">
+        {/* Top Notched Header */}
+        <div
+          className={`relative px-6 pt-12 pb-7 text-center text-white ${
+            loginMode === 'fee'
+              ? 'bg-gradient-to-br from-[#0f2042] via-[#0b245b] to-[#064e3b]'
+              : 'sibaq-hero-pattern'
+          }`}
+        >
           <div className="absolute top-0 left-1/2 -translate-x-1/2">
             <div className="sibaq-header-notch px-6 h-9 flex items-center justify-center font-display text-xs font-black tracking-tight whitespace-nowrap">
-              {isSetupMode ? 'Admin Setup' : 'Portal Login'}
+              {isSetupMode
+                ? 'Admin Setup'
+                : loginMode === 'fee'
+                  ? 'Fee Dashboard Login'
+                  : 'Portal Login'}
             </div>
           </div>
 
-          <div className="w-20 h-20 mx-auto mb-3 rounded-full bg-white p-1 border-2 border-[#e5a91f] flex items-center justify-center overflow-hidden shadow-md">
+          <div
+            className={`w-20 h-20 mx-auto mb-3 rounded-full bg-white p-1 border-2 flex items-center justify-center overflow-hidden shadow-md ${
+              loginMode === 'fee' ? 'border-emerald-400' : 'border-[#e5a91f]'
+            }`}
+          >
             {!emblemErr ? (
               <img
                 src={SCHOOL_EMBLEM_URL}
@@ -144,7 +196,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
           <p className="text-xs text-[#fff1b8] mt-1 font-semibold">
             {isSetupMode
               ? 'One-Time Super Admin Account Setup'
-              : 'President, Vice President, Director, Principal, Hostel & Staff Login'}
+              : loginMode === 'fee'
+                ? 'Dedicated Student-Wise Fee Control, Bills & Ledger Dashboard'
+                : 'President, Vice President, Director, Principal, Hostel & Staff Login'}
           </p>
         </div>
 
@@ -164,6 +218,34 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Portal Mode Switcher: School Portal vs Standalone Fee Dashboard */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white border border-stone-200 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('school')}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    loginMode === 'school'
+                      ? 'bg-[#0b245b] text-white shadow-xs'
+                      : 'text-stone-600 hover:text-[#0f1b33]'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  School Portal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('fee')}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    loginMode === 'fee'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-stone-600 hover:text-emerald-700'
+                  }`}
+                >
+                  <IndianRupee className="w-3.5 h-3.5" />
+                  Fee Dashboard
+                </button>
+              </div>
+
               {isSetupMode && (
                 <div className="p-3.5 rounded-2xl bg-[#fff8e6] border border-[#e5a91f] text-xs text-[#0f1b33] space-y-1">
                   <div className="font-bold flex items-center gap-1.5">
@@ -268,7 +350,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-12 px-5 rounded-full bg-[#0b245b] text-white text-sm font-extrabold hover:bg-[#081b45] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2.5"
+                className={`w-full h-12 px-5 rounded-full text-white text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2.5 ${
+                  loginMode === 'fee'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-[#0b245b] hover:bg-[#081b45]'
+                }`}
               >
                 <span>
                   {submitting
@@ -277,7 +363,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onBackToHom
                       : 'Signing in...'
                     : isSetupMode
                       ? 'Activate Super Admin & Enter Portal'
-                      : 'Sign In to Portal'}
+                      : loginMode === 'fee'
+                        ? 'Enter Fee Control Dashboard'
+                        : 'Sign In to Portal'}
                 </span>
                 {!submitting && (
                   <span className="w-6 h-6 rounded-full bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">

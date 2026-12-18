@@ -51,7 +51,8 @@ export interface AuthUser {
   assignedSubjects?: string[];
   permissions?: PermissionKey[];
   isDirectorOrPrincipal?: boolean;
-  accountType?: 'primary_super_admin' | 'staff' | 'class_admin';
+  accountType?: 'primary_super_admin' | 'staff' | 'class_admin' | 'fee_controller';
+  loginMode?: 'school' | 'fee';
 }
 
 export interface ClassAdminAccount {

@@ -86,6 +86,11 @@ interface FeesManagementSectionProps {
   schoolFeeData?: SchoolFeeModuleData;
   settings: SchoolSettings;
   onRefreshData: () => Promise<void>;
+  controlledTab?: SchoolFeeNavTab;
+  onTabChange?: (tab: SchoolFeeNavTab) => void;
+  controlledStudentId?: string;
+  onSelectStudentId?: (studentId: string) => void;
+  hideSidebar?: boolean;
 }
 
 const EMPTY_SCHOOL_FEE_DATA: SchoolFeeModuleData = {
@@ -95,7 +100,7 @@ const EMPTY_SCHOOL_FEE_DATA: SchoolFeeModuleData = {
   settings: DEFAULT_SCHOOL_FEE_SETTINGS,
 };
 
-const FEE_NAV_ITEMS: Array<{
+export const FEE_NAV_ITEMS: Array<{
   id: SchoolFeeNavTab;
   label: string;
   shortLabel: string;
@@ -122,8 +127,25 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
   schoolFeeData,
   settings,
   onRefreshData,
+  controlledTab,
+  onTabChange,
+  controlledStudentId,
+  onSelectStudentId,
+  hideSidebar = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<SchoolFeeNavTab>('dashboard');
+  const [internalTab, setInternalTab] = useState<SchoolFeeNavTab>('dashboard');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = useCallback(
+    (tab: SchoolFeeNavTab) => {
+      if (onTabChange) {
+        onTabChange(tab);
+      } else {
+        setInternalTab(tab);
+      }
+    },
+    [onTabChange]
+  );
+
   const [localFeeData, setLocalFeeData] = useState<SchoolFeeModuleData>(
     schoolFeeData || EMPTY_SCHOOL_FEE_DATA
   );
@@ -131,7 +153,18 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Shared selection states across tabs
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || '');
+  const [internalStudentId, setInternalStudentId] = useState<string>(students[0]?.id || '');
+  const selectedStudentId = controlledStudentId ?? internalStudentId;
+  const setSelectedStudentId = useCallback(
+    (id: string) => {
+      if (onSelectStudentId) {
+        onSelectStudentId(id);
+      } else {
+        setInternalStudentId(id);
+      }
+    },
+    [onSelectStudentId]
+  );
   const [settingsClassFilter, setSettingsClassFilter] = useState<string | undefined>(undefined);
   const [genStudentId, setGenStudentId] = useState<string | undefined>(undefined);
   const [newExternalStudentId, setNewExternalStudentId] = useState<string | undefined>(undefined);
@@ -387,70 +420,74 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
       )}
 
       {/* Mobile / Tablet Horizontal Sub-Nav */}
-      <div className="xl:hidden flex items-center gap-1.5 overflow-x-auto pb-1.5 print:hidden">
-        {FEE_NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-[#0b245b] text-white shadow-2xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:text-[#0b245b]'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#e5a91f]' : 'text-slate-400'}`} />
-              {item.shortLabel}
-            </button>
-          );
-        })}
-      </div>
+      {!hideSidebar && (
+        <div className="xl:hidden flex items-center gap-1.5 overflow-x-auto pb-1.5 print:hidden">
+          {FEE_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#0b245b] text-white shadow-2xs'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:text-[#0b245b]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#e5a91f]' : 'text-slate-400'}`} />
+                {item.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Main Split Layout: Clean Dark-Navy Fee Sidebar (Desktop) + Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-[235px_1fr] gap-5 items-start">
-        <aside className="hidden xl:block rounded-2xl bg-[#102042] text-slate-200 p-3 sticky top-4 shadow-sm print:hidden">
-          <div className="px-3 py-2.5 border-b border-white/10 mb-2">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-[#e5a91f] text-[#0b245b] flex items-center justify-center shrink-0">
-                <IndianRupee className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-black text-white truncate">Fee Management</div>
-                <div className="text-[10px] text-slate-400 truncate">
-                  Session {localFeeData.settings.defaultSession}
+      <div className={hideSidebar ? 'block' : 'grid grid-cols-1 xl:grid-cols-[235px_1fr] gap-5 items-start'}>
+        {!hideSidebar && (
+          <aside className="hidden xl:block rounded-2xl bg-[#102042] text-slate-200 p-3 sticky top-4 shadow-sm print:hidden">
+            <div className="px-3 py-2.5 border-b border-white/10 mb-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#e5a91f] text-[#0b245b] flex items-center justify-center shrink-0">
+                  <IndianRupee className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-white truncate">Fee Management</div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    Session {localFeeData.settings.defaultSession}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-            Fee Management
-          </div>
-          <nav className="space-y-1 mt-1">
-            {FEE_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-emerald-600 text-white font-extrabold shadow-xs'
-                      : 'text-slate-200/90 hover:bg-white/10 hover:text-white font-semibold'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+            <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              Fee Management
+            </div>
+            <nav className="space-y-1 mt-1">
+              {FEE_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-emerald-600 text-white font-extrabold shadow-xs'
+                        : 'text-slate-200/90 hover:bg-white/10 hover:text-white font-semibold'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        )}
 
         {/* Active Fee View Content */}
         <div className="min-w-0">

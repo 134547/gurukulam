@@ -278,6 +278,64 @@ export async function listStoredStaffAccounts(): Promise<StoredStaffAccount[]> {
   return Array.isArray(list) ? list : [];
 }
 
+const DEFAULT_FEE_CONTROLLER_PASSWORD_HASH =
+  '5ba6832ec69f5e3a85d7689ad321d269:528689600c0017fa31b6957749fcf1613c157819bf0f595fbfaaf8f3469f542860070fb2306928f999924fdbb5adeeedd3d1b8c149e2dbdecab5050e35d3fb01';
+
+export function getFeeControllerUsername(): string {
+  return (process.env.FEE_ADMIN_USERNAME && process.env.FEE_ADMIN_USERNAME.trim().toLowerCase()) || 'dilshad';
+}
+
+export async function ensureFeeControllerAccount(): Promise<StoredStaffAccount> {
+  return enqueueWrite('staff', async () => {
+    const feeUsername = getFeeControllerUsername();
+    const list = await listStoredStaffAccounts();
+    const existing = list.find(
+      (s) => s.id === 'fee_controller_dilshad' || s.username.toLowerCase() === feeUsername
+    );
+    if (existing) {
+      return existing;
+    }
+    const created: StoredStaffAccount = {
+      id: 'fee_controller_dilshad',
+      employeeId: 'FEE-001',
+      fullName: 'Dilshad',
+      fatherName: '',
+      mobile: '',
+      email: '',
+      designation: 'Fee Controller',
+      roleCategory: 'Management & Administration',
+      department: 'Both (School & Hostel)',
+      assignedClass: 'ALL',
+      assignedClasses: [],
+      assignedSubjects: [],
+      joiningDate: todayIsoDate(),
+      username: feeUsername,
+      passwordHash: DEFAULT_FEE_CONTROLLER_PASSWORD_HASH,
+      hasLoginAccount: true,
+      active: true,
+      useCustomPermissions: true,
+      customPermissions: [
+        'view',
+        'add',
+        'edit',
+        'delete',
+        'download_reports',
+        'export_data',
+        'manage_students',
+        'manage_fees',
+        'manage_reports',
+      ],
+      createdBy: 'System',
+      createdAt: nowLabel(),
+      updatedAt: nowLabel(),
+    };
+    list.unshift(created);
+    await writeJsonToStorage(PATHS.staff, list);
+    await mirrorStaffRowToSql(created);
+    return created;
+  });
+}
+
 export async function getStaffById(id: string): Promise<StoredStaffAccount | null> {
   const list = await listStoredStaffAccounts();
   return list.find((s) => s.id === id) ?? null;
