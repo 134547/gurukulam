@@ -11,11 +11,13 @@ import {
   MessageCircle,
   Plus,
   Printer,
+  Receipt,
   Save,
   Search,
   Trash2,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import type {
   ClassFeeConfig,
@@ -31,7 +33,13 @@ import {
   type SchoolFeeModuleSettings,
   type SchoolFeePaymentRecord,
 } from '../../types/schoolFee';
-import { billStatusBadgeClass, downloadCsvFile, fmtFeeDate, fmtInr2 } from './schoolFeeUtils';
+import {
+  billStatusBadgeClass,
+  downloadCombinedFeeBillPdf,
+  downloadCsvFile,
+  fmtFeeDate,
+  fmtInr2,
+} from './schoolFeeUtils';
 
 // =========================================================================
 // 1. FEE DASHBOARD VIEW
@@ -42,6 +50,7 @@ interface FeeDashboardViewProps {
   schoolFees: SchoolFeeModuleData;
   orderedClasses: string[];
   onGoToTab: (tab: string) => void;
+  onOpenClassFeeSettings?: (className: string) => void;
   onOpenStudentLedger: (studentId: string) => void;
   onOpenReceipt: (payment: SchoolFeePaymentRecord) => void;
 }
@@ -51,6 +60,7 @@ export const FeeDashboardView: React.FC<FeeDashboardViewProps> = ({
   schoolFees,
   orderedClasses,
   onGoToTab,
+  onOpenClassFeeSettings,
   onOpenStudentLedger,
   onOpenReceipt,
 }) => {
@@ -123,6 +133,14 @@ export const FeeDashboardView: React.FC<FeeDashboardViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onGoToTab('fee-settings')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
+          >
+            <Receipt className="w-3.5 h-3.5" />
+            Class-Wise Single Bills
+          </button>
           <button
             type="button"
             onClick={() => onGoToTab('generate-bills')}
@@ -263,19 +281,37 @@ export const FeeDashboardView: React.FC<FeeDashboardViewProps> = ({
                   <th className="py-2 px-4">Class</th>
                   <th className="py-2 px-2 text-center">Students</th>
                   <th className="py-2 px-3 text-right">Collected</th>
-                  <th className="py-2 px-4 text-right">Pending</th>
+                  <th className="py-2 px-3 text-right">Pending</th>
+                  <th className="py-2 px-4 text-right">Bills</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {classBreakdown.map((c) => (
                   <tr key={c.className} className="hover:bg-slate-50">
-                    <td className="py-2 px-4 font-bold text-[#0b245b]">{c.className}</td>
+                    <td className="py-2 px-4 font-bold text-[#0b245b]">
+                      <button
+                        type="button"
+                        onClick={() => onOpenClassFeeSettings?.(c.className)}
+                        className="hover:underline text-left cursor-pointer"
+                      >
+                        {c.className}
+                      </button>
+                    </td>
                     <td className="py-2 px-2 text-center tabular-nums">{c.studentsCount}</td>
                     <td className="py-2 px-3 text-right font-bold text-emerald-700 tabular-nums">
                       {fmtInr2(c.collected)}
                     </td>
-                    <td className="py-2 px-4 text-right font-bold text-rose-600 tabular-nums">
+                    <td className="py-2 px-3 text-right font-bold text-rose-600 tabular-nums">
                       {fmtInr2(c.totalDue)}
+                    </td>
+                    <td className="py-2 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onOpenClassFeeSettings?.(c.className)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-[#0b245b] hover:text-white text-[11px] font-bold text-[#0b245b] transition-colors cursor-pointer"
+                      >
+                        Single Bills
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -1249,7 +1285,7 @@ export const PendingFeeReportView: React.FC<PendingFeeReportViewProps> = ({
 };
 
 // =========================================================================
-// 6. FEE SETTINGS VIEW (Class Fees + Per-Student Monthly Fee + Billing Rules)
+// 6. FEE SETTINGS VIEW (Class-Wise Single Bills + External Combine + Rules)
 // =========================================================================
 
 interface FeeSettingsViewProps {
@@ -1257,9 +1293,28 @@ interface FeeSettingsViewProps {
   orderedClasses: string[];
   classFees: ClassFeeConfig[];
   schoolFees: SchoolFeeModuleData;
+  settings: SchoolSettings;
+  selectedClassFilter?: string;
+  onSelectClassFilter?: (cls: string) => void;
+  onOpenCombinedBill: (studentId: string) => void;
+  onOpenStudentLedger: (studentId: string) => void;
+  onOpenGenerateBillForStudent: (studentId: string) => void;
+  onCreateExternalFee: (payload: {
+    studentId: string;
+    date: string;
+    session: string;
+    items: Array<{ name: string; amount: number; quantity?: number }>;
+    notes?: string;
+  }) => Promise<void>;
   onSaveClassFees: (items: Array<{ className: string; monthlyFee: number; annualFee: number; totalFee: number; notes?: string }>) => Promise<void>;
   onSaveSchoolFeeSettings: (payload: Partial<SchoolFeeModuleSettings>) => Promise<void>;
   onSaveStudentMonthlyFee: (studentId: string, monthlyFee: number | null) => Promise<void>;
+}
+
+interface QuickExternalDraftItem {
+  name: string;
+  amount: string;
+  quantity: string;
 }
 
 export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
@@ -1267,6 +1322,13 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
   orderedClasses,
   classFees,
   schoolFees,
+  settings,
+  selectedClassFilter,
+  onSelectClassFilter,
+  onOpenCombinedBill,
+  onOpenStudentLedger,
+  onOpenGenerateBillForStudent,
+  onCreateExternalFee,
   onSaveClassFees,
   onSaveSchoolFeeSettings,
   onSaveStudentMonthlyFee,
@@ -1300,19 +1362,181 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
   });
   const [savingClasses, setSavingClasses] = useState(false);
 
-  // Per-student override search & edit
+  // Class-wise student filter & search
+  const firstPopulatedClass = useMemo(
+    () =>
+      orderedClasses.find((cls) =>
+        students.some((s) => normalizeClassName(s.className) === cls)
+      ) ||
+      orderedClasses[0] ||
+      'ALL',
+    [orderedClasses, students]
+  );
+  const [localClassFilter, setLocalClassFilter] = useState<string>(firstPopulatedClass);
+  const activeClassFilter = selectedClassFilter || localClassFilter;
+  const setActiveClassFilter = (cls: string) => {
+    setLocalClassFilter(cls);
+    onSelectClassFilter?.(cls);
+  };
+
   const [stuSearch, setStuSearch] = useState('');
   const [stuDrafts, setStuDrafts] = useState<Record<string, string>>({});
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
 
-  const filteredStudents = useMemo(() => {
+  // Quick Add External Fee modal (to combine external fees directly with student's bill)
+  const [extModalStudent, setExtModalStudent] = useState<StudentRecord | null>(null);
+  const [extDate, setExtDate] = useState(todayIsoDate());
+  const [extSession, setExtSession] = useState(schoolFees.settings.defaultSession || '2026–27');
+  const [extItems, setExtItems] = useState<QuickExternalDraftItem[]>([
+    { name: '', amount: '', quantity: '1' },
+  ]);
+  const [extNotes, setExtNotes] = useState('');
+  const [savingExt, setSavingExt] = useState(false);
+
+  const openQuickExternalModal = (student: StudentRecord) => {
+    setExtModalStudent(student);
+    setExtDate(todayIsoDate());
+    setExtSession(schoolFees.settings.defaultSession || '2026–27');
+    setExtItems([{ name: '', amount: '', quantity: '1' }]);
+    setExtNotes('');
+  };
+
+  const addExtPreset = (preset: { name: string; defaultAmount: number }) => {
+    setExtItems((prev) => {
+      if (prev.length === 1 && !prev[0].name.trim() && !prev[0].amount.trim()) {
+        return [{ name: preset.name, amount: String(preset.defaultAmount), quantity: '1' }];
+      }
+      return [...prev, { name: preset.name, amount: String(preset.defaultAmount), quantity: '1' }];
+    });
+  };
+
+  const extModalTotal = useMemo(
+    () =>
+      extItems.reduce(
+        (sum, it) =>
+          sum + Math.max(0, Number(it.amount) || 0) * Math.max(1, Math.round(Number(it.quantity) || 1)),
+        0
+      ),
+    [extItems]
+  );
+
+  const handleSaveQuickExternal = async (openBillAfter: boolean) => {
+    if (!extModalStudent) return;
+    const cleaned = extItems
+      .map((it) => ({
+        name: it.name.trim(),
+        amount: Math.max(0, Number(it.amount) || 0),
+        quantity: Math.max(1, Math.round(Number(it.quantity) || 1)),
+      }))
+      .filter((it) => it.name && it.amount > 0);
+    if (cleaned.length === 0) return;
+
+    setSavingExt(true);
+    try {
+      const targetId = extModalStudent.id;
+      await onCreateExternalFee({
+        studentId: targetId,
+        date: extDate,
+        session: extSession,
+        items: cleaned,
+        notes: extNotes.trim(),
+      });
+      setExtModalStudent(null);
+      if (openBillAfter) {
+        onOpenCombinedBill(targetId);
+      }
+    } finally {
+      setSavingExt(false);
+    }
+  };
+
+  const classStudentCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    students.forEach((s) => {
+      const cn = normalizeClassName(s.className);
+      counts.set(cn, (counts.get(cn) || 0) + 1);
+    });
+    return counts;
+  }, [students]);
+
+  const classWiseStudents = useMemo(() => {
     const q = stuSearch.trim().toLowerCase();
     return students
-      .filter((s) =>
-        !q ? true : `${s.name} ${s.admissionNo} ${s.rollNo} ${s.className}`.toLowerCase().includes(q)
-      )
-      .slice(0, 60);
-  }, [students, stuSearch]);
+      .filter((s) => {
+        if (activeClassFilter !== 'ALL' && normalizeClassName(s.className) !== activeClassFilter) {
+          return false;
+        }
+        if (!q) return true;
+        return `${s.name} ${s.admissionNo} ${s.rollNo} ${s.className} ${s.phone || ''}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .map((student) => {
+        const normCls = normalizeClassName(student.className);
+        const classDefault = classFeeMap.get(normCls)?.monthlyFee ?? 0;
+        const savedCustom = schoolFees.settings.studentMonthlyOverrides?.[student.id];
+
+        const mBills = schoolFees.monthlyBills.filter((b) => b.studentId === student.id);
+        const eBills = schoolFees.externalBills.filter((b) => b.studentId === student.id);
+        const cPayments = schoolFees.payments.filter(
+          (p) => p.studentId === student.id && p.status === 'Confirmed'
+        );
+
+        const monthlyTotal = mBills.reduce((s, b) => s + b.totalAmountDue, 0);
+        const monthlyPaid = mBills.reduce((s, b) => s + b.amountPaid, 0);
+        const monthlyBal = mBills.reduce((s, b) => s + b.remainingBalance, 0);
+
+        const externalTotal = eBills.reduce((s, b) => s + b.totalAmount, 0);
+        const externalPaid = eBills.reduce((s, b) => s + b.paidAmount, 0);
+        const externalBal = eBills.reduce((s, b) => s + b.balanceAmount, 0);
+
+        const combinedTotal = monthlyTotal + externalTotal;
+        const combinedPaid = monthlyPaid + externalPaid;
+        const combinedBal = monthlyBal + externalBal;
+
+        const extItemsSummary = eBills
+          .flatMap((b) => (b.items.length > 0 ? b.items.map((it) => it.name) : [b.itemsSummary]))
+          .filter(Boolean);
+
+        return {
+          student,
+          normCls,
+          classDefault,
+          savedCustom,
+          mBills,
+          eBills,
+          cPayments,
+          monthlyTotal,
+          monthlyPaid,
+          monthlyBal,
+          externalTotal,
+          externalPaid,
+          externalBal,
+          combinedTotal,
+          combinedPaid,
+          combinedBal,
+          extItemsSummary,
+        };
+      });
+  }, [students, activeClassFilter, stuSearch, classFeeMap, schoolFees]);
+
+  const activeClassStats = useMemo(() => {
+    const monthlyDue = classWiseStudents.reduce((s, r) => s + r.monthlyBal, 0);
+    const externalDue = classWiseStudents.reduce((s, r) => s + r.externalBal, 0);
+    const totalCollected = classWiseStudents.reduce((s, r) => s + r.combinedPaid, 0);
+    const totalBilled = classWiseStudents.reduce((s, r) => s + r.combinedTotal, 0);
+    const classRate =
+      activeClassFilter !== 'ALL' ? (classFeeMap.get(activeClassFilter)?.monthlyFee ?? 0) : null;
+    return {
+      count: classWiseStudents.length,
+      classRate,
+      monthlyDue,
+      externalDue,
+      totalCollected,
+      totalBilled,
+      totalPending: monthlyDue + externalDue,
+    };
+  }, [classWiseStudents, activeClassFilter, classFeeMap]);
 
   const handleSaveRules = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1354,73 +1578,353 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="font-display text-xl sm:text-2xl font-black text-[#0b245b]">Fee Settings</h2>
+        <h2 className="font-display text-xl sm:text-2xl font-black text-[#0b245b]">
+          Fee Settings &amp; Class-Wise Single Student Bills
+        </h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Configure academic session, bill/receipt prefixes, class-wise monthly fees, and individual student monthly fees
+          Select any class to set student monthly fees, combine External Fees (Dress, Books, Stationery etc.), and print or download each student&apos;s single combined fee bill with complete hisab.
         </p>
       </div>
 
-      {/* 1. Billing & Receipt Rules */}
-      <form onSubmit={handleSaveRules} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4 text-xs">
-        <div className="font-display text-sm font-black text-[#0b245b]">1. Billing &amp; Receipt Configuration</div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">Default Session</label>
-            <input
-              type="text"
-              value={defaultSession}
-              onChange={(e) => setDefaultSession(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold"
-            />
+      {/* 1. CLASS-WISE STUDENT FEE REGISTER & COMBINED SINGLE BILLS */}
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+        <div className="px-5 py-4 border-b border-slate-100 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-black text-[#0b245b]">
+                1. Class-Wise Student Billing &amp; Combined Fee Statement (Pura Hisab)
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Choose a class below to view every student&apos;s Monthly Fee + External Fee together, attach extra items, adjust custom monthly rate, or print/PDF a single combined bill.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={activeClassFilter}
+                onChange={(e) => setActiveClassFilter(e.target.value)}
+                className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#0b245b]"
+              >
+                <option value="ALL">All Classes ({students.length})</option>
+                {orderedClasses.map((cn) => (
+                  <option key={cn} value={cn}>
+                    {cn} ({classStudentCounts.get(cn) || 0})
+                  </option>
+                ))}
+              </select>
+              <div className="relative w-56">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={stuSearch}
+                  onChange={(e) => setStuSearch(e.target.value)}
+                  placeholder="Search student / adm / phone..."
+                  className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
           </div>
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">Monthly Bill Prefix</label>
-            <input
-              type="text"
-              value={monthlyBillPrefix}
-              onChange={(e) => setMonthlyBillPrefix(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold uppercase"
-            />
+
+          {/* Quick Class Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setActiveClassFilter('ALL')}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                activeClassFilter === 'ALL'
+                  ? 'bg-[#0b245b] text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              All ({students.length})
+            </button>
+            {orderedClasses.map((cn) => {
+              const cnt = classStudentCounts.get(cn) || 0;
+              if (cnt === 0) return null;
+              const active = activeClassFilter === cn;
+              return (
+                <button
+                  key={cn}
+                  type="button"
+                  onClick={() => setActiveClassFilter(cn)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#0b245b] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {cn} ({cnt})
+                </button>
+              );
+            })}
           </div>
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">External Bill Prefix</label>
-            <input
-              type="text"
-              value={externalBillPrefix}
-              onChange={(e) => setExternalBillPrefix(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold uppercase"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 mb-1">Receipt Prefix</label>
-            <input
-              type="text"
-              value={receiptPrefix}
-              onChange={(e) => setReceiptPrefix(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold uppercase"
-            />
+
+          {/* Active Class Summary KPIs */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Students Shown</div>
+              <div className="text-sm font-black text-[#0b245b] tabular-nums">
+                {activeClassStats.count}
+                {activeClassStats.classRate !== null && (
+                  <span className="text-[11px] font-semibold text-slate-500 ml-1">
+                    (Rate {fmtInr2(activeClassStats.classRate)}/mo)
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Total Billed</div>
+              <div className="text-sm font-black text-slate-800 tabular-nums">
+                {fmtInr2(activeClassStats.totalBilled)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2">
+              <div className="text-[10px] font-bold uppercase text-emerald-700">Total Paid (Jama)</div>
+              <div className="text-sm font-black text-emerald-800 tabular-nums">
+                {fmtInr2(activeClassStats.totalCollected)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
+              <div className="text-[10px] font-bold uppercase text-amber-700">External Pending</div>
+              <div className="text-sm font-black text-amber-800 tabular-nums">
+                {fmtInr2(activeClassStats.externalDue)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2">
+              <div className="text-[10px] font-bold uppercase text-rose-700">Net Combined Due</div>
+              <div className="text-sm font-black text-rose-700 tabular-nums">
+                {fmtInr2(activeClassStats.totalPending)}
+              </div>
+            </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={carryForward}
-              onChange={(e) => setCarryForward(e.target.checked)}
-              className="rounded border-slate-300"
-            />
-            Carry forward unpaid Previous Balance automatically on new monthly bills
-          </label>
-          <button
-            type="submit"
-            disabled={savingRules}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0b245b] text-white font-bold cursor-pointer disabled:opacity-60"
-          >
-            <Save className="w-3.5 h-3.5 text-[#e5a91f]" />
-            {savingRules ? 'Saving...' : 'Save Billing Rules'}
-          </button>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs min-w-[980px]">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                <th className="py-2.5 px-4">Student &amp; Class</th>
+                <th className="py-2.5 px-3">Custom Monthly Rate (₹)</th>
+                <th className="py-2.5 px-3 text-right">Monthly Hisab</th>
+                <th className="py-2.5 px-3">External Fee (Combined)</th>
+                <th className="py-2.5 px-3 text-right">Pura Hisab (Net)</th>
+                <th className="py-2.5 px-4 text-right">Single Student Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {classWiseStudents.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold">
+                    No students found in this class or search filter.
+                  </td>
+                </tr>
+              ) : (
+                classWiseStudents.map((row) => {
+                  const { student: s, normCls, classDefault, savedCustom } = row;
+                  const inputVal =
+                    stuDrafts[s.id] !== undefined
+                      ? stuDrafts[s.id]
+                      : savedCustom !== undefined
+                        ? String(savedCustom)
+                        : '';
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/90 align-top">
+                      <td className="py-3 px-4">
+                        <div className="font-black text-[#0f1b33] uppercase">{s.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {normCls} · Adm: {s.admissionNo || '—'} · Roll: {s.rollNo || '—'}
+                        </div>
+                        {s.phone && (
+                          <div className="text-[10px] text-slate-400">{s.phone}</div>
+                        )}
+                      </td>
+
+                      {/* Inline Custom Monthly Rate */}
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            value={inputVal}
+                            onChange={(e) =>
+                              setStuDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))
+                            }
+                            placeholder={`Def ₹${classDefault}`}
+                            className="w-24 h-8 px-2 rounded-lg border border-slate-200 text-right font-bold"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingStudentId === s.id}
+                            onClick={async () => {
+                              setSavingStudentId(s.id);
+                              try {
+                                const trimmed = inputVal.trim();
+                                await onSaveStudentMonthlyFee(
+                                  s.id,
+                                  trimmed === '' ? null : Math.max(0, Number(trimmed) || 0)
+                                );
+                              } finally {
+                                setSavingStudentId(null);
+                              }
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-[#0b245b] text-white text-[10px] font-bold cursor-pointer disabled:opacity-60"
+                          >
+                            {savingStudentId === s.id ? '...' : 'Save'}
+                          </button>
+                          {savedCustom !== undefined && (
+                            <button
+                              type="button"
+                              disabled={savingStudentId === s.id}
+                              onClick={async () => {
+                                setSavingStudentId(s.id);
+                                try {
+                                  await onSaveStudentMonthlyFee(s.id, null);
+                                  setStuDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[s.id];
+                                    return next;
+                                  });
+                                } finally {
+                                  setSavingStudentId(null);
+                                }
+                              }}
+                              title="Reset to Class Default"
+                              className="h-8 px-2 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          Default: {fmtInr2(classDefault)}
+                        </div>
+                      </td>
+
+                      {/* Monthly Hisab */}
+                      <td className="py-3 px-3 text-right tabular-nums">
+                        <div className="font-bold text-slate-800">
+                          Due: {fmtInr2(row.monthlyTotal)}
+                        </div>
+                        <div className="text-[11px] text-emerald-700 font-semibold">
+                          Paid: {fmtInr2(row.monthlyPaid)}
+                        </div>
+                        <div
+                          className={`text-[11px] font-black ${
+                            row.monthlyBal > 0 ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          Bal: {fmtInr2(row.monthlyBal)} ({row.mBills.length} bills)
+                        </div>
+                      </td>
+
+                      {/* External Fee Combined */}
+                      <td className="py-3 px-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            {row.eBills.length === 0 ? (
+                              <span className="text-[11px] text-slate-400">No external fees</span>
+                            ) : (
+                              <>
+                                <div className="font-semibold text-slate-800 truncate max-w-[190px]">
+                                  {row.extItemsSummary.join(', ')}
+                                </div>
+                                <div className="text-[11px] tabular-nums text-slate-600">
+                                  Total {fmtInr2(row.externalTotal)} · Paid{' '}
+                                  <span className="text-emerald-700 font-semibold">
+                                    {fmtInr2(row.externalPaid)}
+                                  </span>{' '}
+                                  ·{' '}
+                                  <span
+                                    className={`font-black ${
+                                      row.externalBal > 0 ? 'text-amber-700' : 'text-emerald-700'
+                                    }`}
+                                  >
+                                    Bal {fmtInr2(row.externalBal)}
+                                  </span>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openQuickExternalModal(s)}
+                            className="shrink-0 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-[10px] font-extrabold cursor-pointer"
+                          >
+                            + External
+                          </button>
+                        </div>
+                      </td>
+
+                      {/* Grand Combined Hisab */}
+                      <td className="py-3 px-3 text-right tabular-nums">
+                        <div className="text-[11px] text-slate-600">
+                          Total: <strong>{fmtInr2(row.combinedTotal)}</strong>
+                        </div>
+                        <div className="text-[11px] text-emerald-700 font-semibold">
+                          Paid: {fmtInr2(row.combinedPaid)}
+                        </div>
+                        <div
+                          className={`text-xs font-black ${
+                            row.combinedBal > 0 ? 'text-rose-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          Net Due: {fmtInr2(row.combinedBal)}
+                        </div>
+                      </td>
+
+                      {/* Single Student Actions */}
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenCombinedBill(s.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0b245b] hover:bg-[#081b45] text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <Receipt className="w-3 h-3 text-[#e5a91f]" />
+                            Single Bill
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadCombinedFeeBillPdf({
+                                settings,
+                                student: s,
+                                session: schoolFees.settings.defaultSession,
+                                monthlyBills: row.mBills,
+                                externalBills: row.eBills,
+                                payments: row.cPayments,
+                                onlyUnpaid: false,
+                              })
+                            }
+                            title="Download Combined Single Bill PDF (Pura Hisab)"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenGenerateBillForStudent(s.id)}
+                            className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            + Monthly
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenStudentLedger(s.id)}
+                            className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-[#0b245b] text-slate-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            Ledger
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-      </form>
+      </div>
 
       {/* 2. Class-Wise Default Monthly Fee */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
@@ -1512,122 +2016,243 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
         </div>
       </div>
 
-      {/* 3. Individual Student Monthly Fee Override */}
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+      {/* 3. Billing & Receipt Rules */}
+      <form onSubmit={handleSaveRules} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4 text-xs">
+        <div className="font-display text-sm font-black text-[#0b245b]">3. Billing &amp; Receipt Configuration</div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
-            <h3 className="text-sm font-black text-[#0b245b]">
-              3. Individual Student Monthly Fee (Custom / Scholarship Rate)
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Set a separate monthly fee for any individual student (overrides class default). Leave empty &amp; click Reset to use class default.
-            </p>
-          </div>
-          <div className="relative w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <label className="block font-bold text-slate-600 mb-1">Default Session</label>
             <input
               type="text"
-              value={stuSearch}
-              onChange={(e) => setStuSearch(e.target.value)}
-              placeholder="Search student..."
-              className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
+              value={defaultSession}
+              onChange={(e) => setDefaultSession(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 mb-1">Monthly Bill Prefix</label>
+            <input
+              type="text"
+              value={monthlyBillPrefix}
+              onChange={(e) => setMonthlyBillPrefix(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold uppercase"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 mb-1">External Bill Prefix</label>
+            <input
+              type="text"
+              value={externalBillPrefix}
+              onChange={(e) => setExternalBillPrefix(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold uppercase"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 mb-1">Receipt Prefix</label>
+            <input
+              type="text"
+              value={receiptPrefix}
+              onChange={(e) => setReceiptPrefix(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold uppercase"
             />
           </div>
         </div>
-        <div className="overflow-x-auto max-h-80 overflow-y-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
-                <th className="py-2.5 px-4">Student</th>
-                <th className="py-2.5 px-3">Class</th>
-                <th className="py-2.5 px-3 text-right">Class Default</th>
-                <th className="py-2.5 px-3 text-right">Student Custom Monthly Fee (₹)</th>
-                <th className="py-2.5 px-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredStudents.map((s) => {
-                const normCls = normalizeClassName(s.className);
-                const classDefault = classFeeMap.get(normCls)?.monthlyFee ?? 0;
-                const savedCustom = schoolFees.settings.studentMonthlyOverrides?.[s.id];
-                const inputVal =
-                  stuDrafts[s.id] !== undefined
-                    ? stuDrafts[s.id]
-                    : savedCustom !== undefined
-                      ? String(savedCustom)
-                      : '';
-                return (
-                  <tr key={s.id} className="hover:bg-slate-50">
-                    <td className="py-2 px-4">
-                      <div className="font-bold text-[#0f1b33] uppercase">{s.name}</div>
-                      <div className="text-[11px] text-slate-500">Adm: {s.admissionNo || s.rollNo || '—'}</div>
-                    </td>
-                    <td className="py-2 px-3 font-semibold">{normCls}</td>
-                    <td className="py-2 px-3 text-right tabular-nums text-slate-500">
-                      {fmtInr2(classDefault)}
-                    </td>
-                    <td className="py-2 px-3 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        value={inputVal}
-                        onChange={(e) => setStuDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                        placeholder={`Default (${classDefault})`}
-                        className="w-32 h-8 px-2.5 rounded-lg border border-slate-200 text-right font-bold"
-                      />
-                    </td>
-                    <td className="py-2 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={savingStudentId === s.id}
-                          onClick={async () => {
-                            setSavingStudentId(s.id);
-                            try {
-                              const trimmed = inputVal.trim();
-                              await onSaveStudentMonthlyFee(
-                                s.id,
-                                trimmed === '' ? null : Math.max(0, Number(trimmed) || 0)
-                              );
-                            } finally {
-                              setSavingStudentId(null);
-                            }
-                          }}
-                          className="px-3 py-1 rounded-lg bg-[#0b245b] text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
-                        >
-                          {savingStudentId === s.id ? '...' : 'Save'}
-                        </button>
-                        {savedCustom !== undefined && (
-                          <button
-                            type="button"
-                            disabled={savingStudentId === s.id}
-                            onClick={async () => {
-                              setSavingStudentId(s.id);
-                              try {
-                                await onSaveStudentMonthlyFee(s.id, null);
-                                setStuDrafts((prev) => {
-                                  const next = { ...prev };
-                                  delete next[s.id];
-                                  return next;
-                                });
-                              } finally {
-                                setSavingStudentId(null);
-                              }
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold cursor-pointer"
-                          >
-                            Reset
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={carryForward}
+              onChange={(e) => setCarryForward(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            Carry forward unpaid Previous Balance automatically on new monthly bills
+          </label>
+          <button
+            type="submit"
+            disabled={savingRules}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0b245b] text-white font-bold cursor-pointer disabled:opacity-60"
+          >
+            <Save className="w-3.5 h-3.5 text-[#e5a91f]" />
+            {savingRules ? 'Saving...' : 'Save Billing Rules'}
+          </button>
         </div>
-      </div>
+      </form>
+
+      {/* Quick Attach External Fee Modal (Combines directly into Student's Bill) */}
+      {extModalStudent && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full shadow-xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 bg-[#0b245b] text-white flex items-center justify-between">
+              <div>
+                <div className="font-display text-base font-black">
+                  Combine External Fee into Student Bill
+                </div>
+                <div className="text-[11px] text-blue-200">
+                  {extModalStudent.name} · {normalizeClassName(extModalStudent.className)} (Adm:{' '}
+                  {extModalStudent.admissionNo || extModalStudent.rollNo || '—'})
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExtModalStudent(null)}
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Bill Date</label>
+                  <input
+                    type="date"
+                    value={extDate}
+                    onChange={(e) => setExtDate(e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Session</label>
+                  <input
+                    type="text"
+                    value={extSession}
+                    onChange={(e) => setExtSession(e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="font-bold text-slate-600 mb-1.5">Quick Presets (Click to Add)</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {schoolFees.settings.externalFeePresets.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => addExtPreset(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-900 font-bold text-[11px] cursor-pointer"
+                    >
+                      + {preset.name} (₹{preset.defaultAmount})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">External Fee Items</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExtItems((prev) => [...prev, { name: '', amount: '', quantity: '1' }])
+                    }
+                    className="text-[#0b245b] font-bold hover:underline cursor-pointer"
+                  >
+                    + Add Row
+                  </button>
+                </div>
+                {extItems.map((it, idx) => (
+                  <div key={idx} className="grid grid-cols-[1fr_90px_64px_32px] gap-2 items-center">
+                    <input
+                      type="text"
+                      value={it.name}
+                      onChange={(e) =>
+                        setExtItems((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row))
+                        )
+                      }
+                      placeholder="Item name (e.g. Books, Dress)"
+                      className="h-9 px-3 rounded-xl border border-slate-200 font-semibold"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={it.amount}
+                      onChange={(e) =>
+                        setExtItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, amount: e.target.value } : row
+                          )
+                        )
+                      }
+                      placeholder="Amount ₹"
+                      className="h-9 px-2.5 rounded-xl border border-slate-200 text-right font-bold"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={it.quantity}
+                      onChange={(e) =>
+                        setExtItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, quantity: e.target.value } : row
+                          )
+                        )
+                      }
+                      placeholder="Qty"
+                      className="h-9 px-2 rounded-xl border border-slate-200 text-center font-semibold"
+                    />
+                    <button
+                      type="button"
+                      disabled={extItems.length <= 1}
+                      onClick={() =>
+                        setExtItems((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="h-9 w-8 rounded-lg text-rose-500 hover:bg-rose-50 disabled:opacity-30 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={extNotes}
+                  onChange={(e) => setExtNotes(e.target.value)}
+                  placeholder="Optional remark"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200"
+                />
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between font-black text-sm text-[#0b245b]">
+                <span>External Bill Total</span>
+                <span className="tabular-nums">{fmtInr2(extModalTotal)}</span>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setExtModalStudent(null)}
+                className="px-3.5 py-2 rounded-xl bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingExt || extModalTotal <= 0}
+                onClick={() => void handleSaveQuickExternal(false)}
+                className="px-4 py-2 rounded-xl bg-[#0b245b] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {savingExt ? 'Saving...' : 'Save & Combine'}
+              </button>
+              <button
+                type="button"
+                disabled={savingExt || extModalTotal <= 0}
+                onClick={() => void handleSaveQuickExternal(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                Save &amp; Open Single Bill
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

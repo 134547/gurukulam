@@ -102,6 +102,7 @@ const FEE_NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'dashboard', label: 'Fee Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
+  { id: 'fee-settings', label: 'Fee Settings (Class Bills)', shortLabel: 'Fee Settings', icon: Settings },
   { id: 'generate-bills', label: 'Generate Fee Bills', shortLabel: 'Generate Bills', icon: FilePlus2 },
   { id: 'student-ledger', label: 'Student Fee Ledger', shortLabel: 'Student Ledger', icon: BookOpen },
   { id: 'all-bills', label: 'All Fee Bills', shortLabel: 'All Bills', icon: FileSpreadsheet },
@@ -109,7 +110,6 @@ const FEE_NAV_ITEMS: Array<{
   { id: 'payment-history', label: 'Payment History', shortLabel: 'History', icon: History },
   { id: 'monthly-report', label: 'Monthly Collection Report', shortLabel: 'Collection Report', icon: BarChart3 },
   { id: 'pending-report', label: 'Pending Fee Report', shortLabel: 'Pending Report', icon: AlertCircle },
-  { id: 'fee-settings', label: 'Fee Settings', shortLabel: 'Fee Settings', icon: Settings },
   { id: 'external-fees', label: 'External Fees', shortLabel: 'External Fees', icon: FileCheck2 },
   { id: 'combined-bill', label: 'Combined Fee Bill', shortLabel: 'Combined Bill', icon: Receipt },
   { id: 'auto-sms', label: 'Auto 1-Month SMS', shortLabel: 'Auto SMS', icon: MessageSquareText },
@@ -132,6 +132,7 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
 
   // Shared selection states across tabs
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || '');
+  const [settingsClassFilter, setSettingsClassFilter] = useState<string | undefined>(undefined);
   const [genStudentId, setGenStudentId] = useState<string | undefined>(undefined);
   const [newExternalStudentId, setNewExternalStudentId] = useState<string | undefined>(undefined);
   const [preselectedPayBill, setPreselectedPayBill] = useState<{
@@ -465,6 +466,10 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
                   schoolFees={localFeeData}
                   orderedClasses={orderedClasses}
                   onGoToTab={(tab) => setActiveTab(tab as SchoolFeeNavTab)}
+                  onOpenClassFeeSettings={(cls) => {
+                    setSettingsClassFilter(cls);
+                    setActiveTab('fee-settings');
+                  }}
                   onOpenStudentLedger={(sid) => {
                     setSelectedStudentId(sid);
                     setActiveTab('student-ledger');
@@ -600,8 +605,17 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
                   students={students}
                   schoolFees={localFeeData}
                   settings={settings}
+                  orderedClasses={orderedClasses}
                   selectedStudentId={selectedStudentId}
                   onSelectStudentId={setSelectedStudentId}
+                  onOpenNewExternalFee={(sid) => {
+                    setNewExternalStudentId(sid);
+                    setActiveTab('external-fees');
+                  }}
+                  onOpenGenerateBillForStudent={(sid) => {
+                    setGenStudentId(sid);
+                    setActiveTab('generate-bills');
+                  }}
                 />
               )}
 
@@ -611,6 +625,22 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
                   orderedClasses={orderedClasses}
                   classFees={classFees}
                   schoolFees={localFeeData}
+                  settings={settings}
+                  selectedClassFilter={settingsClassFilter}
+                  onSelectClassFilter={setSettingsClassFilter}
+                  onOpenCombinedBill={(sid) => {
+                    setSelectedStudentId(sid);
+                    setActiveTab('combined-bill');
+                  }}
+                  onOpenStudentLedger={(sid) => {
+                    setSelectedStudentId(sid);
+                    setActiveTab('student-ledger');
+                  }}
+                  onOpenGenerateBillForStudent={(sid) => {
+                    setGenStudentId(sid);
+                    setActiveTab('generate-bills');
+                  }}
+                  onCreateExternalFee={handleCreateExternalFee}
                   onSaveClassFees={handleSaveClassFees}
                   onSaveSchoolFeeSettings={handleSaveSchoolFeeSettings}
                   onSaveStudentMonthlyFee={handleSaveStudentMonthlyFee}

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit3,
   FileText,
@@ -855,53 +857,95 @@ interface CombinedFeeBillViewProps {
   students: StudentRecord[];
   schoolFees: SchoolFeeModuleData;
   settings: SchoolSettings;
+  orderedClasses?: string[];
   selectedStudentId: string;
   onSelectStudentId: (id: string) => void;
+  onOpenNewExternalFee?: (studentId: string) => void;
+  onOpenGenerateBillForStudent?: (studentId: string) => void;
 }
 
 export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
   students,
   schoolFees,
   settings,
+  orderedClasses = [],
   selectedStudentId,
   onSelectStudentId,
+  onOpenNewExternalFee,
+  onOpenGenerateBillForStudent,
 }) => {
   const [search, setSearch] = useState('');
+  const [classFilter, setClassFilter] = useState('ALL');
   const [sessionFilter, setSessionFilter] = useState(schoolFees.settings.defaultSession || '2026–27');
-  const [onlyUnpaid, setOnlyUnpaid] = useState(true);
+  const [onlyUnpaid, setOnlyUnpaid] = useState(false);
 
   const student = useMemo(
     () => students.find((s) => s.id === selectedStudentId) || students[0] || null,
     [students, selectedStudentId]
   );
 
+  const classChoices = useMemo(() => {
+    if (orderedClasses.length > 0) return orderedClasses;
+    return Array.from(new Set(students.map((s) => normalizeClassName(s.className)).filter(Boolean)));
+  }, [orderedClasses, students]);
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return students.filter((s) =>
-      !q
-        ? true
-        : `${s.name} ${s.admissionNo} ${s.rollNo} ${s.className}`.toLowerCase().includes(q)
-    );
-  }, [students, search]);
+    return students.filter((s) => {
+      if (classFilter !== 'ALL' && normalizeClassName(s.className) !== classFilter) return false;
+      if (!q) return true;
+      return `${s.name} ${s.admissionNo} ${s.rollNo} ${s.className} ${s.phone || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [students, classFilter, search]);
 
-  const monthlyBills = useMemo(() => {
+  const currentIdx = filteredStudents.findIndex((s) => s.id === student?.id);
+
+  const allStudentMonthlyBills = useMemo(() => {
     if (!student) return [];
-    const list = schoolFees.monthlyBills.filter(
+    return schoolFees.monthlyBills.filter(
       (b) => b.studentId === student.id && (sessionFilter === 'ALL' || b.session === sessionFilter)
     );
-    return onlyUnpaid ? list.filter((b) => b.remainingBalance > 0) : list;
-  }, [schoolFees.monthlyBills, student, sessionFilter, onlyUnpaid]);
+  }, [schoolFees.monthlyBills, student, sessionFilter]);
 
-  const externalBills = useMemo(() => {
+  const allStudentExternalBills = useMemo(() => {
     if (!student) return [];
-    const list = schoolFees.externalBills.filter(
+    return schoolFees.externalBills.filter(
       (b) => b.studentId === student.id && (sessionFilter === 'ALL' || b.session === sessionFilter)
     );
-    return onlyUnpaid ? list.filter((b) => b.balanceAmount > 0) : list;
-  }, [schoolFees.externalBills, student, sessionFilter, onlyUnpaid]);
+  }, [schoolFees.externalBills, student, sessionFilter]);
 
-  const monthlyOutstanding = monthlyBills.reduce((s, b) => s + b.remainingBalance, 0);
-  const externalOutstanding = externalBills.reduce((s, b) => s + b.balanceAmount, 0);
+  const monthlyBills = useMemo(
+    () => (onlyUnpaid ? allStudentMonthlyBills.filter((b) => b.remainingBalance > 0) : allStudentMonthlyBills),
+    [allStudentMonthlyBills, onlyUnpaid]
+  );
+
+  const externalBills = useMemo(
+    () => (onlyUnpaid ? allStudentExternalBills.filter((b) => b.balanceAmount > 0) : allStudentExternalBills),
+    [allStudentExternalBills, onlyUnpaid]
+  );
+
+  const studentConfirmedPayments = useMemo(() => {
+    if (!student) return [];
+    return schoolFees.payments.filter(
+      (p) =>
+        p.studentId === student.id &&
+        p.status === 'Confirmed' &&
+        (sessionFilter === 'ALL' || p.session === sessionFilter)
+    );
+  }, [schoolFees.payments, student, sessionFilter]);
+
+  const monthlyBilled = allStudentMonthlyBills.reduce((s, b) => s + b.totalAmountDue, 0);
+  const monthlyPaid = allStudentMonthlyBills.reduce((s, b) => s + b.amountPaid, 0);
+  const monthlyOutstanding = allStudentMonthlyBills.reduce((s, b) => s + b.remainingBalance, 0);
+
+  const externalBilled = allStudentExternalBills.reduce((s, b) => s + b.totalAmount, 0);
+  const externalPaid = allStudentExternalBills.reduce((s, b) => s + b.paidAmount, 0);
+  const externalOutstanding = allStudentExternalBills.reduce((s, b) => s + b.balanceAmount, 0);
+
+  const grandTotalBilled = monthlyBilled + externalBilled;
+  const grandTotalPaid = monthlyPaid + externalPaid;
   const totalOutstanding = monthlyOutstanding + externalOutstanding;
 
   const whatsappHref = useMemo(() => {
@@ -909,44 +953,105 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
     const phone = (student.phone || '').replace(/\D/g, '');
     const msg = [
       `*${settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}*`,
-      `COMBINED FEE BILL (${sessionFilter})`,
+      `COMBINED FEE BILL (${sessionFilter === 'ALL' ? schoolFees.settings.defaultSession : sessionFilter})`,
       `Student: ${student.name} (${student.className} · Adm: ${student.admissionNo || student.rollNo || '—'})`,
-      `Monthly Fee Balance: ${fmtInr2(monthlyOutstanding)}`,
-      `External Fee Balance: ${fmtInr2(externalOutstanding)}`,
-      `*Total Outstanding: ${fmtInr2(totalOutstanding)}*`,
-      `Kindly clear the pending school dues at your earliest convenience. Thank you.`,
+      `Monthly Fee — Total: ${fmtInr2(monthlyBilled)} | Paid: ${fmtInr2(monthlyPaid)} | Bal: ${fmtInr2(monthlyOutstanding)}`,
+      `External Fee — Total: ${fmtInr2(externalBilled)} | Paid: ${fmtInr2(externalPaid)} | Bal: ${fmtInr2(externalOutstanding)}`,
+      `Grand Billed: ${fmtInr2(grandTotalBilled)} | Total Paid: ${fmtInr2(grandTotalPaid)}`,
+      `*Net Remaining Balance: ${fmtInr2(totalOutstanding)}*`,
+      `Thank you.`,
     ].join('\n');
     return phone
       ? `https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(msg)}`
       : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-  }, [student, settings.schoolName, sessionFilter, monthlyOutstanding, externalOutstanding, totalOutstanding]);
+  }, [
+    student,
+    settings.schoolName,
+    sessionFilter,
+    schoolFees.settings.defaultSession,
+    monthlyBilled,
+    monthlyPaid,
+    monthlyOutstanding,
+    externalBilled,
+    externalPaid,
+    externalOutstanding,
+    grandTotalBilled,
+    grandTotalPaid,
+    totalOutstanding,
+  ]);
 
   return (
     <div className="space-y-5">
       {/* Control Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-          <div className="relative w-56">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+          <select
+            value={classFilter}
+            onChange={(e) => {
+              const nextCls = e.target.value;
+              setClassFilter(nextCls);
+              const firstInCls =
+                nextCls === 'ALL'
+                  ? students[0]
+                  : students.find((s) => normalizeClassName(s.className) === nextCls);
+              if (firstInCls) onSelectStudentId(firstInCls.id);
+            }}
+            className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#0b245b]"
+          >
+            <option value="ALL">All Classes ({students.length})</option>
+            {classChoices.map((cls) => (
+              <option key={cls} value={cls}>
+                {cls}
+              </option>
+            ))}
+          </select>
+          <div className="relative w-44 sm:w-52">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter student..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs"
+              placeholder="Search student..."
+              className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 text-xs"
             />
           </div>
-          <select
-            value={student?.id || ''}
-            onChange={(e) => onSelectStudentId(e.target.value)}
-            className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 max-w-xs"
-          >
-            {filteredStudents.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} — {s.className} (Adm: {s.admissionNo || s.rollNo || '—'})
-              </option>
-            ))}
-          </select>
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              disabled={filteredStudents.length <= 1 || currentIdx <= 0}
+              onClick={() => {
+                if (currentIdx > 0) onSelectStudentId(filteredStudents[currentIdx - 1].id);
+              }}
+              title="Previous Student"
+              className="h-9 w-8 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-[#0b245b] disabled:opacity-40 inline-flex items-center justify-center cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <select
+              value={student?.id || ''}
+              onChange={(e) => onSelectStudentId(e.target.value)}
+              className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 max-w-[230px]"
+            >
+              {filteredStudents.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} — {s.className} (Adm: {s.admissionNo || s.rollNo || '—'})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={filteredStudents.length <= 1 || currentIdx < 0 || currentIdx >= filteredStudents.length - 1}
+              onClick={() => {
+                if (currentIdx >= 0 && currentIdx < filteredStudents.length - 1) {
+                  onSelectStudentId(filteredStudents[currentIdx + 1].id);
+                }
+              }}
+              title="Next Student"
+              className="h-9 w-8 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-[#0b245b] disabled:opacity-40 inline-flex items-center justify-center cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
           <select
             value={sessionFilter}
             onChange={(e) => setSessionFilter(e.target.value)}
@@ -962,12 +1067,32 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
               onChange={(e) => setOnlyUnpaid(e.target.checked)}
               className="rounded border-slate-300"
             />
-            Unpaid items only
+            Unpaid dues only
           </label>
         </div>
 
         {student && (
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenNewExternalFee && (
+              <button
+                type="button"
+                onClick={() => onOpenNewExternalFee(student.id)}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add External
+              </button>
+            )}
+            {onOpenGenerateBillForStudent && (
+              <button
+                type="button"
+                onClick={() => onOpenGenerateBillForStudent(student.id)}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Monthly Bill
+              </button>
+            )}
             <a
               href={whatsappHref}
               target="_blank"
@@ -984,8 +1109,10 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
                   settings,
                   student,
                   session: sessionFilter === 'ALL' ? schoolFees.settings.defaultSession : sessionFilter,
-                  monthlyBills,
-                  externalBills,
+                  monthlyBills: allStudentMonthlyBills,
+                  externalBills: allStudentExternalBills,
+                  payments: studentConfirmedPayments,
+                  onlyUnpaid,
                 })
               }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
@@ -1005,7 +1132,7 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
         )}
       </div>
 
-      {/* Printable Combined Fee Bill Document (Matches Screenshot 3) */}
+      {/* Printable Combined Fee Bill Document (Full Pura Hisab) */}
       {student && (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm max-w-4xl mx-auto space-y-6">
           {/* School Letterhead */}
@@ -1031,13 +1158,18 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
                 )}
               </div>
             </div>
-            <span className="px-4 py-2 rounded-lg bg-[#0b245b] text-white text-xs font-extrabold uppercase tracking-wider shrink-0">
-              Combined Fee Bill
-            </span>
+            <div className="text-right space-y-1">
+              <span className="inline-block px-4 py-2 rounded-lg bg-[#0b245b] text-white text-xs font-extrabold uppercase tracking-wider shrink-0">
+                Combined Fee Bill
+              </span>
+              <div className="text-[11px] font-bold text-slate-500">
+                {onlyUnpaid ? 'Unpaid Dues Statement' : 'Complete Account Statement (Pura Hisab)'}
+              </div>
+            </div>
           </div>
 
-          {/* Student Info */}
-          <div className="flex flex-wrap items-start justify-between gap-3 text-xs sm:text-sm text-slate-700">
+          {/* Student Info Card */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs sm:text-sm text-slate-700">
             <div className="space-y-1">
               <div>
                 Student:{' '}
@@ -1046,42 +1178,58 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
               <div>
                 Admission No:{' '}
                 <span className="font-bold text-[#0f1b33]">
-                  {student.admissionNo || student.rollNo || '—'}
+                  {student.admissionNo || '—'}
                 </span>
+                {' · '}Roll No:{' '}
+                <span className="font-bold text-[#0f1b33]">{student.rollNo || '—'}</span>
               </div>
+              {(student.fatherName || student.phone) && (
+                <div className="text-xs text-slate-600">
+                  {student.fatherName ? `Father: ${student.fatherName}` : ''}
+                  {student.fatherName && student.phone ? ' · ' : ''}
+                  {student.phone ? `Phone: ${student.phone}` : ''}
+                </div>
+              )}
             </div>
             <div className="space-y-1 sm:text-right">
               <div>
-                Date: <span className="font-bold text-[#0f1b33]">{fmtFeeDate(todayIsoDate())}</span>
+                Statement Date: <span className="font-bold text-[#0f1b33]">{fmtFeeDate(todayIsoDate())}</span>
               </div>
               <div>
-                Class: <span className="font-bold text-[#0f1b33]">{student.className}</span> ·
-                Session:{' '}
+                Class: <span className="font-bold text-[#0b245b]">{student.className}</span> · Session:{' '}
                 <span className="font-bold text-[#0f1b33]">
                   {sessionFilter === 'ALL' ? schoolFees.settings.defaultSession : sessionFilter}
                 </span>
               </div>
+              <div className="text-xs font-bold text-slate-500">
+                Bills Included: {monthlyBills.length} Monthly + {externalBills.length} External
+              </div>
             </div>
           </div>
 
-          {/* MONTHLY FEE TABLE */}
+          {/* 1. MONTHLY FEE TABLE */}
           <div className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded bg-[#0b245b] text-white text-[10px] font-extrabold uppercase">
-                Monthly Fee
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded bg-[#0b245b] text-white text-[10px] font-extrabold uppercase">
+                  Monthly Fee
+                </span>
+                <span className="text-sm font-black text-[#0b245b]">1. Monthly School Fee Statement</span>
+              </div>
+              <span className="text-xs font-bold text-slate-500">
+                Billed: {fmtInr2(monthlyBilled)} · Paid: {fmtInr2(monthlyPaid)}
               </span>
-              <span className="text-sm font-black text-[#0b245b]">Monthly School Fee</span>
             </div>
 
             <div className="border border-slate-200 rounded-xl overflow-hidden">
               <table className="w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-[#0b245b] text-white text-[11px] font-bold">
-                    <th className="py-2.5 px-3">Bill Type</th>
-                    <th className="py-2.5 px-3">Month / Bill No</th>
-                    <th className="py-2.5 px-3 text-right">Due</th>
-                    <th className="py-2.5 px-3 text-right">Paid</th>
-                    <th className="py-2.5 px-3 text-right">Balance</th>
+                    <th className="py-2.5 px-3">Month / Session</th>
+                    <th className="py-2.5 px-3">Bill No / Date</th>
+                    <th className="py-2.5 px-3 text-right">Due (₹)</th>
+                    <th className="py-2.5 px-3 text-right">Paid (₹)</th>
+                    <th className="py-2.5 px-3 text-right">Balance (₹)</th>
                     <th className="py-2.5 px-3 text-center">Status</th>
                   </tr>
                 </thead>
@@ -1089,23 +1237,32 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
                   {monthlyBills.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-5 px-3 text-center text-xs text-slate-500">
-                        No unpaid monthly fee bills.
+                        {onlyUnpaid ? 'No unpaid monthly fee bills.' : 'No monthly fee bills generated yet.'}
                       </td>
                     </tr>
                   ) : (
                     monthlyBills.map((b) => (
                       <tr key={b.id}>
-                        <td className="py-3 px-3 text-slate-700 font-medium">Monthly Fee</td>
                         <td className="py-3 px-3">
                           <div className="font-bold text-[#0f1b33]">
                             {b.month} {b.session}
                           </div>
-                          <div className="text-[11px] text-slate-500">{b.billNo}</div>
+                          {b.previousBalance > 0 && (
+                            <div className="text-[11px] text-slate-500">
+                              Fee {fmtInr2(b.feeDue)} + Prev Bal {fmtInr2(b.previousBalance)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-[#0b245b]">{b.billNo}</div>
+                          <div className="text-[11px] text-slate-500">{fmtFeeDate(b.billDate)}</div>
                         </td>
                         <td className="py-3 px-3 text-right tabular-nums">
                           {fmtInr2(b.totalAmountDue)}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums">{fmtInr2(b.amountPaid)}</td>
+                        <td className="py-3 px-3 text-right tabular-nums text-emerald-700 font-semibold">
+                          {fmtInr2(b.amountPaid)}
+                        </td>
                         <td className="py-3 px-3 text-right tabular-nums font-bold text-[#0f1b33]">
                           {fmtInr2(b.remainingBalance)}
                         </td>
@@ -1124,54 +1281,90 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end gap-6 text-xs sm:text-sm font-bold text-[#0f1b33] pt-1">
-              <span>Monthly Fee outstanding</span>
-              <span className="tabular-nums">{fmtInr2(monthlyOutstanding)}</span>
+            <div className="flex flex-wrap justify-end gap-5 text-xs sm:text-sm font-bold text-[#0f1b33] pt-1">
+              <span className="text-slate-600">Monthly Total: {fmtInr2(monthlyBilled)}</span>
+              <span className="text-emerald-700">Paid: {fmtInr2(monthlyPaid)}</span>
+              <span className={monthlyOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                Balance: {fmtInr2(monthlyOutstanding)}
+              </span>
             </div>
           </div>
 
-          {/* EXTERNAL FEE TABLE */}
+          {/* 2. EXTERNAL FEE TABLE */}
           <div className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded bg-[#0b245b] text-white text-[10px] font-extrabold uppercase">
-                External Fee
-              </span>
-              <span className="text-sm font-black text-[#0b245b]">
-                Dress, Books, Stationery etc.
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded bg-amber-600 text-white text-[10px] font-extrabold uppercase">
+                  External Fee
+                </span>
+                <span className="text-sm font-black text-[#0b245b]">
+                  2. External Fees (Dress, Books, Stationery etc.)
+                </span>
+              </div>
+              <span className="text-xs font-bold text-slate-500">
+                Billed: {fmtInr2(externalBilled)} · Paid: {fmtInr2(externalPaid)}
               </span>
             </div>
 
             {externalBills.length === 0 ? (
-              <p className="text-xs text-slate-500 py-1">No unpaid external fee items.</p>
+              <p className="text-xs text-slate-500 py-1 px-1">
+                {onlyUnpaid ? 'No unpaid external fee items.' : 'No external fee bills added for this student.'}
+              </p>
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <table className="w-full text-left border-collapse text-xs sm:text-sm">
                   <thead>
                     <tr className="bg-[#0b245b] text-white text-[11px] font-bold">
                       <th className="py-2.5 px-3">Bill No / Date</th>
-                      <th className="py-2.5 px-3">Items</th>
-                      <th className="py-2.5 px-3 text-right">Total</th>
-                      <th className="py-2.5 px-3 text-right">Paid</th>
-                      <th className="py-2.5 px-3 text-right">Balance</th>
+                      <th className="py-2.5 px-3">Combined Items Breakdown</th>
+                      <th className="py-2.5 px-3 text-right">Total (₹)</th>
+                      <th className="py-2.5 px-3 text-right">Paid (₹)</th>
+                      <th className="py-2.5 px-3 text-right">Balance (₹)</th>
                       <th className="py-2.5 px-3 text-center">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {externalBills.map((b) => (
                       <tr key={b.id}>
-                        <td className="py-3 px-3">
+                        <td className="py-3 px-3 align-top">
                           <div className="font-bold text-[#0b245b]">{b.billNo}</div>
                           <div className="text-[11px] text-slate-500">{fmtFeeDate(b.date)}</div>
                         </td>
-                        <td className="py-3 px-3 font-medium text-slate-800">{b.itemsSummary}</td>
-                        <td className="py-3 px-3 text-right tabular-nums">
+                        <td className="py-3 px-3">
+                          {b.items.length > 0 ? (
+                            <div className="space-y-0.5">
+                              {b.items.map((it) => {
+                                const qty = Math.max(1, it.quantity || 1);
+                                return (
+                                  <div
+                                    key={it.id}
+                                    className="flex items-center justify-between gap-2 text-xs text-slate-800"
+                                  >
+                                    <span className="font-semibold">
+                                      • {it.name}
+                                      {qty > 1 ? ` × ${qty}` : ''}
+                                    </span>
+                                    <span className="tabular-nums text-slate-600 font-semibold">
+                                      {fmtInr2(it.amount * qty)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <span className="font-medium text-slate-800">{b.itemsSummary}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums align-top">
                           {fmtInr2(b.totalAmount)}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums">{fmtInr2(b.paidAmount)}</td>
-                        <td className="py-3 px-3 text-right tabular-nums font-bold text-[#0f1b33]">
+                        <td className="py-3 px-3 text-right tabular-nums text-emerald-700 font-semibold align-top">
+                          {fmtInr2(b.paidAmount)}
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums font-bold text-[#0f1b33] align-top">
                           {fmtInr2(b.balanceAmount)}
                         </td>
-                        <td className="py-3 px-3 text-center">
+                        <td className="py-3 px-3 text-center align-top">
                           <span
                             className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold ${billStatusBadgeClass(
                               b.status
@@ -1186,35 +1379,100 @@ export const CombinedFeeBillView: React.FC<CombinedFeeBillViewProps> = ({
                 </table>
               </div>
             )}
-            <div className="flex justify-end gap-6 text-xs sm:text-sm font-bold text-[#0f1b33] pt-1">
-              <span>External Fee outstanding</span>
-              <span className="tabular-nums">{fmtInr2(externalOutstanding)}</span>
+            <div className="flex flex-wrap justify-end gap-5 text-xs sm:text-sm font-bold text-[#0f1b33] pt-1">
+              <span className="text-slate-600">External Total: {fmtInr2(externalBilled)}</span>
+              <span className="text-emerald-700">Paid: {fmtInr2(externalPaid)}</span>
+              <span className={externalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                Balance: {fmtInr2(externalOutstanding)}
+              </span>
             </div>
           </div>
 
-          {/* Grand Total Summary Block */}
-          <div className="flex justify-end pt-2">
-            <div className="w-full sm:w-80 border-t-2 border-[#0b245b] pt-3 space-y-2 text-xs sm:text-sm">
-              <div className="flex items-center justify-between text-slate-700">
-                <span>Monthly Fee balance</span>
-                <span className="tabular-nums font-semibold">{fmtInr2(monthlyOutstanding)}</span>
+          {/* 3. CONFIRMED PAYMENT RECEIPTS (JAMA HISAB) */}
+          {!onlyUnpaid && studentConfirmedPayments.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-extrabold uppercase">
+                  Paid History
+                </span>
+                <span className="text-sm font-black text-[#0b245b]">
+                  3. Confirmed Payment Receipts (Jama Hisab)
+                </span>
               </div>
-              <div className="flex items-center justify-between text-slate-700 pb-2 border-b border-slate-200">
-                <span>External Fee balance</span>
-                <span className="tabular-nums font-semibold">{fmtInr2(externalOutstanding)}</span>
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-800 text-white text-[11px] font-bold">
+                      <th className="py-2 px-3">Receipt No</th>
+                      <th className="py-2 px-3">Date</th>
+                      <th className="py-2 px-3">Against Bill / Type</th>
+                      <th className="py-2 px-3">Mode</th>
+                      <th className="py-2 px-3 text-right">Amount Paid (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {studentConfirmedPayments.map((p) => (
+                      <tr key={p.id}>
+                        <td className="py-2 px-3 font-bold text-[#0b245b]">{p.receiptNo}</td>
+                        <td className="py-2 px-3 text-slate-600">{fmtFeeDate(p.date)}</td>
+                        <td className="py-2 px-3 text-slate-800">
+                          <span className="font-semibold">
+                            {p.billKind === 'monthly' ? 'Monthly Fee' : 'External Fee'}
+                          </span>{' '}
+                          · {p.monthsLabel} ({p.billNo})
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">{p.method}</td>
+                        <td className="py-2 px-3 text-right tabular-nums font-bold text-emerald-700">
+                          {fmtInr2(p.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Grand Combined Account Summary ("Pura Hisab") */}
+          <div className="flex justify-end pt-2">
+            <div className="w-full sm:w-96 rounded-xl bg-slate-50 border-2 border-[#0b245b] p-4 space-y-2 text-xs sm:text-sm">
+              <div className="text-[11px] font-black uppercase tracking-wider text-[#0b245b] pb-1 border-b border-slate-200">
+                Grand Combined Account Summary (Pura Hisab)
+              </div>
+              <div className="flex items-center justify-between text-slate-700">
+                <span>Monthly Fee (Billed / Bal)</span>
+                <span className="tabular-nums font-semibold">
+                  {fmtInr2(monthlyBilled)} / <strong className="text-rose-700">{fmtInr2(monthlyOutstanding)}</strong>
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-700">
+                <span>External Fee (Billed / Bal)</span>
+                <span className="tabular-nums font-semibold">
+                  {fmtInr2(externalBilled)} / <strong className="text-amber-700">{fmtInr2(externalOutstanding)}</strong>
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-800 font-bold pt-1 border-t border-slate-200">
+                <span>Grand Total Billed</span>
+                <span className="tabular-nums">{fmtInr2(grandTotalBilled)}</span>
+              </div>
+              <div className="flex items-center justify-between text-emerald-700 font-bold pb-2 border-b border-slate-300">
+                <span>Total Amount Paid (Jama)</span>
+                <span className="tabular-nums">- {fmtInr2(grandTotalPaid)}</span>
               </div>
               <div className="flex items-center justify-between text-base font-black text-[#0b245b]">
-                <span>Total outstanding</span>
-                <span className="tabular-nums">{fmtInr2(totalOutstanding)}</span>
+                <span>Net Payable Balance</span>
+                <span className={`tabular-nums ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                  {fmtInr2(totalOutstanding)}
+                </span>
               </div>
             </div>
           </div>
 
           <p className="text-[11px] text-slate-500">
-            Payments for Monthly Fee and External Fee are recorded separately against their own bills.
+            This combined fee statement includes Monthly School Fee, External Fees (Dress, Books, Stationery etc.), and Confirmed Payment Receipts.
           </p>
 
-          <div className="pt-10 flex items-center justify-between text-xs font-semibold text-slate-500">
+          <div className="pt-8 flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>Parent&apos;s signature</span>
             <span>Authorised signatory</span>
           </div>

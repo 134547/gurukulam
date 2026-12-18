@@ -61,231 +61,390 @@ export function downloadCombinedFeeBillPdf(params: {
   session: string;
   monthlyBills: SchoolMonthlyBill[];
   externalBills: SchoolExternalFeeBill[];
+  payments?: SchoolFeePaymentRecord[];
+  onlyUnpaid?: boolean;
 }) {
-  const { settings, student, session, monthlyBills, externalBills } = params;
+  const {
+    settings,
+    student,
+    session,
+    monthlyBills,
+    externalBills,
+    payments = [],
+    onlyUnpaid = false,
+  } = params;
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth();
-  const margin = 42;
-  let y = 44;
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 38;
+  let y = 42;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > pageH - 44) {
+      doc.addPage();
+      y = 42;
+    }
+  };
 
   // School Header
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(17);
+  doc.setFontSize(16.5);
   doc.setTextColor(11, 36, 91);
   doc.text(settings.schoolName || 'Swami Vivekanand Gurukulam Residential School', margin, y);
 
   // Badge top-right
   doc.setFillColor(11, 36, 91);
-  doc.roundedRect(pageW - margin - 135, y - 16, 135, 24, 5, 5, 'F');
-  doc.setFontSize(9.5);
+  doc.roundedRect(pageW - margin - 148, y - 16, 148, 24, 5, 5, 'F');
+  doc.setFontSize(9);
   doc.setTextColor(255, 255, 255);
-  doc.text('COMBINED FEE BILL', pageW - margin - 67.5, y - 1, { align: 'center' });
+  doc.text('COMBINED FEE BILL', pageW - margin - 74, y - 1, { align: 'center' });
 
-  y += 15;
+  y += 14;
   doc.setFont('helvetica', 'italic');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.setTextColor(16, 130, 88);
   if (settings.motto) {
     doc.text(settings.motto, margin, y);
-    y += 12;
+    y += 11;
   }
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(90, 100, 115);
-  doc.text(settings.address || '', margin, y);
-  y += 12;
+  if (settings.address) {
+    doc.text(settings.address, margin, y);
+    y += 11;
+  }
 
   doc.setDrawColor(11, 36, 91);
   doc.setLineWidth(1.4);
   doc.line(margin, y, pageW - margin, y);
-  y += 20;
+  y += 16;
 
-  // Student Details Strip
-  doc.setFontSize(10);
+  // Student Details Card
+  doc.setFillColor(244, 247, 252);
+  doc.roundedRect(margin, y - 8, pageW - margin * 2, 46, 5, 5, 'F');
+  doc.setFontSize(9.5);
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
-  doc.text('Student: ', margin, y);
+  doc.text('Student:', margin + 10, y + 6);
   doc.setFont('helvetica', 'bold');
-  doc.text(student.name.toUpperCase(), margin + 44, y);
+  doc.text(student.name.toUpperCase(), margin + 52, y + 6);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Date: ${fmtFeeDate(new Date().toISOString().slice(0, 10))}`, pageW - margin, y, { align: 'right' });
+  doc.text(
+    `Date: ${fmtFeeDate(new Date().toISOString().slice(0, 10))}   |   ${onlyUnpaid ? 'Unpaid Dues' : 'Full Fee Statement (Pura Hisab)'}`,
+    pageW - margin - 10,
+    y + 6,
+    { align: 'right' }
+  );
 
-  y += 16;
-  doc.text(`Admission No: ${student.admissionNo || student.rollNo || '—'}`, margin, y);
-  doc.text(`Class: ${student.className}   ·   Session: ${session}`, pageW - margin, y, { align: 'right' });
-  y += 24;
+  doc.text(
+    `Adm No: ${student.admissionNo || '—'}   |   Roll: ${student.rollNo || '—'}${student.fatherName ? `   |   Father: ${student.fatherName}` : ''}`,
+    margin + 10,
+    y + 24
+  );
+  doc.text(
+    `Class: ${student.className}   |   Session: ${session}`,
+    pageW - margin - 10,
+    y + 24,
+    { align: 'right' }
+  );
+  y += 52;
+
+  const shownMonthly = onlyUnpaid
+    ? monthlyBills.filter((b) => b.remainingBalance > 0)
+    : monthlyBills;
+  const monthlyBilledTotal = monthlyBills.reduce((s, b) => s + b.totalAmountDue, 0);
+  const monthlyPaidTotal = monthlyBills.reduce((s, b) => s + b.amountPaid, 0);
+  const monthlyOutstanding = monthlyBills.reduce((s, b) => s + b.remainingBalance, 0);
 
   // Section 1: Monthly Fee
+  ensureSpace(64);
   doc.setFillColor(11, 36, 91);
   doc.roundedRect(margin, y - 11, 78, 16, 4, 4, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(255, 255, 255);
   doc.text('MONTHLY FEE', margin + 39, y, { align: 'center' });
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.setTextColor(11, 36, 91);
-  doc.text('Monthly School Fee', margin + 86, y);
-  y += 14;
+  doc.text('1. Monthly School Fee Statement', margin + 86, y);
+  y += 12;
 
   // Table header
   doc.setFillColor(11, 36, 91);
-  doc.rect(margin, y, pageW - margin * 2, 22, 'F');
-  doc.setFontSize(9);
+  doc.rect(margin, y, pageW - margin * 2, 20, 'F');
+  doc.setFontSize(8.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('Bill Type', margin + 8, y + 14);
-  doc.text('Month / Bill No', margin + 85, y + 14);
-  doc.text('Due', margin + 295, y + 14, { align: 'right' });
-  doc.text('Paid', margin + 360, y + 14, { align: 'right' });
-  doc.text('Balance', margin + 430, y + 14, { align: 'right' });
-  doc.text('Status', pageW - margin - 8, y + 14, { align: 'right' });
-  y += 22;
-
-  const unpaidMonthly = monthlyBills.filter((b) => b.remainingBalance > 0);
-  const shownMonthly = unpaidMonthly.length > 0 ? unpaidMonthly : monthlyBills.slice(0, 6);
-  const monthlyOutstanding = monthlyBills.reduce((s, b) => s + b.remainingBalance, 0);
+  doc.text('Month / Session', margin + 8, y + 13);
+  doc.text('Bill No / Date', margin + 125, y + 13);
+  doc.text('Due', margin + 310, y + 13, { align: 'right' });
+  doc.text('Paid', margin + 375, y + 13, { align: 'right' });
+  doc.text('Balance', margin + 445, y + 13, { align: 'right' });
+  doc.text('Status', pageW - margin - 8, y + 13, { align: 'right' });
+  y += 20;
 
   if (shownMonthly.length === 0) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
+    doc.setFontSize(9);
     doc.setTextColor(100, 116, 139);
-    doc.text('No monthly fee bills found.', margin + 8, y + 18);
-    y += 26;
-  } else {
-    for (const b of shownMonthly) {
-      if (y > 700) {
-        doc.addPage();
-        y = 50;
-      }
-      doc.setDrawColor(226, 232, 240);
-      doc.rect(margin, y, pageW - margin * 2, 30);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-      doc.text('Monthly Fee', margin + 8, y + 18);
-      doc.setFont('helvetica', 'bold');
-      doc.text(`${b.month} ${b.session}`, margin + 85, y + 13);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(b.billNo, margin + 85, y + 24);
-      doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-      doc.text(fmtPdfInr(b.totalAmountDue), margin + 295, y + 18, { align: 'right' });
-      doc.text(fmtPdfInr(b.amountPaid), margin + 360, y + 18, { align: 'right' });
-      doc.setFont('helvetica', 'bold');
-      doc.text(fmtPdfInr(b.remainingBalance), margin + 430, y + 18, { align: 'right' });
-      doc.setFont('helvetica', 'normal');
-      doc.text(b.status, pageW - margin - 8, y + 18, { align: 'right' });
-      y += 30;
-    }
-  }
-  y += 16;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`Monthly Fee outstanding:   ${fmtPdfInr(monthlyOutstanding)}`, pageW - margin, y, { align: 'right' });
-  y += 26;
-
-  // Section 2: External Fee
-  doc.setFillColor(11, 36, 91);
-  doc.roundedRect(margin, y - 11, 82, 16, 4, 4, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(255, 255, 255);
-  doc.text('EXTERNAL FEE', margin + 41, y, { align: 'center' });
-  doc.setFontSize(11);
-  doc.setTextColor(11, 36, 91);
-  doc.text('Dress, Books, Stationery etc.', margin + 90, y);
-  y += 14;
-
-  const unpaidExternal = externalBills.filter((b) => b.balanceAmount > 0);
-  const externalOutstanding = externalBills.reduce((s, b) => s + b.balanceAmount, 0);
-
-  if (unpaidExternal.length === 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text('No unpaid external fee items.', margin, y + 12);
+    doc.text(onlyUnpaid ? 'No unpaid monthly fee bills.' : 'No monthly fee bills generated yet.', margin + 8, y + 16);
     y += 24;
   } else {
-    doc.setFillColor(11, 36, 91);
-    doc.rect(margin, y, pageW - margin * 2, 22, 'F');
-    doc.setFontSize(9);
-    doc.setTextColor(255, 255, 255);
-    doc.text('Bill No / Date', margin + 8, y + 14);
-    doc.text('Items', margin + 125, y + 14);
-    doc.text('Total', margin + 315, y + 14, { align: 'right' });
-    doc.text('Paid', margin + 375, y + 14, { align: 'right' });
-    doc.text('Balance', margin + 435, y + 14, { align: 'right' });
-    doc.text('Status', pageW - margin - 8, y + 14, { align: 'right' });
-    y += 22;
-
-    for (const b of unpaidExternal) {
-      if (y > 700) {
-        doc.addPage();
-        y = 50;
-      }
+    for (const b of shownMonthly) {
+      ensureSpace(30);
       doc.setDrawColor(226, 232, 240);
-      doc.rect(margin, y, pageW - margin * 2, 28);
+      doc.rect(margin, y, pageW - margin * 2, 26);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(30, 41, 59);
-      doc.text(b.billNo, margin + 8, y + 12);
+      doc.text(`${b.month}`.slice(0, 22), margin + 8, y + 11);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
-      doc.text(fmtFeeDate(b.date), margin + 8, y + 22);
-      doc.setFontSize(9);
+      doc.text(`Session ${b.session}${b.previousBalance > 0 ? ` · Prev ${fmtPdfInr(b.previousBalance)}` : ''}`, margin + 8, y + 21);
+
+      doc.setFontSize(8);
       doc.setTextColor(30, 41, 59);
-      doc.text(b.itemsSummary.slice(0, 34), margin + 125, y + 17);
-      doc.text(fmtPdfInr(b.totalAmount), margin + 315, y + 17, { align: 'right' });
-      doc.text(fmtPdfInr(b.paidAmount), margin + 375, y + 17, { align: 'right' });
+      doc.text(b.billNo, margin + 125, y + 11);
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(fmtFeeDate(b.billDate), margin + 125, y + 21);
+
+      doc.setFontSize(8.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(fmtPdfInr(b.totalAmountDue), margin + 310, y + 16, { align: 'right' });
+      doc.setTextColor(21, 128, 61);
+      doc.text(fmtPdfInr(b.amountPaid), margin + 375, y + 16, { align: 'right' });
       doc.setFont('helvetica', 'bold');
-      doc.text(fmtPdfInr(b.balanceAmount), margin + 435, y + 17, { align: 'right' });
+      doc.setTextColor(b.remainingBalance > 0 ? 185 : 21, b.remainingBalance > 0 ? 28 : 128, b.remainingBalance > 0 ? 28 : 61);
+      doc.text(fmtPdfInr(b.remainingBalance), margin + 445, y + 16, { align: 'right' });
       doc.setFont('helvetica', 'normal');
-      doc.text(b.status, pageW - margin - 8, y + 17, { align: 'right' });
-      y += 28;
+      doc.setTextColor(71, 85, 105);
+      doc.text(b.status, pageW - margin - 8, y + 16, { align: 'right' });
+      y += 26;
+    }
+  }
+  y += 12;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Monthly Subtotal — Billed: ${fmtPdfInr(monthlyBilledTotal)}   |   Paid: ${fmtPdfInr(monthlyPaidTotal)}   |   Balance: ${fmtPdfInr(monthlyOutstanding)}`,
+    pageW - margin,
+    y,
+    { align: 'right' }
+  );
+  y += 22;
+
+  // Section 2: External Fee
+  const shownExternal = onlyUnpaid
+    ? externalBills.filter((b) => b.balanceAmount > 0)
+    : externalBills;
+  const externalBilledTotal = externalBills.reduce((s, b) => s + b.totalAmount, 0);
+  const externalPaidTotal = externalBills.reduce((s, b) => s + b.paidAmount, 0);
+  const externalOutstanding = externalBills.reduce((s, b) => s + b.balanceAmount, 0);
+
+  ensureSpace(64);
+  doc.setFillColor(180, 83, 9);
+  doc.roundedRect(margin, y - 11, 84, 16, 4, 4, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('EXTERNAL FEE', margin + 42, y, { align: 'center' });
+  doc.setFontSize(10.5);
+  doc.setTextColor(11, 36, 91);
+  doc.text('2. External Fees (Dress, Books, Stationery, Exam etc.)', margin + 92, y);
+  y += 12;
+
+  if (shownExternal.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      onlyUnpaid ? 'No unpaid external fee items.' : 'No external fee bills added for this student.',
+      margin + 8,
+      y + 12
+    );
+    y += 24;
+  } else {
+    doc.setFillColor(11, 36, 91);
+    doc.rect(margin, y, pageW - margin * 2, 20, 'F');
+    doc.setFontSize(8.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('Bill No / Date', margin + 8, y + 13);
+    doc.text('Combined Items Breakdown', margin + 108, y + 13);
+    doc.text('Total', margin + 310, y + 13, { align: 'right' });
+    doc.text('Paid', margin + 375, y + 13, { align: 'right' });
+    doc.text('Balance', margin + 445, y + 13, { align: 'right' });
+    doc.text('Status', pageW - margin - 8, y + 13, { align: 'right' });
+    y += 20;
+
+    for (const b of shownExternal) {
+      const itemizedText =
+        b.items.length > 0
+          ? b.items
+              .map((it) => {
+                const qty = Math.max(1, it.quantity || 1);
+                const lineAmt = it.amount * qty;
+                return `${it.name}${qty > 1 ? ` x${qty}` : ''} (${fmtPdfInr(lineAmt)})`;
+              })
+              .join(', ')
+          : b.itemsSummary;
+      const wrappedItems = doc.splitTextToSize(itemizedText || 'External Fee', 165) as string[];
+      const rowH = Math.max(26, wrappedItems.length * 10 + 10);
+      ensureSpace(rowH + 6);
+
+      doc.setDrawColor(226, 232, 240);
+      doc.rect(margin, y, pageW - margin * 2, rowH);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(b.billNo, margin + 8, y + 11);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(fmtFeeDate(b.date), margin + 8, y + 21);
+
+      doc.setFontSize(8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(wrappedItems, margin + 108, y + 11);
+
+      doc.setFontSize(8.5);
+      doc.text(fmtPdfInr(b.totalAmount), margin + 310, y + 15, { align: 'right' });
+      doc.setTextColor(21, 128, 61);
+      doc.text(fmtPdfInr(b.paidAmount), margin + 375, y + 15, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(b.balanceAmount > 0 ? 185 : 21, b.balanceAmount > 0 ? 28 : 128, b.balanceAmount > 0 ? 28 : 61);
+      doc.text(fmtPdfInr(b.balanceAmount), margin + 445, y + 15, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text(b.status, pageW - margin - 8, y + 15, { align: 'right' });
+      y += rowH;
     }
   }
 
-  y += 14;
+  y += 12;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text(`External Fee outstanding:   ${fmtPdfInr(externalOutstanding)}`, pageW - margin, y, { align: 'right' });
-  y += 24;
+  doc.text(
+    `External Subtotal — Billed: ${fmtPdfInr(externalBilledTotal)}   |   Paid: ${fmtPdfInr(externalPaidTotal)}   |   Balance: ${fmtPdfInr(externalOutstanding)}`,
+    pageW - margin,
+    y,
+    { align: 'right' }
+  );
+  y += 22;
 
-  // Totals Summary Box
-  const sumX = pageW - margin - 230;
+  // Section 3: Confirmed Payment Receipts (Pura Hisab)
+  const confirmedPayments = payments.filter((p) => p.status === 'Confirmed');
+  if (confirmedPayments.length > 0 && !onlyUnpaid) {
+    ensureSpace(64);
+    doc.setFillColor(16, 130, 88);
+    doc.roundedRect(margin, y - 11, 86, 16, 4, 4, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(255, 255, 255);
+    doc.text('PAID RECEIPTS', margin + 43, y, { align: 'center' });
+    doc.setFontSize(10.5);
+    doc.setTextColor(11, 36, 91);
+    doc.text('3. Confirmed Payment History (Jama Hisab)', margin + 94, y);
+    y += 12;
+
+    doc.setFillColor(15, 23, 42);
+    doc.rect(margin, y, pageW - margin * 2, 18, 'F');
+    doc.setFontSize(8);
+    doc.setTextColor(255, 255, 255);
+    doc.text('Receipt No', margin + 8, y + 12);
+    doc.text('Date', margin + 108, y + 12);
+    doc.text('Against Bill / Details', margin + 185, y + 12);
+    doc.text('Mode', margin + 390, y + 12);
+    doc.text('Paid Amount', pageW - margin - 8, y + 12, { align: 'right' });
+    y += 18;
+
+    for (const p of confirmedPayments) {
+      ensureSpace(22);
+      doc.setDrawColor(226, 232, 240);
+      doc.rect(margin, y, pageW - margin * 2, 20);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(11, 36, 91);
+      doc.text(p.receiptNo, margin + 8, y + 13);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text(fmtFeeDate(p.date), margin + 108, y + 13);
+      doc.setTextColor(30, 41, 59);
+      doc.text(
+        `${p.billKind === 'monthly' ? 'Monthly' : 'External'} · ${p.monthsLabel} (${p.billNo})`.slice(0, 42),
+        margin + 185,
+        y + 13
+      );
+      doc.text(p.method, margin + 390, y + 13);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(21, 128, 61);
+      doc.text(fmtPdfInr(p.amount), pageW - margin - 8, y + 13, { align: 'right' });
+      y += 20;
+    }
+    y += 16;
+  }
+
+  // Grand Combined Account Summary Box ("Pura Hisab")
+  const grandTotalBilled = monthlyBilledTotal + externalBilledTotal;
+  const grandTotalPaid = monthlyPaidTotal + externalPaidTotal;
+  const grandTotalBalance = monthlyOutstanding + externalOutstanding;
+
+  ensureSpace(140);
+  const boxW = 290;
+  const sumX = pageW - margin - boxW;
+  doc.setFillColor(248, 250, 252);
   doc.setDrawColor(11, 36, 91);
   doc.setLineWidth(1.2);
-  doc.line(sumX, y, pageW - margin, y);
-  y += 16;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.text('Monthly Fee balance', sumX, y);
-  doc.text(fmtPdfInr(monthlyOutstanding), pageW - margin, y, { align: 'right' });
-  y += 16;
-  doc.text('External Fee balance', sumX, y);
-  doc.text(fmtPdfInr(externalOutstanding), pageW - margin, y, { align: 'right' });
-  y += 10;
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.8);
-  doc.line(sumX, y, pageW - margin, y);
-  y += 18;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(11, 36, 91);
-  doc.text('Total outstanding', sumX, y);
-  doc.text(fmtPdfInr(monthlyOutstanding + externalOutstanding), pageW - margin, y, { align: 'right' });
+  doc.roundedRect(sumX, y, boxW, 98, 6, 6, 'FD');
 
-  y += 28;
+  let sy = y + 18;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(11, 36, 91);
+  doc.text('GRAND COMBINED HISAB (MONTHLY + EXTERNAL)', sumX + 12, sy);
+  sy += 15;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(51, 65, 85);
+  doc.text('Monthly Fee Billed / Bal:', sumX + 12, sy);
+  doc.text(`${fmtPdfInr(monthlyBilledTotal)} / ${fmtPdfInr(monthlyOutstanding)}`, pageW - margin - 12, sy, { align: 'right' });
+  sy += 14;
+
+  doc.text('External Fee Billed / Bal:', sumX + 12, sy);
+  doc.text(`${fmtPdfInr(externalBilledTotal)} / ${fmtPdfInr(externalOutstanding)}`, pageW - margin - 12, sy, { align: 'right' });
+  sy += 14;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text('Grand Total Billed:', sumX + 12, sy);
+  doc.text(fmtPdfInr(grandTotalBilled), pageW - margin - 12, sy, { align: 'right' });
+  sy += 14;
+
+  doc.setTextColor(21, 128, 61);
+  doc.text('Total Amount Paid (Jama):', sumX + 12, sy);
+  doc.text(`- ${fmtPdfInr(grandTotalPaid)}`, pageW - margin - 12, sy, { align: 'right' });
+  sy += 16;
+
+  doc.setFontSize(11);
+  doc.setTextColor(grandTotalBalance > 0 ? 185 : 21, grandTotalBalance > 0 ? 28 : 128, grandTotalBalance > 0 ? 28 : 61);
+  doc.text('Net Payable Balance:', sumX + 12, sy);
+  doc.text(fmtPdfInr(grandTotalBalance), pageW - margin - 12, sy, { align: 'right' });
+
+  y += 116;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('Payments for Monthly Fee and External Fee are recorded separately against their own bills.', margin, y);
+  doc.text(
+    'This combined statement includes Monthly School Fees, External Fees (Dress, Books, etc.), and Confirmed Payment Receipts.',
+    margin,
+    y
+  );
 
-  y += 46;
+  y += 38;
   doc.setTextColor(71, 85, 105);
   doc.setFontSize(9.5);
   doc.text("Parent's signature", margin, y);
