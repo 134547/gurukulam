@@ -61,7 +61,6 @@ import {
 } from '../services/apiClient';
 import { SettingsCorePanels } from './settings/SettingsCorePanels';
 import { SettingsOpsPanels } from './settings/SettingsOpsPanels';
-import { FeesManagementSection } from './FeesManagementSection';
 import { StaffManagementView } from './StaffManagementView';
 import { AcademicCalendarView } from './AcademicCalendarView';
 
@@ -125,6 +124,10 @@ const CORE_MODULE_KEYS = new Set<SettingsModuleKey>([
 
 const SENSITIVE_SET = new Set<SettingsModuleKey>(SENSITIVE_SETTINGS_MODULES);
 
+const SCHOOL_SETTINGS_MODULES = PORTAL_SETTINGS_MODULES.filter(
+  (mod) => mod.key !== 'feesPayment'
+);
+
 const CATEGORIES: Array<'ALL' | SettingsCategory> = [
   'ALL',
   'Core Admin',
@@ -156,7 +159,6 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
     Boolean(authUser.isDirectorOrPrincipal) ||
     isSuperDesignation(authUser.designation);
   const canManageStaff = isSuperAdmin || hasUserPermission(authUser, 'manage_staff');
-  const canManageFees = isSuperAdmin || hasUserPermission(authUser, 'manage_fees');
 
   const canonicalSettings = useMemo(
     () => mergePortalSettingsWithDefaults(portalSettings, settings),
@@ -164,7 +166,9 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   );
 
   const [draft, setDraft] = useState<PortalSettingsConfig>(canonicalSettings);
-  const [selectedModule, setSelectedModule] = useState<SettingsModuleKey | null>(initialModule);
+  const [selectedModule, setSelectedModule] = useState<SettingsModuleKey | null>(
+    initialModule && initialModule !== 'feesPayment' ? initialModule : null
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | SettingsCategory>('ALL');
   const [saving, setSaving] = useState(false);
@@ -176,7 +180,9 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
 
   useEffect(() => {
     if (initialModule) {
-      setSelectedModule(initialModule);
+      if (initialModule !== 'feesPayment') {
+        setSelectedModule(initialModule);
+      }
       onClearInitialModule?.();
     }
   }, [initialModule, onClearInitialModule]);
@@ -197,7 +203,6 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   const canViewModule = (key: SettingsModuleKey): boolean => {
     if (isSuperAdmin) return true;
     if (key === 'userRole' && canManageStaff) return true;
-    if (key === 'feesPayment' && canManageFees) return true;
     return canonicalSettings.userRole.teacherViewableModules.includes(key);
   };
 
@@ -281,7 +286,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
         data: draft[selectedModule],
       });
       await onRefreshData();
-      const meta = PORTAL_SETTINGS_MODULES.find((m) => m.key === selectedModule);
+      const meta = SCHOOL_SETTINGS_MODULES.find((m) => m.key === selectedModule);
       showToast(
         'success',
         `${meta ? `${meta.number}. ${meta.title}` : 'Settings'} saved permanently to database.`
@@ -378,7 +383,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
         'success',
         selectedModule
           ? 'Module settings reset to factory defaults.'
-          : 'All 20 Settings modules reset to defaults.'
+          : 'All Settings modules reset to defaults.'
       );
     } catch (e) {
       showToast('error', e instanceof Error ? e.message : 'Failed to reset settings.');
@@ -496,10 +501,10 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
     }
   };
 
-  // Filtered 20 modules for dashboard grid
+  // Filtered settings modules for dashboard grid
   const filteredModules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return PORTAL_SETTINGS_MODULES.filter((mod) => {
+    return SCHOOL_SETTINGS_MODULES.filter((mod) => {
       if (categoryFilter !== 'ALL' && mod.category !== categoryFilter) return false;
       if (!q) return true;
       const hay = `${mod.number} ${mod.title} ${mod.subtitle} ${mod.category} ${mod.keywords.join(' ')}`.toLowerCase();
@@ -508,7 +513,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   }, [searchQuery, categoryFilter]);
 
   const activeMeta = selectedModule
-    ? PORTAL_SETTINGS_MODULES.find((m) => m.key === selectedModule) ?? null
+    ? SCHOOL_SETTINGS_MODULES.find((m) => m.key === selectedModule) ?? null
     : null;
   const activeCanEdit = selectedModule ? canEditModule(selectedModule) : isSuperAdmin;
   const hasUnsaved = dirtyModules.size > 0;
@@ -607,7 +612,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                     Settings Dashboard
                   </h1>
                   <p className="text-xs sm:text-sm text-[#fff1b8] font-medium mt-0.5">
-                    Manage all 20 school administration, academic, finance &amp; security configurations from one place
+                    Manage school administration, academic, hostel &amp; security configurations from one place
                   </p>
                 </div>
               </div>
@@ -619,7 +624,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search settings (e.g. Fees, 2FA, Hostel)..."
+                    placeholder="Search settings (e.g. Academic, 2FA, Hostel)..."
                     className="w-full pl-10 pr-8 py-2.5 rounded-full bg-white text-[#0f1b33] placeholder:text-slate-400 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#e5a91f]"
                   />
                   {searchQuery && (
@@ -732,8 +737,8 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                 const active = categoryFilter === cat;
                 const count =
                   cat === 'ALL'
-                    ? PORTAL_SETTINGS_MODULES.length
-                    : PORTAL_SETTINGS_MODULES.filter((m) => m.category === cat).length;
+                    ? SCHOOL_SETTINGS_MODULES.length
+                    : SCHOOL_SETTINGS_MODULES.filter((m) => m.category === cat).length;
                 return (
                   <button
                     key={cat}
@@ -751,11 +756,11 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
               })}
             </div>
             <div className="text-xs font-bold text-slate-500 tabular-nums">
-              Showing {filteredModules.length} of 20 modules
+              Showing {filteredModules.length} of {SCHOOL_SETTINGS_MODULES.length} modules
             </div>
           </div>
 
-          {/* 20 Clickable Setting Cards Grid */}
+          {/* Clickable Setting Cards Grid */}
           {filteredModules.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-[24px] py-12 px-4 text-center space-y-2">
               <div className="text-sm font-extrabold text-[#0b245b]">
@@ -769,7 +774,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                 }}
                 className="px-4 py-2 rounded-full bg-[#0b245b] text-white text-xs font-bold cursor-pointer"
               >
-                Show All 20 Settings
+                Show All Settings
               </button>
             </div>
           ) : (
@@ -959,9 +964,9 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
             {/* Compact Module Quick-Switcher (Desktop) */}
             <aside className="no-print hidden xl:block bg-white border border-slate-200/90 rounded-[22px] p-3 sticky top-4 max-h-[78vh] overflow-y-auto space-y-1">
               <div className="px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                All 20 Settings Modules
+                All Settings Modules
               </div>
-              {PORTAL_SETTINGS_MODULES.map((mod) => {
+              {SCHOOL_SETTINGS_MODULES.map((mod) => {
                 const Icon = MODULE_ICON_MAP[mod.key];
                 const isCurrent = mod.key === selectedModule;
                 const viewable = canViewModule(mod.key);
@@ -1008,18 +1013,6 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                   loginHistory={erp.loginHistory}
                   classes={classes}
                   teacherAttendance={teacherAttendance}
-                  onRefreshData={onRefreshData}
-                />
-              )}
-
-              {selectedModule === 'feesPayment' && canManageFees && (
-                <FeesManagementSection
-                  students={students}
-                  classes={classes}
-                  classFees={classFees}
-                  studentFees={studentFees}
-                  schoolFeeData={erp?.schoolFees}
-                  settings={settings}
                   onRefreshData={onRefreshData}
                 />
               )}

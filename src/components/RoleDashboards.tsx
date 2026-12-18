@@ -151,7 +151,6 @@ const ALL_SUPER_ADMIN_OPTIONS: SuperOptionItem[] = [
   { id: 'staff', label: 'Staff & Role IDs', icon: UserCog, highlight: true },
   { id: 'roles-permissions', label: 'Roles & Permissions', icon: KeyRound, highlight: true },
   { id: 'hostel', label: 'Hostel Management', icon: BedDouble, highlight: true },
-  { id: 'fees', label: 'Fees & Accounts', icon: IndianRupee, highlight: true },
   { id: 'approvals', label: 'Approvals', icon: ClipboardCheck, highlight: true },
   { id: 'students', label: 'Students', icon: GraduationCap },
   { id: 'teachers', label: 'Teachers', icon: Users },
@@ -555,7 +554,7 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {authUser.employeeId ? `${authUser.employeeId} · ` : ''}
-                Complete Hostel Management + all Super Admin modules, staff IDs, roles, fees, exams, reports &amp; settings.
+                Complete Hostel Management + all Super Admin modules, staff IDs, roles, exams, reports &amp; settings.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -619,10 +618,10 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
               <div className="mt-1 font-display text-xl font-black text-emerald-700 tabular-nums">{fmtInr(metrics.hostelFeeCollected)}</div>
               <div className="text-[11px] text-amber-700 font-semibold mt-0.5">Due {fmtInr(metrics.hostelFeePending)}</div>
             </button>
-            <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 cursor-pointer">
-              <div className="text-[11px] font-bold uppercase text-emerald-800">Total Revenue</div>
-              <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.combinedRevenue)}</div>
-              <div className="text-[11px] text-emerald-700 mt-0.5">School + Hostel</div>
+            <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Expenses</div>
+              <div className="mt-1 font-display text-xl font-black text-[#0f1b33] tabular-nums">{fmtInr(metrics.hostelExpenses)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Mess &amp; utilities</div>
             </button>
             <button type="button" onClick={() => onNavigate('approvals')} className="text-left p-4 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer">
               <div className="text-[11px] font-bold uppercase text-amber-800">Approvals &amp; Issues</div>
@@ -669,7 +668,7 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {authUser.employeeId ? `${authUser.employeeId} · ` : ''}
-              Complete School Management + all Super Admin modules, staff IDs, roles, fees, hostel, approvals &amp; settings.
+              Complete School Management + all Super Admin modules, staff IDs, roles, hostel, approvals &amp; settings.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -719,10 +718,10 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
             <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{teachers.length}</div>
             <div className="text-[11px] text-slate-500 mt-0.5">{metrics.todayStaffTotal > 0 ? `${metrics.todayStaffPresent} present today` : 'Staff attendance'}</div>
           </button>
-          <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-            <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees</div>
-            <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.schoolFeeCollected)}</div>
-            <div className="text-[11px] text-emerald-700 mt-0.5">Pending {fmtInr(metrics.schoolFeePending)}</div>
+          <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-emerald-800">Hostel Residents</div>
+            <div className="mt-1 font-display text-2xl font-black text-emerald-800 tabular-nums">{metrics.activeHostelers.length}</div>
+            <div className="text-[11px] text-emerald-700 mt-0.5">{metrics.availableBeds} beds available</div>
           </button>
           <button type="button" onClick={() => onNavigate('attendance')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
             <div className="text-[11px] font-bold uppercase text-slate-500">Today Attendance</div>
@@ -859,14 +858,14 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('fees')}
+                onClick={() => onNavigate('attendance')}
                 className="text-left p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 hover:border-emerald-400 transition-colors cursor-pointer"
               >
-                <div className="text-[11px] font-bold uppercase text-emerald-800">Total Revenue</div>
-                <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">
-                  {fmtInr(metrics.combinedRevenue)}
+                <div className="text-[11px] font-bold uppercase text-emerald-800">Today Attendance</div>
+                <div className="mt-1 font-display text-2xl font-black text-emerald-800 tabular-nums">
+                  {metrics.todayStuTotal > 0 ? `${metrics.todayStuPresent}/${metrics.todayStuTotal}` : '—'}
                 </div>
-                <div className="text-[11px] text-emerald-700 mt-0.5">School + Hostel</div>
+                <div className="text-[11px] text-emerald-700 mt-0.5">Student sheets</div>
               </button>
               <button
                 type="button"
@@ -914,10 +913,12 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
                 <div className="mt-1 font-display text-2xl font-black text-[#0f1b33] tabular-nums">{teachers.length}</div>
                 <div className="text-[11px] text-slate-500 mt-0.5">{metrics.todayStaffTotal > 0 ? `${metrics.todayStaffPresent} present today` : 'Mark attendance'}</div>
               </button>
-              <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-                <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees</div>
-                <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.schoolFeeCollected)}</div>
-                <div className="text-[11px] text-emerald-700 mt-0.5">Pending {fmtInr(metrics.schoolFeePending)}</div>
+              <button type="button" onClick={() => onNavigate('attendance')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                <div className="text-[11px] font-bold uppercase text-emerald-800">Today Attendance</div>
+                <div className="mt-1 font-display text-2xl font-black text-emerald-800 tabular-nums">
+                  {metrics.todayStuTotal > 0 ? `${metrics.todayStuPresent}/${metrics.todayStuTotal}` : '—'}
+                </div>
+                <div className="text-[11px] text-emerald-700 mt-0.5">Student sheets</div>
               </button>
               <button type="button" onClick={() => onNavigate('homework')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
                 <div className="text-[11px] font-bold uppercase text-slate-500">Homework &amp; Timetable</div>
@@ -1077,7 +1078,7 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
               Welcome, {authUser.name}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Cross-campus oversight across School, Hostel, Staff Attendance, Finance &amp; Approval Workflows.
+              Cross-campus oversight across School, Hostel, Staff Attendance &amp; Approval Workflows.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1116,10 +1117,10 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">Today&apos;s sheets</div>
           </button>
-          <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-            <div className="text-[11px] font-bold uppercase text-emerald-800">Combined Revenue</div>
-            <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.combinedRevenue)}</div>
-            <div className="text-[11px] text-emerald-700 mt-0.5">School + Hostel</div>
+          <button type="button" onClick={() => onNavigate('results')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+            <div className="text-[11px] font-bold uppercase text-emerald-800">Exams &amp; Results</div>
+            <div className="mt-1 font-display text-2xl font-black text-emerald-800 tabular-nums">{results.length}</div>
+            <div className="text-[11px] text-emerald-700 mt-0.5">Avg {metrics.avgPct}% · {exams.length} exams</div>
           </button>
           <button type="button" onClick={() => onNavigate('hostel')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
             <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Beds Free</div>
@@ -1132,27 +1133,28 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
   }
 
   // =========================================================================
-  // 6. ACCOUNTANT — DEDICATED FINANCE & ACCOUNTS DASHBOARD
+  // 6. ACCOUNTANT — HOSTEL FINANCE & REPORTS DASHBOARD
   // =========================================================================
   if (roleKind === 'accountant') {
+    const hostelNetBalance = metrics.hostelFeeCollected - metrics.hostelExpenses;
     return (
       <section className="bg-white border border-slate-200 rounded-[26px] p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
               <IndianRupee className="w-4 h-4 text-emerald-600" />
-              Accountant Dashboard · School &amp; Hostel Finance
+              Accountant Dashboard · Hostel Finance &amp; Reports
             </div>
             <h2 className="font-display text-xl sm:text-2xl font-black text-[#0f1b33] mt-0.5">
               Welcome, {authUser.name}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Track tuition fee receipts, pending student dues, hostel fee collections, and operational expenses.
+              Monitor hostel fee collections, operational expenses, and school reports.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => onNavigate('fees')} className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">
-              Open School Fees &amp; Accounts
+            <button type="button" onClick={() => onNavigate('hostel')} className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer">
+              Open Hostel Accounts
             </button>
             <button type="button" onClick={() => onNavigate('reports')} className="px-4 py-2 rounded-xl bg-[#0b245b] text-white text-xs font-bold cursor-pointer">
               Financial Reports
@@ -1160,17 +1162,7 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-            <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees Paid</div>
-            <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.schoolFeeCollected)}</div>
-            <div className="text-[11px] text-emerald-700 mt-0.5">Received tuition</div>
-          </button>
-          <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer">
-            <div className="text-[11px] font-bold uppercase text-amber-800">School Fees Due</div>
-            <div className="mt-1 font-display text-xl font-black text-amber-900 tabular-nums">{fmtInr(metrics.schoolFeePending)}</div>
-            <div className="text-[11px] text-amber-800 mt-0.5">Pending balance</div>
-          </button>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
             <div className="text-[11px] font-bold uppercase text-slate-500">Hostel Fees Paid</div>
             <div className="mt-1 font-display text-xl font-black text-emerald-700 tabular-nums">{fmtInr(metrics.hostelFeeCollected)}</div>
@@ -1187,9 +1179,9 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
             <div className="text-[11px] text-slate-500 mt-0.5">Logged bills</div>
           </div>
           <div className="p-4 rounded-2xl bg-[#0b245b] text-white">
-            <div className="text-[11px] font-bold uppercase text-[#fff1b8]">Net Balance</div>
-            <div className="mt-1 font-display text-xl font-black text-white tabular-nums">{fmtInr(metrics.netSurplus)}</div>
-            <div className="text-[11px] text-blue-200 mt-0.5 flex items-center gap-1"><TrendingUp className="w-3 h-3" /> Total − Expenses</div>
+            <div className="text-[11px] font-bold uppercase text-[#fff1b8]">Hostel Net Balance</div>
+            <div className="mt-1 font-display text-xl font-black text-white tabular-nums">{fmtInr(hostelNetBalance)}</div>
+            <div className="text-[11px] text-blue-200 mt-0.5 flex items-center gap-1"><TrendingUp className="w-3 h-3" /> Collected − Expenses</div>
           </div>
         </div>
       </section>
@@ -1209,8 +1201,8 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
       icon: ClipboardCheck,
     },
     front_office: {
-      badge: `${authUser.designation || 'Office'} Dashboard · Admissions, Fees & Certificates`,
-      subtitle: 'Handle student admissions, parent inquiries, fee receipts, and official certificates.',
+      badge: `${authUser.designation || 'Office'} Dashboard · Admissions & Certificates`,
+      subtitle: 'Handle student admissions, parent inquiries, and official certificates.',
       icon: FileText,
     },
     class_teacher: {
@@ -1261,16 +1253,6 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
             >
               <CalendarCheck className="w-3.5 h-3.5 text-[#e5a91f]" />
               Mark Attendance
-            </button>
-          )}
-          {hasUserPermission(authUser, 'manage_fees') && (
-            <button
-              type="button"
-              onClick={() => onNavigate('fees')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-            >
-              <IndianRupee className="w-3.5 h-3.5" />
-              Fees &amp; Accounts
             </button>
           )}
           {(roleKind === 'class_teacher' || roleKind === 'teacher') && (
@@ -1333,19 +1315,11 @@ export const RoleDashboardHeader: React.FC<RoleDashboardProps> = ({
           <div className="text-[11px] text-slate-500 mt-0.5">Student attendance</div>
         </button>
 
-        {hasUserPermission(authUser, 'manage_fees') ? (
-          <button type="button" onClick={() => onNavigate('fees')} className="text-left p-4 rounded-2xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-            <div className="text-[11px] font-bold uppercase text-emerald-800">School Fees Collected</div>
-            <div className="mt-1 font-display text-xl font-black text-emerald-800 tabular-nums">{fmtInr(metrics.schoolFeeCollected)}</div>
-            <div className="text-[11px] text-amber-800 mt-0.5">Due {fmtInr(metrics.schoolFeePending)}</div>
-          </button>
-        ) : (
-          <button type="button" onClick={() => onNavigate('homework')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
-            <div className="text-[11px] font-bold uppercase text-slate-500">Active Homework</div>
-            <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{metrics.activeHomework.length}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Open assignments</div>
-          </button>
-        )}
+        <button type="button" onClick={() => onNavigate('homework')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+          <div className="text-[11px] font-bold uppercase text-slate-500">Active Homework</div>
+          <div className="mt-1 font-display text-2xl font-black text-[#0b245b] tabular-nums">{metrics.activeHomework.length}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Open assignments</div>
+        </button>
 
         {roleKind === 'vice_principal' ? (
           <button type="button" onClick={() => onNavigate('staff-attendance')} className="text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">

@@ -1517,9 +1517,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 );
               })()}
 
-              {/* Linked School Fee & Hostel Information (Common Student Database) */}
+              {/* Linked School Fee (Fee Portal) & Hostel Information (Common Student Database) */}
               {(() => {
-                const schoolFee = studentFees.find((f) => f.studentId === viewingStudent.id);
+                const showSchoolFeeSummary = Boolean(onOpenFeeLedger || onOpenCombinedFeeBill);
+                const schoolFee = showSchoolFeeSummary
+                  ? studentFees.find((f) => f.studentId === viewingStudent.id)
+                  : undefined;
                 const schoolFeePaid = (schoolFee?.payments || []).reduce(
                   (sum, p) => sum + (Number(p.amount) || 0),
                   0
@@ -1537,7 +1540,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   <div className="col-span-2 pt-3 border-t border-slate-100 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-[11px] font-bold uppercase text-[#0b245b]">
-                        School Fee &amp; Hostel Information (Common Profile)
+                        {showSchoolFeeSummary
+                          ? 'School Fee & Hostel Information (Common Profile)'
+                          : 'Hostel Information (Common Profile)'}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         {onOpenFeeLedger && (
@@ -1580,18 +1585,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         )}
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-xs space-y-1">
-                        <div className="text-[10px] font-bold uppercase text-slate-400">
-                          School Fees
+                    <div className={`grid grid-cols-1 ${showSchoolFeeSummary ? 'sm:grid-cols-2' : ''} gap-2.5`}>
+                      {showSchoolFeeSummary && (
+                        <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-xs space-y-1">
+                          <div className="text-[10px] font-bold uppercase text-slate-400">
+                            School Fees
+                          </div>
+                          <div className="font-bold text-[#0f1b33] tabular-nums">
+                            Paid: ₹{schoolFeePaid.toLocaleString('en-IN')}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {schoolFee?.payments?.length || 0} receipt(s) recorded
+                          </div>
                         </div>
-                        <div className="font-bold text-[#0f1b33] tabular-nums">
-                          Paid: ₹{schoolFeePaid.toLocaleString('en-IN')}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {schoolFee?.payments?.length || 0} receipt(s) recorded
-                        </div>
-                      </div>
+                      )}
                       <div className="rounded-xl bg-[#fffbf0] border border-[#e5a91f]/40 p-3 text-xs space-y-1">
                         <div className="text-[10px] font-bold uppercase text-amber-800">
                           Hostel Residency

@@ -13,7 +13,6 @@ export type NavTab =
   | 'syllabus'
   | 'timetable'
   | 'homework'
-  | 'fees'
   | 'attendance'
   | 'examinations'
   | 'results'

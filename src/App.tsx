@@ -17,7 +17,6 @@ import {
   FileSpreadsheet,
   GraduationCap,
   IdCard,
-  IndianRupee,
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
@@ -96,7 +95,6 @@ import { ApprovalsCenterView } from './components/ApprovalsCenterView';
 import { HostelManagementView } from './components/HostelManagementView';
 import { HomeworkView, TimetableView } from './components/AcademicsExtraView';
 import { StaffAttendancePageView } from './components/StaffAttendancePageView';
-import { FeesManagementSection } from './components/FeesManagementSection';
 import { FeePortalWorkspace } from './components/FeePortalWorkspace';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -209,12 +207,6 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     label: 'Syllabus',
     icon: BookOpen,
     canAccess: (u) => isUserSchoolScope(u),
-  },
-  {
-    id: 'fees',
-    label: 'Fees & Accounts',
-    icon: IndianRupee,
-    canAccess: (u) => hasUserPermission(u, 'manage_fees'),
   },
   {
     id: 'examinations',
@@ -481,9 +473,7 @@ function SchoolPortalApp() {
     isHostelAdmin || (hasUserPermission(authUser, 'manage_hostel') && !isUserSchoolScope(authUser))
       ? { id: 'hostel', label: 'Hostel', icon: BedDouble }
       : { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-    isSuperAdmin || hasUserPermission(authUser, 'manage_fees')
-      ? { id: 'fees', label: 'Fees', icon: IndianRupee }
-      : { id: 'results', label: 'Results', icon: Trophy },
+    { id: 'results', label: 'Results', icon: Trophy },
   ];
 
   const activeScreenTitle =
@@ -966,33 +956,6 @@ function SchoolPortalApp() {
               homework={erp.homework}
               onRefreshData={refreshData}
             />
-          )}
-
-          {activeTab === 'fees' && hasUserPermission(authUser, 'manage_fees') && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl px-4 py-3 print:hidden">
-                <div className="text-xs font-semibold text-slate-600">
-                  Managing fees inside School Portal. Want the full-screen dedicated Fee Dashboard?
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setInFeeWorkspace(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f2042] hover:bg-[#193264] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <IndianRupee className="w-3.5 h-3.5 text-[#e5a91f]" />
-                  <span>Open Standalone Fee Dashboard</span>
-                </button>
-              </div>
-              <FeesManagementSection
-                students={students}
-                classes={classes}
-                classFees={classFees}
-                studentFees={studentFees}
-                schoolFeeData={erp.schoolFees}
-                settings={settings}
-                onRefreshData={refreshData}
-              />
-            </div>
           )}
 
           {activeTab === 'hostel' && hasUserPermission(authUser, 'manage_hostel') && (
