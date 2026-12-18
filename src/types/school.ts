@@ -27,6 +27,7 @@ export type NavTab =
   | 'roles-permissions'
   | 'rank-holders'
   | 'certificates'
+  | 'id-cards'
   | 'activity-logs'
   | 'academic-calendar'
   | 'settings'

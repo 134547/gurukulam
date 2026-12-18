@@ -129,7 +129,7 @@ const ReportHeaderBanner: React.FC<{
 
         <div className="a3-header-summary hidden sm:flex print:flex flex-col items-end text-right shrink-0 pl-3 border-l border-slate-200">
           <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-            A3 Full-Year Summary
+            A3 Portrait · 11.693&quot; × 16.535&quot;
           </div>
           <div className="text-[11px] font-extrabold text-[#0f766e] tabular-nums mt-0.5">
             1st Sem: {stats.semester1InstructionalDays} Days · 2nd Sem: {stats.semester2InstructionalDays} Days
@@ -328,7 +328,7 @@ const AcademicSummaryAndLegendFooter: React.FC<{
           ))}
         </div>
         <div className="text-[9.5px] font-medium text-slate-500 whitespace-nowrap">
-          {session.schoolTitle} · Session {session.sessionLabel} · A3 Full-Year Report
+          {session.schoolTitle} · Session {session.sessionLabel} · A3 (11.693&quot; × 16.535&quot;)
         </div>
       </div>
     </div>
@@ -357,22 +357,22 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
     [session.events, scopeFilter]
   );
 
-  // DEFAULT MODE: A3 Full-Year Single Sheet (All 12 Months Paired with Events on 1 A3 Landscape Page)
+  // DEFAULT MODE: A3 Portrait Single Sheet (11.693" x 16.535" / 297mm x 420mm) — 3 Columns x 4 Rows (All 12 Months)
   if (layoutMode === 'a3-full') {
     return (
       <div
         ref={singlePageRef}
-        className="calendar-report-sheet a3-full-sheet bg-white border border-slate-300 shadow-sm p-4 sm:p-5 text-[#0f172a]"
+        className="calendar-report-sheet a3-full-sheet bg-white border border-slate-300 shadow-sm p-4 sm:p-5 text-[#0f172a] max-w-[1122px] mx-auto"
       >
         <ReportHeaderBanner
           session={session}
           stats={stats}
           scopeFilter={scopeFilter}
-          pageIndicator="All 12 Months · Single A3 Sheet"
+          pageIndicator='All 12 Months · A3 (11.693" × 16.535")'
           compact
         />
 
-        <div className="a3-12month-grid grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 print:grid-cols-3 gap-x-3.5 gap-y-2.5">
+        <div className="a3-12month-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3 gap-x-3.5 gap-y-3">
           {months.map((m, idx) => {
             const monthEvents = getEventsForMonth(scopedEvents, m.year, m.month);
             const headerVariant = idx % 2 === 0 ? 'teal' : 'green';
@@ -380,27 +380,25 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
             return (
               <div
                 key={`${m.year}-${m.month}`}
-                className="grid grid-cols-12 gap-2 items-start pb-1.5 border-b border-slate-100"
+                className="flex flex-col border border-slate-200 bg-white p-2 rounded-sm"
               >
-                {/* Left: Compact Month Calendar Grid */}
-                <div className="col-span-6">
-                  <MonthMiniGrid
-                    session={session}
-                    year={m.year}
-                    month={m.month}
-                    monthName={m.monthName}
-                    headerVariant={headerVariant}
-                    scopedEvents={scopedEvents}
-                    ultraCompact
-                    canEdit={canEdit}
-                    onSelectDate={onSelectDate}
-                  />
-                </div>
+                {/* Top: Month Calendar Grid */}
+                <MonthMiniGrid
+                  session={session}
+                  year={m.year}
+                  month={m.month}
+                  monthName={m.monthName}
+                  headerVariant={headerVariant}
+                  scopedEvents={scopedEvents}
+                  compact
+                  canEdit={canEdit}
+                  onSelectDate={onSelectDate}
+                />
 
-                {/* Right: Month Events & Dates List */}
-                <div className="col-span-6 min-w-0">
-                  <div className="text-[9px] font-extrabold uppercase tracking-wider text-[#0f766e] pb-0.5 mb-0.5 border-b border-slate-200 flex items-center justify-between">
-                    <span>{m.shortName} {m.year}</span>
+                {/* Bottom: Month Events & Dates List */}
+                <div className="mt-1.5 pt-1 border-t border-slate-200 min-w-0 flex-1">
+                  <div className="text-[9px] font-extrabold uppercase tracking-wider text-[#0f766e] mb-0.5 flex items-center justify-between">
+                    <span>{m.shortName} {m.year} Events</span>
                     <span className="text-slate-400 font-semibold normal-case tabular-nums">
                       {monthEvents.length} {monthEvents.length === 1 ? 'event' : 'events'}
                     </span>
@@ -418,14 +416,14 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
                           onClick={
                             canEdit && onSelectEvent ? () => onSelectEvent(ev) : undefined
                           }
-                          className={`flex items-start gap-1 text-[9.5px] leading-[1.24] ${
+                          className={`flex items-start gap-1.5 text-[9.5px] leading-[1.25] ${
                             canEdit && onSelectEvent
                               ? 'cursor-pointer hover:bg-teal-50/70 rounded px-0.5 -mx-0.5 transition-colors'
                               : ''
                           }`}
                         >
                           <span
-                            className="w-1.5 h-1.5 rounded-xs shrink-0 mt-[3px]"
+                            className="w-1.5 h-1.5 rounded-xs shrink-0 mt-[3.5px]"
                             style={{ backgroundColor: getSwatchColor(ev) }}
                             aria-hidden="true"
                           />
@@ -456,7 +454,7 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
     );
   }
 
-  // Reference Image 2 style: 4x3 full-year grid + side Semester 1 / Semester 2 schedules on one A3 Landscape sheet
+  // Reference style: 3x4 full-year wall grid on top + Semester 1 / Semester 2 schedules below on one A3 Portrait sheet
   if (layoutMode === 'overview') {
     const sem1Events = scopedEvents.filter(
       (ev) => ev.startDate <= session.semester1End
@@ -468,19 +466,19 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
     return (
       <div
         ref={singlePageRef}
-        className="calendar-report-sheet a3-overview-sheet bg-white border border-slate-300 shadow-sm p-5 text-[#0f172a]"
+        className="calendar-report-sheet a3-overview-sheet bg-white border border-slate-300 shadow-sm p-4 sm:p-5 text-[#0f172a] max-w-[1122px] mx-auto"
       >
         <ReportHeaderBanner
           session={session}
           stats={stats}
           scopeFilter={scopeFilter}
-          pageIndicator="All 12 Months · Single A3 Wall Sheet"
+          pageIndicator='3×4 Wall Sheet · A3 (11.693" × 16.535")'
           compact
         />
 
-        <div className="a3-overview-grid grid grid-cols-1 lg:grid-cols-12 print:grid-cols-12 gap-4 items-start">
-          {/* 4 x 3 All-12-Months Grid Block */}
-          <div className="a3-overview-months lg:col-span-8 print:col-span-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 print:grid-cols-4 gap-2.5">
+        <div className="a3-overview-grid space-y-3">
+          {/* 3 x 4 All-12-Months Grid Block matching 11.693" x 16.535" poster */}
+          <div className="a3-overview-months grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 print:grid-cols-3 gap-2.5">
             {months.map((m, idx) => (
               <MonthMiniGrid
                 key={`${m.year}-${m.month}`}
@@ -497,8 +495,8 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
             ))}
           </div>
 
-          {/* Right Side Semester 1 & Semester 2 Schedule Panel */}
-          <div className="a3-overview-sidebar lg:col-span-4 print:col-span-4 space-y-2.5 border border-slate-200 bg-slate-50/50 p-2.5">
+          {/* Semester 1 & Semester 2 Schedule Columns Below */}
+          <div className="a3-overview-sidebar grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-3 border border-slate-200 bg-slate-50/50 p-2.5">
             <div>
               <div className="px-2.5 py-1 bg-[#0f766e] text-white text-[11px] font-extrabold flex items-center justify-between">
                 <span>Semester 1 Schedule</span>
@@ -512,7 +510,7 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
                     <div
                       key={`s1-${ev.id}`}
                       onClick={canEdit && onSelectEvent ? () => onSelectEvent(ev) : undefined}
-                      className={`py-1 flex items-baseline gap-1.5 text-[10.5px] leading-snug ${
+                      className={`py-1 flex items-baseline gap-1.5 text-[10px] leading-snug ${
                         canEdit && onSelectEvent ? 'cursor-pointer hover:bg-teal-50/60 px-1 -mx-1' : ''
                       }`}
                     >
@@ -526,7 +524,7 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
                       <span className="font-semibold text-slate-800 flex-1 min-w-0">
                         {ev.title}
                         {ev.scope !== 'Common' && (
-                          <span className="text-[9.5px] text-slate-500 font-normal"> · {ev.scope}</span>
+                          <span className="text-[9px] text-slate-500 font-normal"> · {ev.scope}</span>
                         )}
                       </span>
                     </div>
@@ -548,7 +546,7 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
                     <div
                       key={`s2-${ev.id}`}
                       onClick={canEdit && onSelectEvent ? () => onSelectEvent(ev) : undefined}
-                      className={`py-1 flex items-baseline gap-1.5 text-[10.5px] leading-snug ${
+                      className={`py-1 flex items-baseline gap-1.5 text-[10px] leading-snug ${
                         canEdit && onSelectEvent ? 'cursor-pointer hover:bg-emerald-50/60 px-1 -mx-1' : ''
                       }`}
                     >
@@ -562,7 +560,7 @@ export const AcademicCalendarReportSheet: React.FC<AcademicCalendarReportSheetPr
                       <span className="font-semibold text-slate-800 flex-1 min-w-0">
                         {ev.title}
                         {ev.scope !== 'Common' && (
-                          <span className="text-[9.5px] text-slate-500 font-normal"> · {ev.scope}</span>
+                          <span className="text-[9px] text-slate-500 font-normal"> · {ev.scope}</span>
                         )}
                       </span>
                     </div>

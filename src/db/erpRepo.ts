@@ -52,6 +52,11 @@ import {
   buildDefaultAcademicCalendars,
   type AcademicCalendarSession,
 } from '../types/academicCalendar.ts';
+import {
+  createDefaultIdCardModuleData,
+  sanitizeIdCardData,
+  type IdCardModuleData,
+} from '../types/idCard.ts';
 
 export interface StoredStaffAccount extends StaffAccountRecord {
   passwordHash: string;
@@ -72,6 +77,7 @@ const PATHS = {
   studentAdmissionDates: `${ERP_PREFIX}/student-admission-dates.json`,
   smsDispatchLogs: `${ERP_PREFIX}/sms-dispatch-logs.json`,
   academicCalendars: `${ERP_PREFIX}/academic-calendars.json`,
+  idCards: `${ERP_PREFIX}/id-cards.json`,
 } as const;
 
 const writeQueues = new Map<string, Promise<unknown>>();
@@ -985,6 +991,33 @@ export async function mutateAcademicCalendars<T>(
   });
 }
 
+// ---------- STUDENT & TEACHER ID CARDS ----------
+
+export async function getIdCardData(): Promise<IdCardModuleData> {
+  const raw = await readJsonFromStorage<unknown>(PATHS.idCards, null);
+  if (!raw) {
+    const defaults = createDefaultIdCardModuleData();
+    await writeJsonToStorage(PATHS.idCards, defaults).catch(() => {});
+    return defaults;
+  }
+  return sanitizeIdCardData(raw);
+}
+
+export async function mutateIdCardData<T>(
+  mutator: (current: IdCardModuleData) => {
+    next: IdCardModuleData;
+    result: T;
+  }
+): Promise<T> {
+  return enqueueWrite('idCards', async () => {
+    const current = await getIdCardData();
+    const { next, result } = mutator(current);
+    const clean = sanitizeIdCardData(next);
+    await writeJsonToStorage(PATHS.idCards, clean);
+    return result;
+  });
+}
+
 // ---------- COMBINED ERP BOOTSTRAP HELPER ----------
 
 export async function loadErpBootstrap(options: {
@@ -1008,6 +1041,7 @@ export async function loadErpBootstrap(options: {
     homework,
     timetable,
     academicCalendars,
+    idCards,
   ] = await Promise.all([
     options.includeStaff ? listStoredStaffAccounts() : Promise.resolve([]),
     options.includeRoles ? listRoleDefinitions() : Promise.resolve([]),
@@ -1020,6 +1054,7 @@ export async function loadErpBootstrap(options: {
     listHomeworkRecords(),
     listTimetableSlots(),
     listAcademicCalendars(),
+    getIdCardData(),
   ]);
 
   return {
@@ -1038,6 +1073,7 @@ export async function loadErpBootstrap(options: {
     homework,
     timetable,
     academicCalendars,
+    idCards,
   };
 }
 

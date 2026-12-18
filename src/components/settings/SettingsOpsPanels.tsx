@@ -549,12 +549,24 @@ export const SettingsOpsPanels: React.FC<OpsPanelsProps> = ({
               onChange={(v) => onPatchSection('certificate', { idCardEmergencyPhone: v })}
             />
           </div>
-          <ToggleSwitch
-            label="Print Student Blood Group on ID Card"
-            checked={c.idCardShowBloodGroup}
-            disabled={dis}
-            onChange={(v) => onPatchSection('certificate', { idCardShowBloodGroup: v })}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <ToggleSwitch
+              label="Print Student Blood Group on ID Card"
+              checked={c.idCardShowBloodGroup}
+              disabled={dis}
+              onChange={(v) => onPatchSection('certificate', { idCardShowBloodGroup: v })}
+            />
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('id-cards')}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open Student &amp; Teacher ID Card Studio
+              </button>
+            )}
+          </div>
         </SettingsCard>
       </div>
     );

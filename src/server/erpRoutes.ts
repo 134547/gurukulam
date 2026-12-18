@@ -96,6 +96,7 @@ import {
   deleteTimetableSlot,
   generateNextEmployeeId,
   getHostelData,
+  getIdCardData,
   getSchoolFeeData,
   getStaffById,
   getStaffByUsername,
@@ -109,6 +110,7 @@ import {
   listTimetableSlots,
   mirrorHostelAllocationToSql,
   mutateHostelData,
+  mutateIdCardData,
   mutateSchoolFeeData,
   recordHostelFeePaymentRepo,
   runAutomaticHostelBilling,
@@ -123,6 +125,8 @@ import {
   upsertRoleDefinition,
   upsertTimetableSlot,
 } from '../db/erpRepo.ts';
+import type { IdCardModuleData, IdCardPersonProfile, IdCardTemplateConfig } from '../types/idCard.ts';
+import { sanitizeIdCardData } from '../types/idCard.ts';
 import {
   CALENDAR_EVENT_CATEGORIES,
   generateDefaultCalendarSession,
@@ -4466,6 +4470,142 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         return;
       }
       sendRouteError(res, 'POST /api/academic-calendar/session/:sessionId/sync-exams', err);
+    }
+  });
+
+  // ============================================================================
+  // STUDENT & TEACHER ID CARDS STUDIO ENDPOINTS
+  // ============================================================================
+
+  const canManageIdCards = (user: AuthUser): boolean =>
+    user.role === 'super_admin' ||
+    Boolean(user.isDirectorOrPrincipal) ||
+    isSuperDesignation(user.designation) ||
+    hasUserPermission(user, 'manage_students') ||
+    hasUserPermission(user, 'manage_teachers') ||
+    hasUserPermission(user, 'manage_school') ||
+    hasUserPermission(user, 'manage_exams') ||
+    hasUserPermission(user, 'manage_hostel');
+
+  app.get('/api/id-cards', requireAuth, async (_req: AuthedErpRequest, res) => {
+    try {
+      const data = await getIdCardData();
+      res.json(data);
+    } catch (err) {
+      sendRouteError(res, 'GET /api/id-cards', err);
+    }
+  });
+
+  app.put('/api/id-cards/config', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageIdCards(actor)) {
+        res.status(403).json({ error: 'Only authorized administrators can update ID card template settings.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const principalSig =
+        body.principalSignatureDataUrl !== undefined
+          ? body.principalSignatureDataUrl === ''
+            ? ''
+            : sanitizeImageDataUrl(body.principalSignatureDataUrl)
+          : undefined;
+
+      const updated = await mutateIdCardData((current) => {
+        const mergedConfig: IdCardTemplateConfig = {
+          ...current.config,
+          ...body,
+          principalSignatureDataUrl:
+            principalSig !== undefined ? principalSig : current.config.principalSignatureDataUrl,
+        };
+        const next: IdCardModuleData = sanitizeIdCardData({
+          config: mergedConfig,
+          profiles: current.profiles,
+        });
+        return { next, result: next };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Updated ID Card Template',
+        'ID Cards',
+        `Updated school header, contact, and layout configuration for Student & Teacher ID Cards.`
+      );
+      res.json(updated);
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/id-cards/config', err);
+    }
+  });
+
+  app.put('/api/id-cards/profile/:profileKey', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageIdCards(actor)) {
+        res.status(403).json({ error: 'Only authorized staff can update ID card profiles.' });
+        return;
+      }
+      const profileKey = sanitizeStr(String(req.params.profileKey || ''), 120);
+      if (!profileKey || (!profileKey.startsWith('student:') && !profileKey.startsWith('teacher:'))) {
+        res.status(400).json({ error: 'Invalid ID card profile key.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const photoCandidate =
+        body.photoDataUrl !== undefined
+          ? body.photoDataUrl === ''
+            ? ''
+            : sanitizeImageDataUrl(body.photoDataUrl)
+          : undefined;
+
+      const saved = await mutateIdCardData((current) => {
+        const prev = current.profiles[profileKey] || { key: profileKey };
+        const nextProfile: IdCardPersonProfile = {
+          ...prev,
+          key: profileKey,
+          photoDataUrl: photoCandidate !== undefined ? photoCandidate : prev.photoDataUrl,
+          dob: body.dob !== undefined ? sanitizeStr(String(body.dob), 30) : prev.dob,
+          address: body.address !== undefined ? sanitizeStr(String(body.address), 220) : prev.address,
+          bloodGroup:
+            body.bloodGroup !== undefined ? sanitizeStr(String(body.bloodGroup), 12) : prev.bloodGroup,
+          employeeCode:
+            body.employeeCode !== undefined ? sanitizeStr(String(body.employeeCode), 30) : prev.employeeCode,
+          customPhone:
+            body.customPhone !== undefined ? sanitizeStr(String(body.customPhone), 30) : prev.customPhone,
+          updatedAt: nowLabel(),
+        };
+        const next: IdCardModuleData = sanitizeIdCardData({
+          config: current.config,
+          profiles: {
+            ...current.profiles,
+            [profileKey]: nextProfile,
+          },
+        });
+        return { next, result: { profile: nextProfile, data: next } };
+      });
+
+      // Also sync uploaded teacher photo into Teachers directory if photo was updated
+      if (profileKey.startsWith('teacher:') && photoCandidate !== undefined) {
+        const teacherId = profileKey.slice('teacher:'.length);
+        try {
+          const allTeachers = await listTeachers();
+          const matched = allTeachers.find((t) => t.id === teacherId);
+          if (matched) {
+            await upsertTeacher({ ...matched, photoDataUrl: photoCandidate });
+          }
+        } catch {
+          // non-blocking photo mirror
+        }
+      }
+
+      await appendActivityLog(
+        actor.name,
+        'Updated ID Card Profile',
+        'ID Cards',
+        `Updated photo/profile details for ${profileKey}.`
+      );
+      res.json(saved);
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/id-cards/profile/:profileKey', err);
     }
   });
 }

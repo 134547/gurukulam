@@ -52,6 +52,11 @@ import type {
   AcademicCalendarEvent,
   AcademicCalendarSession,
 } from '../types/academicCalendar';
+import type {
+  IdCardModuleData,
+  IdCardPersonProfile,
+  IdCardTemplateConfig,
+} from '../types/idCard';
 
 function buildErpHttpFallbackError(status: number, url: string, rawText: string): string {
   console.error(`[ERP API Error] ${status} on ${url}:`, rawText.slice(0, 300));
@@ -927,4 +932,30 @@ export function syncPortalExamsToCalendarApi(sessionId: string): Promise<{
     body: JSON.stringify({}),
   });
 }
+
+// ---------- STUDENT & TEACHER ID CARDS STUDIO ----------
+
+export function fetchIdCardsApi(): Promise<IdCardModuleData> {
+  return erpRequest('/api/id-cards');
+}
+
+export function saveIdCardConfigApi(
+  config: Partial<IdCardTemplateConfig>
+): Promise<IdCardModuleData> {
+  return erpRequest('/api/id-cards/config', {
+    method: 'PUT',
+    body: JSON.stringify(config),
+  });
+}
+
+export function saveIdCardProfileApi(
+  profileKey: string,
+  profile: Partial<Omit<IdCardPersonProfile, 'key' | 'updatedAt'>>
+): Promise<{ profile: IdCardPersonProfile; data: IdCardModuleData }> {
+  return erpRequest(`/api/id-cards/profile/${encodeURIComponent(profileKey)}`, {
+    method: 'PUT',
+    body: JSON.stringify(profile),
+  });
+}
+
 

@@ -16,6 +16,7 @@ import {
   Crown,
   FileSpreadsheet,
   GraduationCap,
+  IdCard,
   IndianRupee,
   KeyRound,
   LayoutDashboard,
@@ -88,6 +89,7 @@ import { SettingsDashboardView } from './components/SettingsDashboardView';
 import { ReportsAnalyticsView } from './components/ReportsAnalyticsView';
 import { RankHoldersView } from './components/RankHoldersView';
 import { CertificatesView } from './components/CertificatesView';
+import { IdCardsView } from './components/IdCardsView';
 import { SyllabusView } from './components/SyllabusView';
 import { RolesPermissionsView } from './components/RolesPermissionsView';
 import { ApprovalsCenterView } from './components/ApprovalsCenterView';
@@ -283,6 +285,14 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     icon: Medal,
     canAccess: (u) =>
       isUserSuper(u) || hasAnyPermission(u, ['manage_exams', 'manage_students']),
+  },
+  {
+    id: 'id-cards',
+    label: 'ID Cards',
+    icon: IdCard,
+    canAccess: (u) =>
+      isUserSuper(u) ||
+      hasAnyPermission(u, ['manage_students', 'manage_teachers', 'manage_school', 'manage_exams', 'manage_hostel']),
   },
   {
     id: 'upload',
@@ -1190,6 +1200,21 @@ function SchoolPortalApp() {
                 portalSettings={portalSettings}
                 initialStudentSearch={certJumpTarget?.studentName}
                 initialClassName={certJumpTarget?.className}
+              />
+            )}
+
+          {activeTab === 'id-cards' &&
+            (isSuperAdmin ||
+              hasAnyPermission(authUser, ['manage_students', 'manage_teachers', 'manage_school', 'manage_exams', 'manage_hostel'])) && (
+              <IdCardsView
+                authUser={authUser}
+                students={students}
+                teachers={teachers}
+                classes={classes}
+                settings={settings}
+                portalSettings={portalSettings}
+                erp={erp}
+                onRefreshData={refreshData}
               />
             )}
 

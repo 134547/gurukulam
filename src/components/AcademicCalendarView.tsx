@@ -319,10 +319,11 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
 
     setExportingPdf(true);
     try {
+      // Exact A3 Portrait: 11.693" wide x 16.535" tall (297mm x 420mm)
       const doc = new jsPDF({
-        orientation: 'landscape',
+        orientation: 'portrait',
         unit: 'mm',
-        format: 'a3',
+        format: [297, 420],
       });
       const pageW = doc.internal.pageSize.getWidth();
       const pageH = doc.internal.pageSize.getHeight();
@@ -331,7 +332,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
       const availH = pageH - margin * 2;
 
       for (let i = 0; i < targets.length; i += 1) {
-        if (i > 0) doc.addPage('a3', 'landscape');
+        if (i > 0) doc.addPage([297, 420], 'portrait');
         const el = targets[i];
         el.classList.add('a3-capture-mode');
         let dataUrl = '';
@@ -354,13 +355,13 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         doc.addImage(dataUrl, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
       }
 
-      const fileSlug = `SVN_Gurukulam_Academic_Calendar_${activeSession.sessionLabel.replace(/[^a-zA-Z0-9_-]/g, '_')}_A3.pdf`;
+      const fileSlug = `SVN_Gurukulam_Academic_Calendar_${activeSession.sessionLabel.replace(/[^a-zA-Z0-9_-]/g, '_')}_A3_Portrait.pdf`;
       doc.save(fileSlug);
-      notify('ok', `Saved A3 Landscape PDF (${fileSlug}).`);
+      notify('ok', `Saved A3 Portrait PDF (11.693" × 16.535" · ${fileSlug}).`);
     } catch (err) {
       notify(
         'err',
-        err instanceof Error ? err.message : 'PDF generation failed. You can also use Print -> Save as PDF (A3 Landscape).'
+        err instanceof Error ? err.message : 'PDF generation failed. You can also use Print -> Save as PDF (A3 Portrait).'
       );
     } finally {
       setExportingPdf(false);
@@ -386,7 +387,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               {activeSession.schoolTitle}
             </h2>
             <p className="text-xs text-slate-600">
-              Manage school &amp; hostel events, examinations, PTMs, holidays, semester working days, and print or save all 12 months in A3 Landscape.
+              Manage school &amp; hostel events, examinations, PTMs, holidays, semester working days, and print or save all 12 months in A3 Portrait (11.693&quot; × 16.535&quot;).
             </p>
           </div>
 
@@ -539,7 +540,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                4×3 Wall Sheet (A3)
+                3×4 Wall Sheet (A3)
               </button>
               <button
                 type="button"
@@ -643,8 +644,11 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
           {/* Bottom Save / Print / Save PDF Bar */}
           <div className="no-print bg-white border border-slate-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs font-semibold text-slate-600">
-              Paper Size: <span className="font-extrabold text-[#0f172a]">A3 Landscape (420mm × 297mm)</span> ·{' '}
-              <span className="tabular-nums">All 12 Months ({activeSession.sessionLabel})</span>
+              Paper Size:{' '}
+              <span className="font-extrabold text-[#0f172a]">
+                A3 Portrait (11.693&quot; × 16.535&quot; / 297mm × 420mm)
+              </span>{' '}
+              · <span className="tabular-nums">All 12 Months ({activeSession.sessionLabel})</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {canEdit && (

@@ -10,6 +10,7 @@ import type {
 } from './hostelFee.ts';
 import type { SchoolFeeModuleData } from './schoolFee.ts';
 import type { AcademicCalendarSession } from './academicCalendar.ts';
+import type { IdCardModuleData } from './idCard.ts';
 
 export type PermissionKey =
   | 'view'
@@ -830,6 +831,7 @@ export interface ErpBootstrapPayload {
   homework: HomeworkRecord[];
   timetable: TimetableSlot[];
   academicCalendars?: AcademicCalendarSession[];
+  idCards?: IdCardModuleData;
 }
 
 export function isSuperDesignation(designation?: string): boolean {
