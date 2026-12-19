@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Copy,
   History,
   MessageCircle,
   MessageSquareText,
@@ -16,11 +17,18 @@ import {
   X,
 } from 'lucide-react';
 import type { AutoSmsDispatchLog, AutoSmsDueCandidate } from '../types/erp';
-import { buildWhatsAppUrl, fmtDateShortOrDash } from '../utils/smsUiHelpers';
+import {
+  buildPhoneSmsHref,
+  buildWhatsAppUrl,
+  fmtDateShortOrDash,
+  isMobileSmsCapableDevice,
+  normalizePhoneForSms,
+} from '../utils/smsUiHelpers';
 import {
   fetchAutoSmsOverviewApi,
   runAutoMonthlySmsApi,
   sendManualFeeSmsApi,
+  switchSmsProviderToTwilioApi,
   type AutoSmsOverviewResponse,
 } from '../services/erpApiClient';
 
@@ -36,7 +44,14 @@ function fmtRupees(val: number): string {
   return `₹${Math.round(Number(val) || 0).toLocaleString('en-IN')}`;
 }
 
-function statusPillClasses(status?: string): string {
+function statusPillClasses(status?: string, providerStatus?: string): string {
+  const p = (providerStatus || '').toLowerCase();
+  if (status === 'Failed' || p === 'failed' || p === 'undelivered' || p === 'canceled') {
+    return 'bg-rose-100 text-rose-800 border-rose-200';
+  }
+  if (status === 'Sent' && p === 'delivered') {
+    return 'bg-emerald-100 text-emerald-900 border-emerald-300';
+  }
   switch (status) {
     case 'Sent':
       return 'bg-emerald-100 text-emerald-800 border-emerald-200';
@@ -59,8 +74,15 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [runningAuto, setRunningAuto] = useState(false);
   const [sendingManual, setSendingManual] = useState(false);
+  const [switchingProvider, setSwitchingProvider] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [desktopSmsFallback, setDesktopSmsFallback] = useState<{
+    phone: string;
+    message: string;
+    copied: boolean;
+  } | null>(null);
 
   const [scopeFilter, setScopeFilter] = useState<'all' | 'School' | 'Hostel'>(defaultScope);
   const [subTab, setSubTab] = useState<PanelSubTab>('due');
@@ -69,6 +91,7 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
   // Modal state for reviewing/editing manual SMS before sending
   const [composeTarget, setComposeTarget] = useState<AutoSmsDueCandidate | null>(null);
   const [composePhone, setComposePhone] = useState('');
+  const [composePhoneError, setComposePhoneError] = useState<string | null>(null);
   const [composeMessage, setComposeMessage] = useState('');
 
   const loadOverview = useCallback(async () => {
@@ -88,24 +111,108 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
     void loadOverview();
   }, [loadOverview]);
 
+  const handleOpenPhoneSmsApp = (rawPhone: string, message: string) => {
+    setError(null);
+    setWarning(null);
+    setNotice(null);
+    const parsed = normalizePhoneForSms(rawPhone);
+    if (!parsed.valid) {
+      const msg =
+        parsed.error || 'Enter a valid international phone number (e.g. +919876543210) first.';
+      if (composeTarget) {
+        setComposePhoneError(msg);
+      } else {
+        setError(msg);
+      }
+      return;
+    }
+    if (composeTarget) {
+      setComposePhoneError(null);
+    }
+
+    if (!isMobileSmsCapableDevice()) {
+      setDesktopSmsFallback({
+        phone: parsed.e164,
+        message: message.trim(),
+        copied: false,
+      });
+      setWarning(
+        `Desktop browser cannot open the phone SMS app directly for ${parsed.e164}. Open this page on a mobile phone, copy the message below, or use "Send via Gateway / Queue".`
+      );
+      return;
+    }
+
+    const href = buildPhoneSmsHref(parsed.e164, message);
+    if (!href) {
+      setError('Unable to build SMS link for this phone number.');
+      return;
+    }
+    setDesktopSmsFallback(null);
+    setNotice(`Opening default phone SMS app for ${parsed.e164}...`);
+    const link = document.createElement('a');
+    link.href = href;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleCopyFallbackText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDesktopSmsFallback((prev) => (prev ? { ...prev, copied: true } : prev));
+    } catch {
+      setWarning('Copy blocked by browser permissions. Please select and copy the message text manually.');
+    }
+  };
+
+  const handleSwitchToTwilio = async () => {
+    setSwitchingProvider(true);
+    setError(null);
+    setWarning(null);
+    setNotice(null);
+    try {
+      const res = await switchSmsProviderToTwilioApi();
+      setOverview(res.overview);
+      setNotice('SMS Provider switched to Twilio and enabled! You can now send live SMS.');
+      if (onAfterAction) await onAfterAction();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to switch SMS provider to Twilio.');
+    } finally {
+      setSwitchingProvider(false);
+    }
+  };
+
   const handleRunAutoNow = async () => {
     setRunningAuto(true);
     setError(null);
+    setWarning(null);
     setNotice(null);
     try {
       const res = await runAutoMonthlySmsApi();
       setOverview(res.overview);
       if (res.processedCount === 0) {
         setNotice(
-          'Checked all active students — no pending 1-month fee SMS was left unsent in today’s window.'
+          'Checked all active students and the SMS queue — no pending messages were left to process.'
         );
       } else {
         const parts: string[] = [];
-        if (res.sentCount > 0) parts.push(`${res.sentCount} SMS Sent`);
+        if (res.sentCount > 0) parts.push(`${res.sentCount} Accepted by Gateway`);
         if (res.queuedCount > 0) parts.push(`${res.queuedCount} Queued (Gateway Off / Key Pending)`);
         if (res.failedCount > 0) parts.push(`${res.failedCount} Failed`);
         if (res.skippedCount > 0) parts.push(`${res.skippedCount} Skipped (No Phone)`);
-        setNotice(`Processed ${res.processedCount} student(s): ${parts.join(', ')}.`);
+        const summaryText = `Processed ${res.processedCount} SMS message(s): ${parts.join(', ')}.`;
+        if (res.failedCount > 0 && res.sentCount === 0) {
+          setError(`${summaryText} Open SMS History to inspect exact error messages.`);
+        } else if (res.failedCount > 0 || res.queuedCount > 0 || res.skippedCount > 0) {
+          setWarning(`${summaryText} Open SMS History to review details.`);
+        } else if (res.overview.gatewayStatus.msg91DltMissing) {
+          setWarning(
+            `${summaryText} Warning: MSG91 DLT setup is incomplete, so Indian carriers may drop the SMS. Switch SMS Provider to Twilio in Settings.`
+          );
+        } else {
+          setNotice(summaryText);
+        }
       }
       if (onAfterAction) await onAfterAction();
     } catch (err) {
@@ -118,20 +225,36 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
   const openCompose = (candidate: AutoSmsDueCandidate) => {
     setComposeTarget(candidate);
     setComposePhone(candidate.phone || '');
+    setComposePhoneError(null);
     setComposeMessage(candidate.messagePreview || '');
   };
 
   const handleConfirmManualSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!composeTarget) return;
+
+    const parsed = normalizePhoneForSms(composePhone);
+    if (!parsed.valid) {
+      setComposePhoneError(
+        parsed.error || 'Enter a valid international phone number (e.g. +919876543210).'
+      );
+      return;
+    }
+    if (!composeMessage.trim()) {
+      setError('SMS message cannot be empty.');
+      return;
+    }
+
+    setComposePhoneError(null);
     setSendingManual(true);
     setError(null);
+    setWarning(null);
     setNotice(null);
     try {
       const res = await sendManualFeeSmsApi({
         studentId: composeTarget.studentId,
         scope: composeTarget.scope,
-        phoneOverride: composePhone.trim(),
+        phoneOverride: parsed.e164,
         message: composeMessage.trim(),
         admissionDate: composeTarget.admissionDate,
         cycleIndex: composeTarget.cycleIndex,
@@ -140,11 +263,31 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
       });
       setOverview(res.overview);
       setComposeTarget(null);
-      setNotice(
-        `SMS for ${res.log.studentName} (${res.log.phone || 'No Phone'}): ${res.log.deliveryStatus}${
-          res.log.errorDetail ? ` — ${res.log.errorDetail}` : ''
-        }`
-      );
+      setDesktopSmsFallback(null);
+
+      const statusText = res.log.providerStatus
+        ? `${res.log.deliveryStatus} (${res.log.providerStatus})`
+        : res.log.deliveryStatus;
+      const msg = `SMS for ${res.log.studentName} (${res.log.phone || parsed.e164}): ${statusText}${
+        res.log.errorDetail ? ` — ${res.log.errorDetail}` : ''
+      }`;
+
+      if (res.log.deliveryStatus === 'Failed') {
+        setError(msg);
+      } else if (
+        res.log.deliveryStatus === 'Queued (Gateway Not Configured)' ||
+        res.log.deliveryStatus === 'Skipped (No Phone)' ||
+        Boolean(res.log.errorDetail)
+      ) {
+        setWarning(msg);
+      } else {
+        setNotice(
+          res.log.provider === 'Twilio'
+            ? `${msg}. Live delivery status will update automatically via webhook.`
+            : msg
+        );
+      }
+
       if (onAfterAction) await onAfterAction();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send SMS.');
@@ -212,6 +355,10 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
       dueCount: dueList.length,
       upcomingCount: upList.length,
       sentCount: logList.filter((l) => l.deliveryStatus === 'Sent').length,
+      deliveredCount: logList.filter(
+        (l) => l.deliveryStatus === 'Sent' && (l.providerStatus || '').toLowerCase() === 'delivered'
+      ).length,
+      failedCount: logList.filter((l) => l.deliveryStatus === 'Failed').length,
       queuedCount: logList.filter((l) => l.deliveryStatus === 'Queued (Gateway Not Configured)').length,
     };
   }, [overview, scopeFilter]);
@@ -281,29 +428,107 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
       </div>
 
       {/* Gateway Setup Advisory */}
-      {gw && (!gw.smsEnabled || !gw.gatewayConfigured) && (
-        <div className="rounded-xl bg-amber-50/90 border border-amber-200 p-3.5 flex items-start gap-2.5 text-xs text-amber-950">
-          <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <div className="font-bold">
-              {!gw.smsEnabled
-                ? 'SMS Gateway is currently OFF in Settings -> Notification Settings.'
-                : `Server SMS Gateway key missing for ${gw.provider}.`}
+      {gw && (!gw.smsEnabled || !gw.gatewayConfigured || gw.msg91DltMissing) && (
+        <div className="rounded-xl bg-amber-50/90 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-bold">
+                {!gw.smsEnabled
+                  ? 'SMS Gateway is currently OFF in Settings -> Notification Settings.'
+                  : gw.msg91DltMissing
+                    ? `MSG91 DLT Setup Incomplete${gw.twilioConfigured ? ' — Twilio is ready on server!' : ''}`
+                    : `Server SMS Gateway key missing for ${gw.provider}.`}
+              </div>
+              <p className="text-amber-900/90">
+                {!gw.smsEnabled
+                  ? 'Auto scheduler abhi eligible students ka reminder Outbox me queue karega. Live carrier SMS bhejne ke liye Settings -> Notification Settings me "SMS Gateway" ON karein'
+                  : gw.missingEnvHint}{' '}
+                {!gw.msg91DltMissing &&
+                  'Tab tak har student ke liye direct Phone SMS & WhatsApp Send button niche available hai.'}
+              </p>
             </div>
-            <p className="text-amber-900/90">
-              {!gw.smsEnabled
-                ? 'Auto scheduler abhi eligible students ka reminder Outbox me queue karega. Live carrier SMS bhejne ke liye Settings -> Notification Settings me "SMS Gateway" ON karein'
-                : gw.missingEnvHint}{' '}
-              Tab tak har student ke liye direct Phone SMS & WhatsApp Send button niche available hai.
-            </p>
           </div>
+          {gw.msg91DltMissing && gw.twilioConfigured && (
+            <button
+              type="button"
+              onClick={() => void handleSwitchToTwilio()}
+              disabled={switchingProvider}
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0b245b] px-4 py-2 text-xs font-bold text-white hover:bg-[#081b45] disabled:opacity-50 cursor-pointer shadow-xs"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#e5a91f]" />
+              {switchingProvider ? 'Switching...' : 'Switch to Twilio Now'}
+            </button>
+          )}
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 flex items-center gap-2 text-xs font-semibold text-rose-800">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 flex items-start justify-between gap-2 text-xs font-semibold text-rose-800">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="p-1 rounded hover:bg-rose-100 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {warning && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs font-semibold text-amber-950">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <span>{warning}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setWarning(null);
+                setDesktopSmsFallback(null);
+              }}
+              className="p-1 rounded hover:bg-amber-100 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {desktopSmsFallback && (
+            <div className="rounded-lg bg-white/90 border border-amber-200 p-2.5 space-y-1.5 font-normal">
+              <div className="text-[11px] font-bold text-slate-700">
+                Number: <span className="font-mono-num">{desktopSmsFallback.phone}</span>
+              </div>
+              <div className="text-[11px] text-slate-700 break-words">
+                {desktopSmsFallback.message}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyFallbackText(
+                      `${desktopSmsFallback.phone}\n${desktopSmsFallback.message}`
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0b245b] text-white px-2.5 py-1 text-[11px] font-bold hover:bg-[#081b45] cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  {desktopSmsFallback.copied ? 'Copied!' : 'Copy Number & Message'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyFallbackText(desktopSmsFallback.message)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white text-slate-700 px-2.5 py-1 text-[11px] font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  Copy Message Only
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -336,14 +561,34 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
           <div className="text-[11px] text-slate-500">Month completing soon</div>
         </div>
         <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3">
-          <div className="text-[11px] font-bold text-emerald-700 uppercase">SMS Sent</div>
+          <div className="text-[11px] font-bold text-emerald-700 uppercase">Accepted by Gateway</div>
           <div className="text-xl font-black text-emerald-800 mt-0.5">{counts.sentCount}</div>
-          <div className="text-[11px] text-emerald-700">Delivered via gateway</div>
+          <div className="text-[11px] text-emerald-700">
+            {counts.deliveredCount > 0
+              ? `${counts.deliveredCount} confirmed delivered`
+              : counts.failedCount > 0
+                ? `${counts.failedCount} failed (check history)`
+                : 'Check status in SMS History'}
+          </div>
         </div>
-        <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3">
-          <div className="text-[11px] font-bold text-amber-800 uppercase">Queued (Outbox)</div>
-          <div className="text-xl font-black text-amber-900 mt-0.5">{counts.queuedCount}</div>
-          <div className="text-[11px] text-amber-800">Ready for gateway or manual SMS</div>
+        <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 flex flex-col justify-between">
+          <div>
+            <div className="text-[11px] font-bold text-amber-800 uppercase">Queued (Outbox)</div>
+            <div className="text-xl font-black text-amber-900 mt-0.5">{counts.queuedCount}</div>
+          </div>
+          {counts.queuedCount > 0 && isLiveGateway ? (
+            <button
+              type="button"
+              onClick={() => void handleRunAutoNow()}
+              disabled={runningAuto || loading}
+              className="mt-1 inline-flex items-center justify-center gap-1 rounded-lg bg-amber-700 text-white px-2 py-1 text-[10px] font-bold hover:bg-amber-800 disabled:opacity-50 cursor-pointer"
+            >
+              <Send className="w-3 h-3" />
+              {runningAuto ? 'Processing...' : 'Process Queue Now'}
+            </button>
+          ) : (
+            <div className="text-[11px] text-amber-800">Ready for gateway or manual SMS</div>
+          )}
         </div>
       </div>
 
@@ -435,9 +680,6 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {filteredDue.map((c) => {
                   const waUrl = buildWhatsAppUrl(c.phone, c.messagePreview);
-                  const smsHref = c.phone
-                    ? `sms:${c.phone.replace(/[^\d+]/g, '')}?body=${encodeURIComponent(c.messagePreview)}`
-                    : '';
                   return (
                     <tr key={c.uniqueKey} className="hover:bg-slate-50/70">
                       <td className="py-2.5 px-3">
@@ -520,14 +762,15 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
                             <Send className="w-3 h-3" />
                             Send SMS
                           </button>
-                          {smsHref && (
-                            <a
-                              href={smsHref}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white text-slate-700 px-2 py-1 text-[11px] font-semibold hover:bg-slate-50"
+                          {c.phone && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPhoneSmsApp(c.phone, c.messagePreview)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white text-slate-700 px-2 py-1 text-[11px] font-semibold hover:bg-slate-50 cursor-pointer"
                               title="Open Phone SMS App"
                             >
                               <Phone className="w-3 h-3" />
-                            </a>
+                            </button>
                           )}
                           {waUrl && (
                             <a
@@ -633,16 +876,20 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusPillClasses(
-                    log.deliveryStatus
+                    log.deliveryStatus,
+                    log.providerStatus
                   )}`}
                 >
-                  {log.deliveryStatus}
+                  {log.providerStatus
+                    ? `${log.deliveryStatus} (${log.providerStatus})`
+                    : log.deliveryStatus}
                 </span>
               </div>
               <p className="text-slate-700">{log.message}</p>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                 <span>
                   Phone: {log.phone || 'None'} • Provider: {log.provider} • Trigger: {log.triggerType} ({log.triggeredBy})
+                  {log.providerErrorCode ? ` • Error Code: ${log.providerErrorCode}` : ''}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <CalendarClock className="w-3 h-3" />
@@ -683,14 +930,30 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
             </div>
             <div className="p-5 space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Parent / Student Mobile Number</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Parent / Student Mobile Number
+                </label>
                 <input
                   type="text"
                   value={composePhone}
-                  onChange={(e) => setComposePhone(e.target.value)}
-                  placeholder="10-digit mobile number"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono-num"
+                  onChange={(e) => {
+                    setComposePhone(e.target.value);
+                    if (composePhoneError) setComposePhoneError(null);
+                  }}
+                  placeholder="+919876543210 or 10-digit mobile number"
+                  className={`w-full rounded-xl border px-3 py-2 font-mono-num ${
+                    composePhoneError ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                  }`}
                 />
+                {composePhoneError ? (
+                  <p className="mt-1 text-[11px] font-semibold text-rose-700">
+                    {composePhoneError}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Use international E.164 format (e.g. +919876543210) or a 10-digit Indian mobile number.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">SMS Message</label>
@@ -701,18 +964,51 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
                   className="w-full rounded-xl border border-slate-300 px-3 py-2"
                 />
               </div>
+              {desktopSmsFallback && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-[11px] text-amber-950">
+                  <div className="font-bold">
+                    Desktop browser cannot open the phone SMS app directly for{' '}
+                    <span className="font-mono-num">{desktopSmsFallback.phone}</span>.
+                  </div>
+                  <p className="text-amber-900/90">
+                    Open this page on a mobile phone, copy the message below, or use{' '}
+                    <strong>Send via Gateway / Queue</strong>.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyFallbackText(
+                          `${desktopSmsFallback.phone}\n${desktopSmsFallback.message}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0b245b] text-white px-2.5 py-1 font-bold hover:bg-[#081b45] cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      {desktopSmsFallback.copied ? 'Copied!' : 'Copy Number & Message'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyFallbackText(desktopSmsFallback.message)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white text-slate-700 px-2.5 py-1 font-bold hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      Copy Message Only
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <div className="flex items-center gap-1.5">
                   {composePhone.trim() && (
-                    <a
-                      href={`sms:${composePhone.replace(/[^\d+]/g, '')}?body=${encodeURIComponent(
-                        composeMessage
-                      )}`}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+                    <button
+                      type="button"
+                      onClick={() => handleOpenPhoneSmsApp(composePhone, composeMessage)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       Phone SMS App
-                    </a>
+                    </button>
                   )}
                   {buildWhatsAppUrl(composePhone, composeMessage) && (
                     <a
@@ -736,11 +1032,13 @@ export const AutoMonthlySmsPanel: React.FC<AutoMonthlySmsPanelProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={sendingManual || !composeMessage.trim()}
+                    disabled={sendingManual || !composeMessage.trim() || !composePhone.trim()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b245b] px-4 py-2 font-bold text-white hover:bg-[#081b45] disabled:opacity-50 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    {sendingManual ? 'Dispatching...' : 'Send via Gateway / Queue'}
+                    {sendingManual
+                      ? `Sending via ${gw?.provider || 'Gateway'}...`
+                      : 'Send via Gateway / Queue'}
                   </button>
                 </div>
               </div>

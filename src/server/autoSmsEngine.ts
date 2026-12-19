@@ -517,6 +517,71 @@ export async function runAutomaticMonthlySms(
       }
     }
 
+    // Drain any older or manually-queued SMS entries left in 'Queued (Gateway Not Configured)'
+    if (gatewayLive) {
+      const sentKeys = new Set(
+        overview.logs.filter((l) => l.deliveryStatus === 'Sent').map((l) => l.uniqueKey)
+      );
+      const handledKeys = new Set(newLogs.map((l) => l.uniqueKey));
+      const pendingQueuedLogs = overview.logs
+        .filter(
+          (l) =>
+            l.deliveryStatus === 'Queued (Gateway Not Configured)' &&
+            l.triggerType !== 'Test SMS' &&
+            !sentKeys.has(l.uniqueKey) &&
+            !handledKeys.has(l.uniqueKey)
+        )
+        .slice(0, 50);
+
+      for (const queued of pendingQueuedLogs) {
+        handledKeys.add(queued.uniqueKey);
+        const dispatch = await dispatchSmsViaGateway({
+          phone: queued.phone,
+          message: queued.message,
+          notification,
+          studentName: queued.studentName,
+          schoolName,
+        });
+
+        const updatedLog: AutoSmsDispatchLog = {
+          ...queued,
+          id: makeSafeId('sms'),
+          provider: overview.gatewayStatus.provider,
+          deliveryStatus: dispatch.deliveryStatus,
+          providerMessageId: dispatch.providerMessageId,
+          providerStatus: dispatch.providerStatus,
+          errorDetail: dispatch.errorDetail,
+          triggerType: queued.triggerType === 'Manual Send' ? 'Manual Send' : triggerType,
+          triggeredBy,
+          sentAt: nowLabel(),
+          sentAtIso: new Date().toISOString(),
+        };
+        newLogs.push(updatedLog);
+
+        if (queued.scope === 'Hostel') {
+          hostelRemindersToAdd.push({
+            id: makeSafeId('hrem'),
+            studentId: queued.studentId,
+            studentName: queued.studentName,
+            phone: queued.phone,
+            channel: queued.triggerType === 'Manual Send' ? 'Manual SMS' : 'Auto Monthly SMS',
+            deliveryStatus:
+              dispatch.deliveryStatus === 'Sent'
+                ? 'SMS Sent'
+                : dispatch.deliveryStatus === 'Failed'
+                  ? 'SMS Failed'
+                  : 'Queued (Gateway Not Configured)',
+            pendingAmount: queued.dueAmount,
+            feeMonth: `Month ${queued.cycleIndex} (${formatReadableShortDate(queued.cycleCompletionDate)})`,
+            dueDate: queued.cycleCompletionDate,
+            message: queued.message,
+            sentBy: triggeredBy,
+            sentAt: nowLabel(),
+          });
+        }
+      }
+    }
+
     let finalLogs = overview.logs;
     if (newLogs.length > 0) {
       finalLogs = await mutateSmsDispatchLogs((cur) => {

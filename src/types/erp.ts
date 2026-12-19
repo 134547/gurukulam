@@ -854,6 +854,8 @@ export interface SmsGatewayPublicStatus {
   senderId: string;
   gatewayConfigured: boolean;
   statusCallbackConfigured?: boolean;
+  twilioConfigured?: boolean;
+  msg91DltMissing?: boolean;
   missingEnvHint: string;
 }
 

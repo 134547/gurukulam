@@ -843,6 +843,16 @@ export function sendTestSmsApi(payload: {
   });
 }
 
+export function switchSmsProviderToTwilioApi(): Promise<{
+  ok: boolean;
+  overview: AutoSmsOverviewResponse;
+}> {
+  return erpRequest('/api/sms/switch-to-twilio', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
 // ---------- ANNUAL SCHOOL ACADEMIC CALENDAR ----------
 
 export function fetchAcademicCalendarsApi(): Promise<{

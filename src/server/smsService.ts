@@ -17,33 +17,48 @@ export function normalizeSmsPhone(rawPhone: string): {
   e164NoPlus: string;
   e164: string;
 } {
-  let digits = String(rawPhone || '').replace(/\D/g, '');
+  const raw = String(rawPhone || '').trim();
+  if (!raw || /[A-Za-z]/.test(raw)) {
+    return { valid: false, digits10: '', e164NoPlus: '', e164: '' };
+  }
+  const compact = raw.replace(/[\s().-]/g, '');
+  if (compact.startsWith('+')) {
+    const rest = compact.slice(1);
+    if (!/^[1-9]\d{7,14}$/.test(rest) || /^(\d)\1+$/.test(rest)) {
+      return { valid: false, digits10: '', e164NoPlus: '', e164: '' };
+    }
+    if (rest.length === 12 && rest.startsWith('91')) {
+      const local = rest.slice(2);
+      if (/^(\d)\1{9}$/.test(local)) {
+        return { valid: false, digits10: '', e164NoPlus: '', e164: '' };
+      }
+      return { valid: true, digits10: local, e164NoPlus: rest, e164: `+${rest}` };
+    }
+    return { valid: true, digits10: rest.slice(-10), e164NoPlus: rest, e164: `+${rest}` };
+  }
+
+  let digits = compact.replace(/\D/g, '');
+  if (compact !== digits) {
+    return { valid: false, digits10: '', e164NoPlus: '', e164: '' };
+  }
   if (digits.length === 11 && digits.startsWith('0')) {
     digits = digits.slice(1);
   }
   if (digits.length === 10) {
-    return {
-      valid: /^[6-9]\d{9}$/.test(digits) || /^\d{10}$/.test(digits),
-      digits10: digits,
-      e164NoPlus: `91${digits}`,
-      e164: `+91${digits}`,
-    };
+    const ok = /^[1-9]\d{9}$/.test(digits) && !/^(\d)\1{9}$/.test(digits);
+    return ok
+      ? { valid: true, digits10: digits, e164NoPlus: `91${digits}`, e164: `+91${digits}` }
+      : { valid: false, digits10: '', e164NoPlus: '', e164: '' };
   }
   if (digits.length === 12 && digits.startsWith('91')) {
-    return {
-      valid: true,
-      digits10: digits.slice(2),
-      e164NoPlus: digits,
-      e164: `+${digits}`,
-    };
+    const local = digits.slice(2);
+    if (/^(\d)\1{9}$/.test(local)) {
+      return { valid: false, digits10: '', e164NoPlus: '', e164: '' };
+    }
+    return { valid: true, digits10: local, e164NoPlus: digits, e164: `+${digits}` };
   }
-  if (digits.length >= 10 && digits.length <= 15) {
-    return {
-      valid: true,
-      digits10: digits.slice(-10),
-      e164NoPlus: digits,
-      e164: `+${digits}`,
-    };
+  if (/^[1-9]\d{10,14}$/.test(digits) && !/^(\d)\1+$/.test(digits)) {
+    return { valid: true, digits10: digits.slice(-10), e164NoPlus: digits, e164: `+${digits}` };
   }
   return { valid: false, digits10: '', e164NoPlus: '', e164: '' };
 }
@@ -102,12 +117,17 @@ export function getSmsGatewayStatus(notification: NotificationSettings): SmsGate
   const twilioSid = cleanEnvStr(process.env.TWILIO_ACCOUNT_SID);
   const twilioToken = cleanEnvStr(process.env.TWILIO_AUTH_TOKEN);
   const twilioFrom = cleanEnvStr(process.env.TWILIO_FROM_NUMBER);
+  const twilioConfigured = Boolean(twilioSid && twilioToken && twilioFrom);
+  const dltTemplateId = (notification.dltTemplateId || '').trim();
+  const cleanSender = (notification.smsSenderId || '').replace(/[^A-Za-z0-9]/g, '');
+  const msg91DltMissing =
+    provider === 'MSG91' && (!dltTemplateId || cleanSender.length !== 6);
 
   let gatewayConfigured = false;
   let missingEnvHint = '';
 
   if (provider === 'Twilio') {
-    gatewayConfigured = Boolean(twilioSid && twilioToken && twilioFrom);
+    gatewayConfigured = twilioConfigured;
     if (!gatewayConfigured) {
       missingEnvHint =
         'Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in Server Secrets.';
@@ -121,6 +141,9 @@ export function getSmsGatewayStatus(notification: NotificationSettings): SmsGate
     gatewayConfigured = Boolean(smsApiKey);
     if (!gatewayConfigured) {
       missingEnvHint = `Add SMS_API_KEY for ${provider} in Server Secrets to send live SMS.`;
+    } else if (msg91DltMissing) {
+      missingEnvHint =
+        'MSG91 requires an approved 6-character DLT Sender ID and DLT Template ID for India delivery. Without DLT, telecom operators silently drop the SMS (even if MSG91 returns a request ID). Switch SMS Provider to Twilio or add your DLT Template ID & 6-char Sender ID.';
     }
   }
 
@@ -133,6 +156,8 @@ export function getSmsGatewayStatus(notification: NotificationSettings): SmsGate
     senderId: notification.smsSenderId || 'SVGRKL',
     gatewayConfigured,
     statusCallbackConfigured: isSafeHttpsWebhookUrl(webhookUrl),
+    twilioConfigured,
+    msg91DltMissing,
     missingEnvHint,
   };
 }
@@ -155,7 +180,8 @@ export async function dispatchSmsViaGateway(params: {
   if (!parsedPhone.valid) {
     return {
       deliveryStatus: 'Skipped (No Phone)',
-      errorDetail: 'Valid 10-digit parent mobile number not found.',
+      errorDetail:
+        'Valid international (+E.164) or 10-digit parent mobile number not found.',
     };
   }
 
@@ -269,7 +295,12 @@ export async function dispatchSmsViaGateway(params: {
       const res = await fetch(formUrl.toString(), { signal: AbortSignal.timeout(10_000) });
       const text = (await res.text().catch(() => '')).trim();
       if (res.ok && text && !/error|invalid/i.test(text)) {
-        return { deliveryStatus: 'Sent', providerMessageId: text.slice(0, 80) };
+        return {
+          deliveryStatus: 'Sent',
+          providerMessageId: text.slice(0, 80),
+          errorDetail:
+            'Warning: MSG91 DLT Template ID is missing. Indian carriers (Jio/Airtel/Vi) drop non-DLT transactional SMS even if MSG91 accepts the request. Configure DLT or switch SMS Provider to Twilio.',
+        };
       }
       return {
         deliveryStatus: 'Failed',
@@ -311,14 +342,18 @@ export async function dispatchSmsViaGateway(params: {
     if (provider === 'Twilio') {
       const sid = cleanEnvStr(process.env.TWILIO_ACCOUNT_SID);
       const token = cleanEnvStr(process.env.TWILIO_AUTH_TOKEN);
-      const from = cleanEnvStr(process.env.TWILIO_FROM_NUMBER);
+      const rawFrom = cleanEnvStr(process.env.TWILIO_FROM_NUMBER).replace(/[\s()-]/g, '');
       const webhookUrl = cleanEnvStr(process.env.SMS_WEBHOOK_URL);
       const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`;
       const form = new URLSearchParams({
         To: parsedPhone.e164,
-        From: from,
         Body: params.message,
       });
+      if (/^MG[a-fA-F0-9]{32}$/.test(rawFrom)) {
+        form.set('MessagingServiceSid', rawFrom);
+      } else {
+        form.set('From', rawFrom.startsWith('+') ? rawFrom : `+${rawFrom.replace(/^\+/, '')}`);
+      }
       if (isSafeHttpsWebhookUrl(webhookUrl)) {
         form.set('StatusCallback', webhookUrl);
       }
@@ -342,6 +377,13 @@ export async function dispatchSmsViaGateway(params: {
       };
       if (res.ok && json.sid) {
         const twilioStatus = typeof json.status === 'string' ? json.status.toLowerCase() : 'queued';
+        const errorDetail =
+          json.message || json.code
+            ? [json.code ? `Twilio Error ${json.code}` : '', json.message || '']
+                .filter(Boolean)
+                .join(': ')
+                .slice(0, 200)
+            : undefined;
         return {
           deliveryStatus:
             twilioStatus === 'failed' || twilioStatus === 'undelivered' || twilioStatus === 'canceled'
@@ -349,12 +391,18 @@ export async function dispatchSmsViaGateway(params: {
               : 'Sent',
           providerMessageId: json.sid,
           providerStatus: twilioStatus,
-          errorDetail: json.message ? String(json.message).slice(0, 160) : undefined,
+          errorDetail,
         };
       }
       return {
         deliveryStatus: 'Failed',
-        errorDetail: json.message || `Twilio HTTP ${res.status}`,
+        errorDetail: [
+          json.code ? `Twilio Error ${json.code}` : '',
+          json.message || `Twilio HTTP ${res.status}`,
+        ]
+          .filter(Boolean)
+          .join(': ')
+          .slice(0, 220),
       };
     }
 

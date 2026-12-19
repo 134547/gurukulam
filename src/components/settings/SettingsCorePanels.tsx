@@ -1793,9 +1793,11 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
               }
             />
             <TextInputField
-              label="SMS Sender ID (6 chars)"
+              label="SMS Sender ID (6 chars, DLT)"
               value={n.smsSenderId}
               disabled={dis}
+              placeholder="SVGRKL"
+              helper="India MSG91/Fast2SMS requires exact 6-letter approved DLT header (not used by Twilio)."
               onChange={(v) => onPatchSection('notification', { smsSenderId: v })}
             />
             <TextInputField
@@ -1945,14 +1947,35 @@ export const SettingsCorePanels: React.FC<CorePanelsProps> = ({
                 })
               }
             />
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1.5">
               <div className="font-bold text-[#0b245b]">Gateway Key Status (Server Secrets)</div>
               <div className="text-slate-600">
-                {smsOverview?.gatewayStatus.gatewayConfigured
-                  ? `Server secret configured for ${smsOverview.gatewayStatus.provider}.`
-                  : smsOverview?.gatewayStatus.missingEnvHint ||
-                    'Add SMS_API_KEY (or Twilio / Webhook vars) in AI Studio Settings -> Secrets for live SMS delivery.'}
+                {smsOverview?.gatewayStatus.msg91DltMissing ? (
+                  <span className="text-amber-800 font-semibold">
+                    {smsOverview.gatewayStatus.missingEnvHint}
+                  </span>
+                ) : smsOverview?.gatewayStatus.gatewayConfigured ? (
+                  <span>
+                    Server secret configured for {smsOverview.gatewayStatus.provider}
+                    {smsOverview.gatewayStatus.provider === 'Twilio' &&
+                    smsOverview.gatewayStatus.statusCallbackConfigured
+                      ? ' (Webhook StatusCallback active).'
+                      : '.'}
+                  </span>
+                ) : (
+                  smsOverview?.gatewayStatus.missingEnvHint ||
+                  'Add SMS_API_KEY (or Twilio / Webhook vars) in AI Studio Settings -> Secrets for live SMS delivery.'
+                )}
               </div>
+              {n.smsProvider === 'MSG91' && smsOverview?.gatewayStatus.twilioConfigured && !dis && (
+                <button
+                  type="button"
+                  onClick={() => onPatchSection('notification', { smsProvider: 'Twilio' })}
+                  className="inline-flex items-center rounded-lg bg-[#0b245b] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#081b45] cursor-pointer"
+                >
+                  Switch SMS Provider to Twilio (then click Save)
+                </button>
+              )}
             </div>
           </div>
 

@@ -79,6 +79,7 @@ import {
   listTeachers,
   makeSafeId,
   nowLabel,
+  savePortalSettings,
   upsertStudent,
   upsertStudentAttendance,
   upsertTeacher,
@@ -146,7 +147,12 @@ import {
   renderAutoMonthlySmsTemplate,
   runAutomaticMonthlySms,
 } from './autoSmsEngine.ts';
-import { cleanEnvStr, dispatchSmsViaGateway, normalizeSmsPhone } from './smsService.ts';
+import {
+  cleanEnvStr,
+  dispatchSmsViaGateway,
+  getSmsGatewayStatus,
+  normalizeSmsPhone,
+} from './smsService.ts';
 import {
   EMPTY_TWIML_RESPONSE,
   flattenTwilioParams,
@@ -3813,6 +3819,45 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
     }
   });
 
+  app.post('/api/sms/switch-to-twilio', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSmsAlerts(actor)) {
+        res.status(403).json({ error: 'Fee, Hostel, or Settings permission is required.' });
+        return;
+      }
+      const schoolSettings = await getSettings();
+      const portalSettings = await getPortalSettings(schoolSettings);
+      const status = getSmsGatewayStatus(portalSettings.notification);
+      if (!status.twilioConfigured) {
+        res.status(400).json({
+          error:
+            'Twilio credentials (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER) are not configured on the server.',
+        });
+        return;
+      }
+      const updated = {
+        ...portalSettings,
+        notification: {
+          ...portalSettings.notification,
+          smsEnabled: true,
+          smsProvider: 'Twilio' as const,
+        },
+      };
+      await savePortalSettings(updated, actor.name);
+      await appendActivityLog(
+        actor.name,
+        'Switched SMS Provider to Twilio',
+        'SMS Alerts',
+        `Changed SMS provider from ${portalSettings.notification.smsProvider} to Twilio and enabled SMS Gateway.`
+      );
+      const overview = await computeAutoMonthlySmsOverview(getIstTodayIso());
+      res.json({ ok: true, overview });
+    } catch (err) {
+      sendRouteError(res, 'POST /api/sms/switch-to-twilio', err);
+    }
+  });
+
   app.post('/api/sms/run-auto-monthly', requireAuth, async (req: AuthedErpRequest, res) => {
     try {
       const actor = req.authUser!;
@@ -3861,7 +3906,16 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       const notification = portalSettings.notification;
       const schoolName = schoolSettings.schoolName || 'S.V.N GURUKULAM RESIDENTIAL SCHOOL';
 
-      const phone = sanitizeStr(String(body.phoneOverride || student.phone || ''), 30);
+      const rawPhone = sanitizeStr(String(body.phoneOverride || student.phone || ''), 30);
+      const parsedPhone = normalizeSmsPhone(rawPhone);
+      if (!parsedPhone.valid) {
+        res.status(400).json({
+          error:
+            'Please enter a valid recipient phone number in international format (e.g. +919876543210) or a valid 10-digit mobile number.',
+        });
+        return;
+      }
+      const phone = parsedPhone.e164;
       const todayIst = getIstTodayIso();
       const admissionDate =
         sanitizeStr(String(body.admissionDate || ''), 20) ||
@@ -3884,7 +3938,11 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         schoolName,
         phone,
       });
-      const message = sanitizeStr(String(body.message || defaultMsg), 600) || defaultMsg;
+      const message = sanitizeStr(String(body.message || defaultMsg), 600).trim();
+      if (!message) {
+        res.status(400).json({ error: 'SMS message cannot be empty.' });
+        return;
+      }
 
       const dispatch = await dispatchSmsViaGateway({
         phone,
@@ -3976,7 +4034,10 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       const phoneRaw = sanitizeStr(String(body.phone || ''), 30);
       const parsed = normalizeSmsPhone(phoneRaw);
       if (!parsed.valid) {
-        res.status(400).json({ error: 'Please enter a valid 10-digit mobile number for Test SMS.' });
+        res.status(400).json({
+          error:
+            'Please enter a valid international number (e.g. +919876543210) or 10-digit mobile number for Test SMS.',
+        });
         return;
       }
 
@@ -3990,7 +4051,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         `Test SMS: ${schoolName} automatic 1-month fee SMS setup working properly (${todayIst}).`;
 
       const dispatch = await dispatchSmsViaGateway({
-        phone: parsed.digits10,
+        phone: parsed.e164,
         message,
         notification,
         studentName: 'Test Recipient',
@@ -4003,7 +4064,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         studentId: 'test',
         studentName: 'Test SMS',
         className: 'ALL',
-        phone: parsed.digits10,
+        phone: parsed.e164,
         scope: 'School',
         admissionDate: todayIst,
         cycleIndex: 1,
