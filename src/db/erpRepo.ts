@@ -31,6 +31,7 @@ import type {
   RoleDefinition,
   StaffAccountRecord,
   TimetableSlot,
+  TwilioWebhookEventRecord,
 } from '../types/erp.ts';
 import {
   ALL_PERMISSION_KEYS,
@@ -76,6 +77,7 @@ const PATHS = {
   timetable: `${ERP_PREFIX}/timetable.json`,
   studentAdmissionDates: `${ERP_PREFIX}/student-admission-dates.json`,
   smsDispatchLogs: `${ERP_PREFIX}/sms-dispatch-logs.json`,
+  smsWebhookEvents: `${ERP_PREFIX}/sms-webhook-events.json`,
   academicCalendars: `${ERP_PREFIX}/academic-calendars.json`,
   idCards: `${ERP_PREFIX}/id-cards.json`,
 } as const;
@@ -1017,6 +1019,23 @@ export async function mutateSmsDispatchLogs<T>(
     const { next, result } = mutator(current);
     await writeJsonToStorage(PATHS.smsDispatchLogs, next.slice(0, 1000));
     return result;
+  });
+}
+
+export async function listSmsWebhookEvents(limit = 200): Promise<TwilioWebhookEventRecord[]> {
+  const raw = await readJsonFromStorage<TwilioWebhookEventRecord[]>(PATHS.smsWebhookEvents, []);
+  const list = Array.isArray(raw) ? raw : [];
+  return list.slice(0, limit);
+}
+
+export async function appendSmsWebhookEvent(
+  event: TwilioWebhookEventRecord
+): Promise<TwilioWebhookEventRecord[]> {
+  return enqueueWrite('smsWebhookEvents', async () => {
+    const current = await listSmsWebhookEvents(500);
+    const next = [event, ...current].slice(0, 500);
+    await writeJsonToStorage(PATHS.smsWebhookEvents, next);
+    return next;
   });
 }
 

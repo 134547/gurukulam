@@ -485,6 +485,7 @@ export async function runAutomaticMonthlySms(
         provider: overview.gatewayStatus.provider,
         deliveryStatus: dispatch.deliveryStatus,
         providerMessageId: dispatch.providerMessageId,
+        providerStatus: dispatch.providerStatus,
         errorDetail: dispatch.errorDetail,
         triggerType,
         triggeredBy,

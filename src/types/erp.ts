@@ -800,11 +800,29 @@ export interface AutoSmsDispatchLog {
   provider: string;
   deliveryStatus: SmsDeliveryStatus;
   providerMessageId?: string;
+  providerStatus?: string;
+  providerErrorCode?: string;
+  providerStatusUpdatedAt?: string;
   errorDetail?: string;
   triggerType: 'Auto Scheduler' | 'Manual Sync' | 'Manual Send' | 'Test SMS';
   triggeredBy: string;
   sentAt: string;
   sentAtIso: string;
+}
+
+export interface TwilioWebhookEventRecord {
+  id: string;
+  eventKind: 'status_callback' | 'incoming_sms';
+  messageSid: string;
+  status: string;
+  fromMasked: string;
+  toMasked: string;
+  errorCode?: string;
+  errorMessage?: string;
+  numSegments?: string;
+  body?: string;
+  matchedOutboundLogId?: string;
+  receivedAtIso: string;
 }
 
 export interface AutoSmsDueCandidate {
@@ -835,6 +853,7 @@ export interface SmsGatewayPublicStatus {
   provider: string;
   senderId: string;
   gatewayConfigured: boolean;
+  statusCallbackConfigured?: boolean;
   missingEnvHint: string;
 }
 

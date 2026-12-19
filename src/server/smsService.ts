@@ -3,7 +3,7 @@ import type { SmsDeliveryStatus, SmsGatewayPublicStatus } from '../types/erp.ts'
 
 type NotificationSettings = PortalSettingsConfig['notification'];
 
-function cleanEnvStr(val: string | undefined): string {
+export function cleanEnvStr(val: string | undefined): string {
   const s = (val || '').trim();
   if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
     return s.slice(1, -1).trim();
@@ -74,13 +74,22 @@ function isPrivateOrLoopbackHost(hostname: string): boolean {
   return false;
 }
 
-function isSafeWebhookUrl(rawUrl: string): boolean {
+export function isSafeWebhookUrl(rawUrl: string): boolean {
   if (!rawUrl) return false;
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     if (isPrivateOrLoopbackHost(parsed.hostname)) return false;
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeHttpsWebhookUrl(rawUrl: string): boolean {
+  if (!isSafeWebhookUrl(rawUrl)) return false;
+  try {
+    return new URL(rawUrl).protocol === 'https:';
   } catch {
     return false;
   }
@@ -123,6 +132,7 @@ export function getSmsGatewayStatus(notification: NotificationSettings): SmsGate
     provider,
     senderId: notification.smsSenderId || 'SVGRKL',
     gatewayConfigured,
+    statusCallbackConfigured: isSafeHttpsWebhookUrl(webhookUrl),
     missingEnvHint,
   };
 }
@@ -130,6 +140,7 @@ export function getSmsGatewayStatus(notification: NotificationSettings): SmsGate
 export interface SmsDispatchResult {
   deliveryStatus: SmsDeliveryStatus;
   providerMessageId?: string;
+  providerStatus?: string;
   errorDetail?: string;
 }
 
@@ -301,12 +312,16 @@ export async function dispatchSmsViaGateway(params: {
       const sid = cleanEnvStr(process.env.TWILIO_ACCOUNT_SID);
       const token = cleanEnvStr(process.env.TWILIO_AUTH_TOKEN);
       const from = cleanEnvStr(process.env.TWILIO_FROM_NUMBER);
+      const webhookUrl = cleanEnvStr(process.env.SMS_WEBHOOK_URL);
       const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`;
       const form = new URLSearchParams({
         To: parsedPhone.e164,
         From: from,
         Body: params.message,
       });
+      if (isSafeHttpsWebhookUrl(webhookUrl)) {
+        form.set('StatusCallback', webhookUrl);
+      }
       const res = await fetch(
         `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
         {
@@ -319,9 +334,23 @@ export async function dispatchSmsViaGateway(params: {
           signal: AbortSignal.timeout(10_000),
         }
       );
-      const json = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
+      const json = (await res.json().catch(() => ({}))) as {
+        sid?: string;
+        status?: string;
+        message?: string;
+        code?: number | string;
+      };
       if (res.ok && json.sid) {
-        return { deliveryStatus: 'Sent', providerMessageId: json.sid };
+        const twilioStatus = typeof json.status === 'string' ? json.status.toLowerCase() : 'queued';
+        return {
+          deliveryStatus:
+            twilioStatus === 'failed' || twilioStatus === 'undelivered' || twilioStatus === 'canceled'
+              ? 'Failed'
+              : 'Sent',
+          providerMessageId: json.sid,
+          providerStatus: twilioStatus,
+          errorDetail: json.message ? String(json.message).slice(0, 160) : undefined,
+        };
       }
       return {
         deliveryStatus: 'Failed',

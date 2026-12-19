@@ -563,7 +563,9 @@ function sendRouteError(res: Response, label: string, err: unknown): void {
 
 export const apiApp = express();
 const app = apiApp;
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: false, limit: '2mb' }));
 
 // ---------- PUBLIC LANDING ROUTES (NO PII / NO AUTH SECRETS) ----------
 

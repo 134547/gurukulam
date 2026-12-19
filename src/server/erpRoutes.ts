@@ -25,6 +25,7 @@ import type {
   RoleCategory,
   RoleDefinition,
   TimetableSlot,
+  TwilioWebhookEventRecord,
   WeekDay,
 } from '../types/erp.ts';
 import {
@@ -86,6 +87,8 @@ import {
 import {
   getStudentAdmissionDateMap,
   listAcademicCalendars,
+  appendSmsWebhookEvent,
+  listSmsWebhookEvents,
   mutateAcademicCalendars,
   mutateSmsDispatchLogs,
   createApprovalRequest,
@@ -143,7 +146,19 @@ import {
   renderAutoMonthlySmsTemplate,
   runAutomaticMonthlySms,
 } from './autoSmsEngine.ts';
-import { dispatchSmsViaGateway, normalizeSmsPhone } from './smsService.ts';
+import { cleanEnvStr, dispatchSmsViaGateway, normalizeSmsPhone } from './smsService.ts';
+import {
+  EMPTY_TWIML_RESPONSE,
+  flattenTwilioParams,
+  mapTwilioStatusToDeliveryStatus,
+  maskPhoneForLog,
+  parseTwilioWebhookPayload,
+  shouldAdvanceTwilioStatus,
+  TWILIO_WEBHOOK_PATH,
+  verifyOptionalAccountSid,
+  verifyTwilioWebhookRequest,
+} from './twilioWebhook.ts';
+import { isSupabaseConfigured } from '../db/supabaseClient.ts';
 
 export interface AuthedErpRequest extends Request {
   authUser?: AuthUser;
@@ -3899,6 +3914,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         provider: notification.smsProvider || 'Fast2SMS',
         deliveryStatus: dispatch.deliveryStatus,
         providerMessageId: dispatch.providerMessageId,
+        providerStatus: dispatch.providerStatus,
         errorDetail: dispatch.errorDetail,
         triggerType: 'Manual Send',
         triggeredBy: actor.name,
@@ -3997,6 +4013,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         provider: notification.smsProvider || 'Fast2SMS',
         deliveryStatus: dispatch.deliveryStatus,
         providerMessageId: dispatch.providerMessageId,
+        providerStatus: dispatch.providerStatus,
         errorDetail: dispatch.errorDetail,
         triggerType: 'Test SMS',
         triggeredBy: actor.name,
@@ -4013,6 +4030,164 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json({ log: logEntry, overview });
     } catch (err) {
       sendRouteError(res, 'POST /api/sms/send-test', err);
+    }
+  });
+
+  // Twilio SMS Webhook: handles both Delivery Status Callbacks & Incoming SMS
+  // Authenticates every POST via HMAC-SHA1 X-Twilio-Signature using TWILIO_AUTH_TOKEN.
+  app.get(TWILIO_WEBHOOK_PATH, (_req, res) => {
+    const authTokenConfigured = Boolean(cleanEnvStr(process.env.TWILIO_AUTH_TOKEN));
+    const webhookUrlConfigured = Boolean(cleanEnvStr(process.env.SMS_WEBHOOK_URL));
+    res.status(200).json({
+      ok: true,
+      endpoint: TWILIO_WEBHOOK_PATH,
+      method: 'POST',
+      provider: 'Twilio',
+      signatureVerification: authTokenConfigured ? 'configured' : 'missing_twilio_auth_token',
+      statusCallbackUrlConfigured: webhookUrlConfigured,
+      accepts: ['status_callback', 'incoming_sms'],
+      statuses: ['queued', 'accepted', 'sending', 'sent', 'delivered', 'undelivered', 'failed', 'read', 'canceled'],
+    });
+  });
+
+  app.post(TWILIO_WEBHOOK_PATH, async (req, res) => {
+    try {
+      const authToken = cleanEnvStr(process.env.TWILIO_AUTH_TOKEN);
+      if (!authToken) {
+        console.warn('[Twilio Webhook] Rejected request: TWILIO_AUTH_TOKEN is not configured.');
+        res.status(503).json({
+          ok: false,
+          error: 'Twilio webhook verification is not configured on the server.',
+        });
+        return;
+      }
+
+      const params = flattenTwilioParams(req.body);
+      const sigCheck = verifyTwilioWebhookRequest(req, authToken, params);
+      if (!sigCheck.valid) {
+        console.warn(`[Twilio Webhook] Signature verification failed: ${sigCheck.reason}`);
+        res.status(403).json({
+          ok: false,
+          error: 'Invalid or missing Twilio webhook signature.',
+        });
+        return;
+      }
+
+      const parsed = parseTwilioWebhookPayload(params);
+      if (!parsed.ok) {
+        console.warn(`[Twilio Webhook] Invalid payload rejected: ${parsed.error}`);
+        res.status(400).json({ ok: false, error: parsed.error });
+        return;
+      }
+
+      if (!verifyOptionalAccountSid(parsed.accountSid)) {
+        console.warn('[Twilio Webhook] Rejected request: AccountSid mismatch.');
+        res.status(403).json({ ok: false, error: 'Twilio AccountSid mismatch.' });
+        return;
+      }
+
+      const receivedAtIso = new Date().toISOString();
+      let matchedOutboundLogId: string | undefined;
+
+      if (!isSupabaseConfigured()) {
+        console.warn(
+          `[Twilio Webhook] Verified ${parsed.eventKind} (${parsed.status}) sid=${parsed.messageSid} from=${maskPhoneForLog(parsed.from)} to=${maskPhoneForLog(parsed.to)} — database not configured.`
+        );
+        res.status(503).json({
+          ok: false,
+          error: 'Database storage is not configured to persist webhook events.',
+        });
+        return;
+      }
+
+      if (parsed.eventKind === 'status_callback') {
+        await mutateSmsDispatchLogs((current) => {
+          const idx = current.findIndex((item) => item.providerMessageId === parsed.messageSid);
+          if (idx === -1) {
+            return { next: current, result: false };
+          }
+          const existing = current[idx];
+          matchedOutboundLogId = existing.id;
+
+          if (!shouldAdvanceTwilioStatus(existing.providerStatus, parsed.status)) {
+            return { next: current, result: false };
+          }
+
+          const mappedDelivery = mapTwilioStatusToDeliveryStatus(parsed.status);
+          const errorSummary =
+            mappedDelivery === 'Failed'
+              ? [
+                  parsed.errorCode ? `Twilio Error ${parsed.errorCode}` : '',
+                  parsed.errorMessage || `Status: ${parsed.status}`,
+                ]
+                  .filter(Boolean)
+                  .join(': ')
+              : parsed.errorMessage || existing.errorDetail;
+
+          const updated: AutoSmsDispatchLog = {
+            ...existing,
+            deliveryStatus: mappedDelivery,
+            providerStatus: parsed.status,
+            providerErrorCode: parsed.errorCode || existing.providerErrorCode,
+            providerStatusUpdatedAt: receivedAtIso,
+            errorDetail: mappedDelivery === 'Failed' ? errorSummary : existing.errorDetail,
+          };
+
+          const next = [...current];
+          next[idx] = updated;
+          return { next, result: true };
+        });
+      }
+
+      const webhookEvent: TwilioWebhookEventRecord = {
+        id: makeSafeId('twwh'),
+        eventKind: parsed.eventKind,
+        messageSid: parsed.messageSid,
+        status: parsed.status,
+        fromMasked: maskPhoneForLog(parsed.from),
+        toMasked: maskPhoneForLog(parsed.to),
+        errorCode: parsed.errorCode || undefined,
+        errorMessage: parsed.errorMessage || undefined,
+        numSegments: parsed.numSegments || undefined,
+        body: parsed.eventKind === 'incoming_sms' ? parsed.body : undefined,
+        matchedOutboundLogId,
+        receivedAtIso,
+      };
+
+      await appendSmsWebhookEvent(webhookEvent);
+
+      console.info(
+        `[Twilio Webhook] ${parsed.eventKind} status=${parsed.status} sid=${parsed.messageSid} from=${webhookEvent.fromMasked} to=${webhookEvent.toMasked}${parsed.errorCode ? ` err=${parsed.errorCode}` : ''}${matchedOutboundLogId ? ` matched=${matchedOutboundLogId}` : ''}`
+      );
+
+      if (parsed.eventKind === 'incoming_sms') {
+        res.status(200).type('text/xml; charset=utf-8').send(EMPTY_TWIML_RESPONSE);
+        return;
+      }
+
+      res.status(200).json({
+        ok: true,
+        eventKind: parsed.eventKind,
+        messageSid: parsed.messageSid,
+        status: parsed.status,
+        matchedOutboundLog: Boolean(matchedOutboundLogId),
+      });
+    } catch (err) {
+      sendRouteError(res, `POST ${TWILIO_WEBHOOK_PATH}`, err);
+    }
+  });
+
+  app.get('/api/sms/webhook-events', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSmsAlerts(actor)) {
+        res.status(403).json({ error: 'Fee, Hostel, or Settings permission is required.' });
+        return;
+      }
+      const events = await listSmsWebhookEvents(200);
+      res.json({ events });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/sms/webhook-events', err);
     }
   });
 
