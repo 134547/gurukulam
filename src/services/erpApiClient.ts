@@ -49,6 +49,10 @@ import type {
   SchoolMonthlyBill,
 } from '../types/schoolFee';
 import type {
+  OnlineAdmissionConfig,
+  OnlineAdmissionRecord,
+} from '../types/onlineAdmission';
+import type {
   AcademicCalendarEvent,
   AcademicCalendarSession,
 } from '../types/academicCalendar';
@@ -967,5 +971,85 @@ export function saveIdCardProfileApi(
     body: JSON.stringify(profile),
   });
 }
+
+// ---------- ONLINE ADMISSION PORTAL & PARENT'S IDENTITY CARD ----------
+
+async function publicAdmissionRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    json = {};
+  }
+  if (!res.ok) {
+    throw new Error(String(json.error || `Request failed (${res.status})`));
+  }
+  return json as T;
+}
+
+export function fetchPublicAdmissionConfigApi(): Promise<{
+  config: OnlineAdmissionConfig;
+  classes: string[];
+}> {
+  return publicAdmissionRequest('/api/online-admission/public-config');
+}
+
+export function submitOnlineAdmissionApi(
+  payload: Record<string, unknown>
+): Promise<{ config: OnlineAdmissionConfig; application: OnlineAdmissionRecord }> {
+  return publicAdmissionRequest('/api/online-admission/submit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function trackOnlineAdmissionApi(
+  regNo: string,
+  phone: string
+): Promise<{ config: OnlineAdmissionConfig; application: OnlineAdmissionRecord }> {
+  const qs = new URLSearchParams({ regNo: regNo.trim(), phone: phone.trim() });
+  return publicAdmissionRequest(`/api/online-admission/track?${qs.toString()}`);
+}
+
+export function fetchOnlineAdmissionsAdminApi(): Promise<{
+  config: OnlineAdmissionConfig;
+  applications: OnlineAdmissionRecord[];
+}> {
+  return erpRequest('/api/online-admission/admin/list');
+}
+
+export function saveOnlineAdmissionConfigApi(
+  config: Partial<OnlineAdmissionConfig>
+): Promise<{ config: OnlineAdmissionConfig }> {
+  return erpRequest('/api/online-admission/admin/config', {
+    method: 'PUT',
+    body: JSON.stringify(config),
+  });
+}
+
+export function reviewOnlineAdmissionApi(
+  id: string,
+  payload: { action: 'approve' | 'reject' | 'pending'; admissionDate?: string; adminRemarks?: string }
+): Promise<{ application: OnlineAdmissionRecord }> {
+  return erpRequest(`/api/online-admission/admin/${encodeURIComponent(id)}/review`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteOnlineAdmissionApi(id: string): Promise<{ ok: boolean }> {
+  return erpRequest(`/api/online-admission/admin/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 
 

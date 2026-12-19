@@ -27,9 +27,13 @@ const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250
 
 interface HomeLandingProps {
   onOpenLogin: (initialMode?: 'school' | 'fee') => void;
+  onOpenAdmission?: () => void;
 }
 
-export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
+export const HomeLanding: React.FC<HomeLandingProps> = ({
+  onOpenLogin,
+  onOpenAdmission,
+}) => {
   const [overview, setOverview] = useState<PublicOverviewResponse | null>(null);
   const [logoErr, setLogoErr] = useState(false);
   const [campusImgErr, setCampusImgErr] = useState(false);
@@ -230,6 +234,16 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                     <IndianRupee className="w-4 h-4 text-[#fff1b8]" />
                     Fee Dashboard Login
                   </button>
+                  {onOpenAdmission && (
+                    <button
+                      type="button"
+                      onClick={onOpenAdmission}
+                      className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-white text-[#0b245b] text-sm font-extrabold hover:bg-[#fff1b8] transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                    >
+                      <GraduationCap className="w-4 h-4 text-[#0b245b]" />
+                      Online Admission
+                    </button>
+                  )}
                   <WhatsAppActionLink variant="hero" />
                   <PWAInstallButton variant="hero" />
                 </div>
@@ -804,6 +818,24 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({ onOpenLogin }) => {
                   </span>
                 </button>
               </div>
+              {onOpenAdmission && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenAdmission();
+                  }}
+                  className="mt-2.5 w-full flex items-center justify-between py-3 px-4 rounded-2xl bg-white text-[#0b245b] hover:bg-[#fff1b8] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-baseline gap-2.5">
+                    <span className="font-mono-num text-xs font-extrabold text-[#0b245b]">07</span>
+                    <span className="font-display text-lg font-black">Online Admission</span>
+                  </span>
+                  <span className="w-7 h-7 rounded-full bg-[#0b245b] text-[#e5a91f] flex items-center justify-center">
+                    <GraduationCap className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              )}
               <div className="pt-1">
                 <WhatsAppActionLink
                   variant="menu"

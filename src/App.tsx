@@ -97,6 +97,8 @@ import { HomeworkView, TimetableView } from './components/AcademicsExtraView';
 import { StaffAttendancePageView } from './components/StaffAttendancePageView';
 import { FeePortalWorkspace } from './components/FeePortalWorkspace';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
+import { PublicOnlineAdmissionView } from './components/admission/PublicOnlineAdmissionView';
+import { OnlineAdmissionsAdminView } from './components/admission/OnlineAdmissionsAdminView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { WhatsAppActionLink } from './components/WhatsAppActionLink';
 import { initGoogleDriveAuth } from './services/googleDriveService';
@@ -153,6 +155,13 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     canAccess: (u) =>
       isUserSuper(u) ||
       hasAnyPermission(u, ['manage_students', 'mark_attendance', 'manage_exams', 'manage_school', 'manage_fees', 'manage_hostel']),
+  },
+  {
+    id: 'online-admissions',
+    label: 'Online Admissions',
+    icon: ClipboardCheck,
+    canAccess: (u) =>
+      isUserSuper(u) || hasAnyPermission(u, ['manage_students', 'manage_school']),
   },
   {
     id: 'teachers',
@@ -323,6 +332,13 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
 function SchoolPortalApp() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [showLogin, setShowLogin] = useState(false);
+  const [showOnlineAdmission, setShowOnlineAdmission] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('view') === 'online-admission';
+    } catch {
+      return false;
+    }
+  });
   const [loginModeTarget, setLoginModeTarget] = useState<'school' | 'fee'>('school');
   const [inFeeWorkspace, setInFeeWorkspace] = useState(false);
   const [data, setData] = useState<SchoolBootstrapData | null>(null);
@@ -398,6 +414,24 @@ function SchoolPortalApp() {
   };
 
   if (!authUser) {
+    if (showOnlineAdmission) {
+      return (
+        <PublicOnlineAdmissionView
+          onBackHome={() => {
+            setShowOnlineAdmission(false);
+            try {
+              const url = new URL(window.location.href);
+              if (url.searchParams.has('view')) {
+                url.searchParams.delete('view');
+                window.history.replaceState({}, '', url.toString());
+              }
+            } catch {
+              // ignore history API issues
+            }
+          }}
+        />
+      );
+    }
     if (!showLogin) {
       return (
         <HomeLanding
@@ -405,6 +439,7 @@ function SchoolPortalApp() {
             setLoginModeTarget(initialMode);
             setShowLogin(true);
           }}
+          onOpenAdmission={() => setShowOnlineAdmission(true)}
         />
       );
     }
@@ -1188,6 +1223,15 @@ function SchoolPortalApp() {
               onRefreshData={refreshData}
             />
           )}
+
+          {activeTab === 'online-admissions' &&
+            (isSuperAdmin || hasAnyPermission(authUser, ['manage_students', 'manage_school'])) && (
+              <OnlineAdmissionsAdminView
+                authUser={authUser}
+                isSuperAdmin={isSuperAdmin}
+                onRefreshData={refreshData}
+              />
+            )}
 
           {activeTab === 'reports' && (
             <ReportsAnalyticsView

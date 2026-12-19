@@ -58,6 +58,11 @@ import {
   sanitizeIdCardData,
   type IdCardModuleData,
 } from '../types/idCard.ts';
+import {
+  createDefaultOnlineAdmissionData,
+  DEFAULT_ONLINE_ADMISSION_CONFIG,
+  type OnlineAdmissionModuleData,
+} from '../types/onlineAdmission.ts';
 
 export interface StoredStaffAccount extends StaffAccountRecord {
   passwordHash: string;
@@ -80,6 +85,7 @@ const PATHS = {
   smsWebhookEvents: `${ERP_PREFIX}/sms-webhook-events.json`,
   academicCalendars: `${ERP_PREFIX}/academic-calendars.json`,
   idCards: `${ERP_PREFIX}/id-cards.json`,
+  onlineAdmissions: `${ERP_PREFIX}/online-admissions.json`,
 } as const;
 
 const writeQueues = new Map<string, Promise<unknown>>();
@@ -1152,6 +1158,51 @@ export async function loadErpBootstrap(options: {
     academicCalendars,
     idCards,
   };
+}
+
+// ---------- ONLINE ADMISSIONS & PARENT ID CARD ----------
+
+function normalizeOnlineAdmissionData(raw: unknown): OnlineAdmissionModuleData {
+  const def = createDefaultOnlineAdmissionData();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<OnlineAdmissionModuleData>;
+  const rawCfg: Partial<OnlineAdmissionModuleData['config']> =
+    obj.config && typeof obj.config === 'object' ? obj.config : {};
+  const applications = Array.isArray(obj.applications) ? obj.applications : [];
+  const nextSeq =
+    typeof obj.nextSeq === 'number' && Number.isFinite(obj.nextSeq) && obj.nextSeq >= 1
+      ? Math.floor(obj.nextSeq)
+      : applications.length + 1;
+  return {
+    config: {
+      ...DEFAULT_ONLINE_ADMISSION_CONFIG,
+      ...rawCfg,
+      isOpen: rawCfg.isOpen !== undefined ? Boolean(rawCfg.isOpen) : DEFAULT_ONLINE_ADMISSION_CONFIG.isOpen,
+    },
+    applications,
+    nextSeq,
+  };
+}
+
+export async function getOnlineAdmissionData(): Promise<OnlineAdmissionModuleData> {
+  const raw = await readJsonFromStorage<OnlineAdmissionModuleData | null>(
+    PATHS.onlineAdmissions,
+    null
+  );
+  return normalizeOnlineAdmissionData(raw);
+}
+
+export async function mutateOnlineAdmissionData<T>(
+  updater: (
+    current: OnlineAdmissionModuleData
+  ) => { next: OnlineAdmissionModuleData; result: T } | Promise<{ next: OnlineAdmissionModuleData; result: T }>
+): Promise<T> {
+  return enqueueWrite('onlineAdmissions', async () => {
+    const current = await getOnlineAdmissionData();
+    const { next, result } = await updater(current);
+    await writeJsonToStorage(PATHS.onlineAdmissions, normalizeOnlineAdmissionData(next));
+    return result;
+  });
 }
 
 export type {

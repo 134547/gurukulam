@@ -29,6 +29,7 @@ export type NavTab =
   | 'id-cards'
   | 'activity-logs'
   | 'academic-calendar'
+  | 'online-admissions'
   | 'settings'
   | 'profile';
 

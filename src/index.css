@@ -248,6 +248,35 @@
     page-break-before: always;
   }
 
+  body.print-admission-doc {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.print-admission-doc * {
+    visibility: hidden;
+  }
+
+  body.print-admission-doc .admission-printable-sheet,
+  body.print-admission-doc .admission-printable-sheet * {
+    visibility: visible !important;
+  }
+
+  body.print-admission-doc .admission-printable-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    margin: 0 auto !important;
+    width: 100% !important;
+    max-width: 210mm !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    padding: 8mm !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
   @page a4-id-cards {
     size: A4 portrait;
     margin: 6mm;

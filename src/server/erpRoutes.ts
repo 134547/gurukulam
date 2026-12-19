@@ -72,6 +72,7 @@ import {
   getTeacherAttendanceByDateAndTeacher,
   getUserByUsername,
   hashPassword,
+  listClasses,
   listClassFees,
   listExams,
   listStudentAttendance,
@@ -113,13 +114,16 @@ import {
   listStoredStaffAccounts,
   listTimetableSlots,
   mirrorHostelAllocationToSql,
+  getOnlineAdmissionData,
   mutateHostelData,
   mutateIdCardData,
+  mutateOnlineAdmissionData,
   mutateSchoolFeeData,
   recordHostelFeePaymentRepo,
   runAutomaticHostelBilling,
   saveApprovalRules,
   saveStaffAccount,
+  setStudentAdmissionDate,
   type StoredStaffAccount,
   toPublicStaffAccount,
   updateApprovalRequest,
@@ -147,6 +151,13 @@ import {
   renderAutoMonthlySmsTemplate,
   runAutomaticMonthlySms,
 } from './autoSmsEngine.ts';
+import {
+  DEFAULT_ONLINE_ADMISSION_CONFIG,
+  type OnlineAdmissionConfig,
+  type OnlineAdmissionRecord,
+  type OnlineAdmissionStatus,
+  type OnlineAdmissionType,
+} from '../types/onlineAdmission.ts';
 import {
   cleanEnvStr,
   dispatchSmsViaGateway,
@@ -4842,6 +4853,531 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json(saved);
     } catch (err) {
       sendRouteError(res, 'PUT /api/id-cards/profile/:profileKey', err);
+    }
+  });
+
+  // ========================================================================
+  // 11. ONLINE ADMISSION PORTAL & PARENT'S IDENTITY CARD ROUTES
+  // ========================================================================
+
+  const canManageAdmissions = (actor: AuthUser) =>
+    actor.role === 'super_admin' ||
+    Boolean(actor.isDirectorOrPrincipal) ||
+    isSuperDesignation(actor.designation) ||
+    hasUserPermission(actor, 'manage_students') ||
+    hasUserPermission(actor, 'manage_school');
+
+  const isSuperAdmissionAdmin = (actor: AuthUser) =>
+    actor.role === 'super_admin' ||
+    Boolean(actor.isDirectorOrPrincipal) ||
+    isSuperDesignation(actor.designation);
+
+  const admissionSubmitHits = new Map<string, number[]>();
+  const admissionTrackHits = new Map<string, number[]>();
+
+  function allowRateLimitedHit(bucket: Map<string, number[]>, ip: string, max: number, windowMs: number): boolean {
+    const now = Date.now();
+    const recent = (bucket.get(ip) || []).filter((t) => now - t < windowMs);
+    if (recent.length >= max) {
+      bucket.set(ip, recent);
+      return false;
+    }
+    recent.push(now);
+    bucket.set(ip, recent);
+    if (bucket.size > 500) {
+      for (const [k, list] of bucket.entries()) {
+        if (!list.some((t) => now - t < windowMs)) bucket.delete(k);
+      }
+    }
+    return true;
+  }
+
+  function formatRegNo(sessionLabel: string, seq: number): string {
+    const yrMatch = (sessionLabel || '').match(/(20\d{2})/);
+    const yr = yrMatch ? yrMatch[1] : String(new Date().getFullYear());
+    return `ADM-${yr}-${String(seq).padStart(4, '0')}`;
+  }
+
+  function sanitizeAdmissionPhoto(raw: unknown): string {
+    const s = sanitizeImageDataUrl(raw);
+    if (!s || s.length > 550_000) return '';
+    return s;
+  }
+
+  app.get('/api/online-admission/public-config', async (_req, res) => {
+    try {
+      const [admData, classesList] = await Promise.all([
+        getOnlineAdmissionData(),
+        listClasses().catch(() => []),
+      ]);
+      const classNames = classesList
+        .slice()
+        .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+        .map((c) => c.name)
+        .filter(Boolean);
+      const fallbackClasses = [
+        'Nursery',
+        'LKG',
+        'UKG',
+        'Class 1',
+        'Class 2',
+        'Class 3',
+        'Class 4',
+        'Class 5',
+        'Class 6',
+        'Class 7',
+        'Class 8',
+        'Class 9',
+        'Class 10',
+      ];
+      res.json({
+        config: admData.config,
+        classes: classNames.length > 0 ? classNames : fallbackClasses,
+      });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/online-admission/public-config', err);
+    }
+  });
+
+  app.post('/api/online-admission/submit', async (req, res) => {
+    try {
+      const clientIp = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+      if (!allowRateLimitedHit(admissionSubmitHits, clientIp, 12, 10 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'Too many admission submissions from this device. Please try again after a few minutes.',
+        });
+        return;
+      }
+
+      const currentData = await getOnlineAdmissionData();
+      if (!currentData.config.isOpen) {
+        res.status(403).json({
+          error:
+            currentData.config.closedMessage ||
+            'Online admission is currently closed by the school administration.',
+        });
+        return;
+      }
+
+      const b = req.body ?? {};
+      const studentName = sanitizeStr(String(b.studentName || ''), 120).trim();
+      const fatherName = sanitizeStr(String(b.fatherName || ''), 120).trim();
+      const motherName = sanitizeStr(String(b.motherName || ''), 120).trim();
+      const classApplying = normalizeClassName(sanitizeStr(String(b.classApplying || ''), 40));
+      const dob = sanitizeStr(String(b.dob || ''), 20);
+      const genderRaw = sanitizeStr(String(b.gender || ''), 20);
+      const gender: 'Male' | 'Female' | 'Other' =
+        genderRaw === 'Female' ? 'Female' : genderRaw === 'Other' ? 'Other' : 'Male';
+      const admissionType: OnlineAdmissionType =
+        b.admissionType === 'Hostel + School' ? 'Hostel + School' : 'School Only';
+      const rawPhone = sanitizeStr(String(b.phone || ''), 30);
+      const parsedPhone = normalizeSmsPhone(rawPhone);
+      const permanentAddress = sanitizeStr(String(b.permanentAddress || ''), 280).trim();
+      const declarationAccepted = Boolean(b.declarationAccepted);
+
+      if (!studentName || studentName.length < 2) {
+        res.status(400).json({ error: 'Student full name is required.' });
+        return;
+      }
+      if (!fatherName || fatherName.length < 2) {
+        res.status(400).json({ error: "Father's name is required." });
+        return;
+      }
+      if (!motherName || motherName.length < 2) {
+        res.status(400).json({ error: "Mother's name is required." });
+        return;
+      }
+      if (!classApplying) {
+        res.status(400).json({ error: 'Please select the class applying for.' });
+        return;
+      }
+      if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+        res.status(400).json({ error: 'Please provide a valid Date of Birth.' });
+        return;
+      }
+      if (!parsedPhone.valid) {
+        res.status(400).json({
+          error: 'Please enter a valid 10-digit mobile number or international (+E.164) number.',
+        });
+        return;
+      }
+      if (!permanentAddress || permanentAddress.length < 4) {
+        res.status(400).json({ error: 'Permanent address is required.' });
+        return;
+      }
+      if (!declarationAccepted) {
+        res.status(400).json({ error: 'Please accept the parent/guardian declaration before submitting.' });
+        return;
+      }
+
+      const altPhoneRaw = sanitizeStr(String(b.altPhone || ''), 30);
+      const altPhoneParsed = altPhoneRaw ? normalizeSmsPhone(altPhoneRaw) : null;
+      const emailRaw = sanitizeStr(String(b.email || ''), 120).trim();
+      if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+        res.status(400).json({ error: 'Please enter a valid email address or leave it blank.' });
+        return;
+      }
+
+      const aadhaarDigits = String(b.aadhaarNo || '').replace(/\D/g, '').slice(0, 12);
+      const pinDigits = String(b.pinCode || '').replace(/\D/g, '').slice(0, 6);
+      const todayIso = getIstTodayIso();
+
+      const saved = await mutateOnlineAdmissionData((cur) => {
+        if (!cur.config.isOpen) {
+          throw new Error('ADMISSION_CLOSED');
+        }
+        const seq = Math.max(cur.nextSeq || 1, cur.applications.length + 1);
+        const regNo = formatRegNo(cur.config.sessionLabel, seq);
+        const record: OnlineAdmissionRecord = {
+          id: makeSafeId('oadm'),
+          regNo,
+          status: 'Pending',
+          admissionType,
+          session: sanitizeStr(String(b.session || cur.config.sessionLabel || '2026-27'), 30),
+          classApplying,
+          previousSchool: sanitizeStr(String(b.previousSchool || ''), 140) || undefined,
+          previousClass: sanitizeStr(String(b.previousClass || ''), 40) || undefined,
+          previousPercentage: sanitizeStr(String(b.previousPercentage || ''), 20) || undefined,
+
+          studentName,
+          dob,
+          gender,
+          bloodGroup: sanitizeStr(String(b.bloodGroup || ''), 10) || undefined,
+          category: sanitizeStr(String(b.category || ''), 30) || undefined,
+          religion: sanitizeStr(String(b.religion || ''), 40) || undefined,
+          aadhaarNo: aadhaarDigits || undefined,
+          nationality: sanitizeStr(String(b.nationality || 'Indian'), 40) || 'Indian',
+
+          fatherName,
+          fatherOccupation: sanitizeStr(String(b.fatherOccupation || ''), 80) || undefined,
+          motherName,
+          motherOccupation: sanitizeStr(String(b.motherOccupation || ''), 80) || undefined,
+          guardianName: sanitizeStr(String(b.guardianName || ''), 100) || undefined,
+          guardianRelation: sanitizeStr(String(b.guardianRelation || ''), 60) || undefined,
+
+          phone: parsedPhone.digits10 || parsedPhone.e164,
+          altPhone: altPhoneParsed?.valid ? altPhoneParsed.digits10 || altPhoneParsed.e164 : undefined,
+          email: emailRaw || undefined,
+
+          permanentAddress,
+          villageCity: sanitizeStr(String(b.villageCity || ''), 80) || undefined,
+          postOffice: sanitizeStr(String(b.postOffice || ''), 80) || undefined,
+          district: sanitizeStr(String(b.district || ''), 80) || undefined,
+          state: sanitizeStr(String(b.state || 'Jharkhand'), 60) || undefined,
+          pinCode: pinDigits || undefined,
+          currentAddress: sanitizeStr(String(b.currentAddress || ''), 280) || undefined,
+
+          studentPhotoDataUrl: sanitizeAdmissionPhoto(b.studentPhotoDataUrl) || undefined,
+          fatherPhotoDataUrl: sanitizeAdmissionPhoto(b.fatherPhotoDataUrl) || undefined,
+          motherPhotoDataUrl: sanitizeAdmissionPhoto(b.motherPhotoDataUrl) || undefined,
+
+          declarationAccepted: true,
+          admissionDate: todayIso,
+          submittedAt: nowLabel(),
+          submittedAtIso: new Date().toISOString(),
+        };
+
+        const nextApps = [record, ...cur.applications].slice(0, 2000);
+        return {
+          next: {
+            config: cur.config,
+            applications: nextApps,
+            nextSeq: seq + 1,
+          },
+          result: { config: cur.config, application: record },
+        };
+      });
+
+      await appendActivityLog(
+        studentName,
+        'Submitted Online Admission Form',
+        'Online Admissions',
+        `Reg No: ${saved.application.regNo} • Class: ${saved.application.classApplying} (${saved.application.admissionType})`
+      ).catch(() => {});
+
+      res.status(201).json(saved);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'ADMISSION_CLOSED') {
+        res.status(403).json({
+          error: 'Online admission is currently closed by the school administration.',
+        });
+        return;
+      }
+      sendRouteError(res, 'POST /api/online-admission/submit', err);
+    }
+  });
+
+  app.get('/api/online-admission/track', async (req, res) => {
+    try {
+      const clientIp = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+      if (!allowRateLimitedHit(admissionTrackHits, clientIp, 30, 5 * 60 * 1000)) {
+        res.status(429).json({ error: 'Too many lookup attempts. Please wait a minute and retry.' });
+        return;
+      }
+
+      const regNoQuery = sanitizeStr(String(req.query.regNo || ''), 40).trim().toUpperCase();
+      const phoneQuery = normalizeSmsPhone(sanitizeStr(String(req.query.phone || ''), 30));
+      if (!regNoQuery || !phoneQuery.valid) {
+        res.status(400).json({
+          error: 'Enter both your Registration No. (e.g. ADM-2026-0001) and registered mobile number.',
+        });
+        return;
+      }
+
+      const admData = await getOnlineAdmissionData();
+      const matched = admData.applications.find((appRec) => {
+        const recPhone = normalizeSmsPhone(appRec.phone);
+        const phoneMatch =
+          (recPhone.valid && recPhone.e164 === phoneQuery.e164) ||
+          (recPhone.valid && phoneQuery.digits10 && recPhone.digits10 === phoneQuery.digits10);
+        return appRec.regNo.toUpperCase() === regNoQuery && phoneMatch;
+      });
+
+      if (!matched) {
+        res.status(404).json({
+          error: 'No admission form matched this Registration No. and Mobile Number.',
+        });
+        return;
+      }
+
+      res.json({ config: admData.config, application: matched });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/online-admission/track', err);
+    }
+  });
+
+  app.get('/api/online-admission/admin/list', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAdmissions(actor)) {
+        res.status(403).json({ error: 'Student or School management permission is required.' });
+        return;
+      }
+      const data = await getOnlineAdmissionData();
+      res.json({ config: data.config, applications: data.applications });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/online-admission/admin/list', err);
+    }
+  });
+
+  app.put('/api/online-admission/admin/config', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!isSuperAdmissionAdmin(actor)) {
+        res.status(403).json({
+          error: 'Only Super Admin can open/close online admissions or update admission form settings.',
+        });
+        return;
+      }
+      const b = req.body ?? {};
+      const updated = await mutateOnlineAdmissionData((cur) => {
+        const nextConfig: OnlineAdmissionConfig = {
+          isOpen: b.isOpen !== undefined ? Boolean(b.isOpen) : cur.config.isOpen,
+          sessionLabel:
+            sanitizeStr(String(b.sessionLabel ?? cur.config.sessionLabel), 30) ||
+            DEFAULT_ONLINE_ADMISSION_CONFIG.sessionLabel,
+          schoolTitle:
+            sanitizeStr(String(b.schoolTitle ?? cur.config.schoolTitle), 140) ||
+            DEFAULT_ONLINE_ADMISSION_CONFIG.schoolTitle,
+          schoolAddress:
+            sanitizeStr(String(b.schoolAddress ?? cur.config.schoolAddress), 220) ||
+            DEFAULT_ONLINE_ADMISSION_CONFIG.schoolAddress,
+          contactNumbers:
+            sanitizeStr(String(b.contactNumbers ?? cur.config.contactNumbers), 120) ||
+            DEFAULT_ONLINE_ADMISSION_CONFIG.contactNumbers,
+          email:
+            sanitizeStr(String(b.email ?? cur.config.email), 120) ||
+            DEFAULT_ONLINE_ADMISSION_CONFIG.email,
+          noticeBanner:
+            sanitizeStr(String(b.noticeBanner ?? cur.config.noticeBanner), 400) ||
+            DEFAULT_ONLINE_ADMISSION_CONFIG.noticeBanner,
+          closedMessage:
+            sanitizeStr(String(b.closedMessage ?? cur.config.closedMessage), 400) ||
+            DEFAULT_ONLINE_ADMISSION_CONFIG.closedMessage,
+          updatedAt: nowLabel(),
+          updatedBy: actor.name,
+        };
+        return {
+          next: { ...cur, config: nextConfig },
+          result: nextConfig,
+        };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        updated.isOpen ? 'Opened Online Admissions' : 'Closed Online Admissions',
+        'Online Admissions',
+        `Online admission status set to ${updated.isOpen ? 'OPEN' : 'CLOSED'} (Session ${updated.sessionLabel}).`
+      );
+      res.json({ config: updated });
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/online-admission/admin/config', err);
+    }
+  });
+
+  app.post('/api/online-admission/admin/:id/review', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAdmissions(actor)) {
+        res.status(403).json({ error: 'Student or School management permission is required.' });
+        return;
+      }
+      const id = sanitizeStr(String(req.params.id || ''), 120);
+      const b = req.body ?? {};
+      const action = sanitizeStr(String(b.action || ''), 20);
+      if (action !== 'approve' && action !== 'reject' && action !== 'pending') {
+        res.status(400).json({ error: 'Action must be approve, reject, or pending.' });
+        return;
+      }
+      const adminRemarks = sanitizeStr(String(b.adminRemarks || ''), 300);
+      const requestedAdmissionDate = sanitizeStr(String(b.admissionDate || ''), 20);
+
+      const admData = await getOnlineAdmissionData();
+      const target = admData.applications.find((a) => a.id === id);
+      if (!target) {
+        res.status(404).json({ error: 'Admission application not found.' });
+        return;
+      }
+
+      const nextStatus: OnlineAdmissionStatus =
+        action === 'approve' ? 'Approved' : action === 'reject' ? 'Rejected' : 'Pending';
+      const resolvedAdmDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedAdmissionDate)
+        ? requestedAdmissionDate
+        : target.admissionDate || getIstTodayIso();
+
+      let enrolledStudentId = target.enrolledStudentId;
+      let enrolledAdmissionNo = target.enrolledAdmissionNo;
+
+      // Enroll student into the main Students directory when approved (once only)
+      if (action === 'approve' && !enrolledStudentId) {
+        const allStudents = await listStudents();
+        const sameClass = allStudents.filter(
+          (s) => normalizeClassName(s.className) === normalizeClassName(target.classApplying)
+        );
+        const maxRoll = sameClass.reduce((max, s) => {
+          const n = parseInt(String(s.rollNo || '').replace(/\D/g, ''), 10);
+          return Number.isFinite(n) && n > max ? n : max;
+        }, 0);
+        const newStudentId = makeSafeId('stu');
+        const admissionNo = target.regNo;
+
+        const studentRecord: StudentRecord = {
+          id: newStudentId,
+          ownerId: actor.id || 'super_admin',
+          name: target.studentName,
+          className: normalizeClassName(target.classApplying),
+          section: 'A',
+          rollNo: String(maxRoll + 1),
+          admissionNo,
+          fatherName: target.fatherName,
+          motherName: target.motherName,
+          phone: target.phone,
+          gender: target.gender,
+          session: target.session || admData.config.sessionLabel || '2026-27',
+          status: 'Active',
+          admissionDate: resolvedAdmDate,
+          createdAt: nowLabel(),
+          updatedAt: nowLabel(),
+        };
+
+        await upsertStudent(studentRecord);
+        await setStudentAdmissionDate(newStudentId, resolvedAdmDate).catch(() => {});
+
+        if (target.studentPhotoDataUrl) {
+          await mutateIdCardData((curCards) => {
+            const profileKey = `student:${newStudentId}`;
+            const prev = curCards.profiles[profileKey] || { key: profileKey };
+            const nextProfiles = {
+              ...curCards.profiles,
+              [profileKey]: {
+                ...prev,
+                key: profileKey,
+                photoDataUrl: target.studentPhotoDataUrl,
+                dob: target.dob,
+                bloodGroup: target.bloodGroup || prev.bloodGroup,
+                address: target.permanentAddress || prev.address,
+                updatedAt: nowLabel(),
+              },
+            };
+            const next = sanitizeIdCardData({ config: curCards.config, profiles: nextProfiles });
+            return { next, result: next };
+          }).catch(() => {});
+        }
+
+        enrolledStudentId = newStudentId;
+        enrolledAdmissionNo = admissionNo;
+      }
+
+      const updatedRecord = await mutateOnlineAdmissionData((cur) => {
+        const idx = cur.applications.findIndex((a) => a.id === id);
+        if (idx === -1) throw new Error('NOT_FOUND');
+        const prev = cur.applications[idx];
+        const nextRec: OnlineAdmissionRecord = {
+          ...prev,
+          status: nextStatus,
+          admissionDate: resolvedAdmDate,
+          adminRemarks: adminRemarks || prev.adminRemarks,
+          reviewedBy: actor.name,
+          reviewedAt: nowLabel(),
+          enrolledStudentId,
+          enrolledAdmissionNo,
+        };
+        const nextApps = [...cur.applications];
+        nextApps[idx] = nextRec;
+        return {
+          next: { ...cur, applications: nextApps },
+          result: nextRec,
+        };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        `${nextStatus} Online Admission`,
+        'Online Admissions',
+        `${updatedRecord.studentName} (${updatedRecord.regNo}) — ${nextStatus}${
+          enrolledAdmissionNo ? ` • Enrolled Adm#: ${enrolledAdmissionNo}` : ''
+        }`
+      );
+
+      res.json({ application: updatedRecord });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'NOT_FOUND') {
+        res.status(404).json({ error: 'Admission application not found.' });
+        return;
+      }
+      sendRouteError(res, 'POST /api/online-admission/admin/:id/review', err);
+    }
+  });
+
+  app.delete('/api/online-admission/admin/:id', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!isSuperAdmissionAdmin(actor)) {
+        res.status(403).json({ error: 'Only Super Admin can delete admission applications.' });
+        return;
+      }
+      const id = sanitizeStr(String(req.params.id || ''), 120);
+      const removed = await mutateOnlineAdmissionData((cur) => {
+        const target = cur.applications.find((a) => a.id === id);
+        if (!target) return { next: cur, result: null };
+        return {
+          next: { ...cur, applications: cur.applications.filter((a) => a.id !== id) },
+          result: target,
+        };
+      });
+      if (!removed) {
+        res.status(404).json({ error: 'Admission application not found.' });
+        return;
+      }
+      await appendActivityLog(
+        actor.name,
+        'Deleted Online Admission',
+        'Online Admissions',
+        `Deleted application ${removed.regNo} (${removed.studentName}).`
+      );
+      res.json({ ok: true });
+    } catch (err) {
+      sendRouteError(res, 'DELETE /api/online-admission/admin/:id', err);
     }
   });
 }
