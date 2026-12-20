@@ -97,8 +97,9 @@ export function sanitizeIdCardData(raw: unknown): IdCardModuleData {
         : defaults.config.principalSignLabel,
     principalSignatureDataUrl:
       typeof rawConfig.principalSignatureDataUrl === 'string' &&
-      rawConfig.principalSignatureDataUrl.startsWith('data:image/')
-        ? rawConfig.principalSignatureDataUrl
+      (rawConfig.principalSignatureDataUrl.startsWith('data:image/') ||
+        /^\/api\/media\/[a-zA-Z0-9_-]{4,80}$/.test(rawConfig.principalSignatureDataUrl.trim()))
+        ? rawConfig.principalSignatureDataUrl.trim()
         : '',
     sessionLabel:
       typeof rawConfig.sessionLabel === 'string' && rawConfig.sessionLabel.trim()
@@ -126,8 +127,10 @@ export function sanitizeIdCardData(raw: unknown): IdCardModuleData {
     profiles[k] = {
       key: k,
       photoDataUrl:
-        typeof rec.photoDataUrl === 'string' && rec.photoDataUrl.startsWith('data:image/')
-          ? rec.photoDataUrl
+        typeof rec.photoDataUrl === 'string' &&
+        (rec.photoDataUrl.startsWith('data:image/') ||
+          /^\/api\/media\/[a-zA-Z0-9_-]{4,80}$/.test(rec.photoDataUrl.trim()))
+          ? rec.photoDataUrl.trim()
           : '',
       dob: typeof rec.dob === 'string' ? rec.dob.trim().slice(0, 30) : '',
       address: typeof rec.address === 'string' ? rec.address.trim().slice(0, 220) : '',

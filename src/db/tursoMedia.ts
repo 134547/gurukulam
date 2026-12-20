@@ -1,0 +1,434 @@
+import crypto from 'crypto';
+import { createClient, type Client } from '@libsql/client';
+
+export type MediaCategory =
+  | 'profile'
+  | 'staff'
+  | 'teacher'
+  | 'student'
+  | 'id_card'
+  | 'hostel_photo'
+  | 'hostel_document'
+  | 'admission_photo'
+  | 'admission_aadhaar'
+  | 'site_asset'
+  | 'other';
+
+export interface TursoImageRecord {
+  id: string;
+  category: MediaCategory;
+  ownerRef: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataBuffer: Buffer;
+  isPrivate: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TursoMigrationLogEntry {
+  id: string;
+  runAt: string;
+  actor: string;
+  migratedCount: number;
+  skippedCount: number;
+  siteAssetsSynced: number;
+  errorCount: number;
+  notes: string;
+}
+
+const ALLOWED_IMAGE_MIME = new Map<string, string>([
+  ['image/jpeg', 'image/jpeg'],
+  ['image/jpg', 'image/jpeg'],
+  ['image/png', 'image/png'],
+  ['image/webp', 'image/webp'],
+  ['image/gif', 'image/gif'],
+]);
+
+const CATEGORY_VIEWS: Array<{ name: string; category: MediaCategory }> = [
+  { name: 'v_profile_photos', category: 'profile' },
+  { name: 'v_staff_photos', category: 'staff' },
+  { name: 'v_teacher_photos', category: 'teacher' },
+  { name: 'v_student_photos', category: 'student' },
+  { name: 'v_id_card_assets', category: 'id_card' },
+  { name: 'v_hostel_photos', category: 'hostel_photo' },
+  { name: 'v_hostel_documents', category: 'hostel_document' },
+  { name: 'v_admission_photos', category: 'admission_photo' },
+  { name: 'v_admission_aadhaar_docs', category: 'admission_aadhaar' },
+  { name: 'v_site_assets', category: 'site_asset' },
+];
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB binary cap per image
+const MEDIA_URL_PREFIX = '/api/media/';
+const SAFE_MEDIA_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
+
+let cachedClient: Client | null = null;
+let cachedConfigKey = '';
+let schemaInitPromise: Promise<void> | null = null;
+let schemaReady = false;
+
+export function getTursoConfig(): { url: string; authToken: string; configured: boolean } {
+  const url = (process.env.TURSO_DATABASE_URL || '').trim();
+  const authToken = (process.env.TURSO_AUTH_TOKEN || '').trim();
+  const validUrl =
+    url.startsWith('libsql://') || url.startsWith('https://') || url.startsWith('http://');
+  return {
+    url,
+    authToken,
+    configured: Boolean(validUrl && (authToken || url.startsWith('http://127.0.0.1'))),
+  };
+}
+
+export function isTursoConfigured(): boolean {
+  return getTursoConfig().configured;
+}
+
+export function isTursoMediaUrl(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(MEDIA_URL_PREFIX)) return false;
+  const id = trimmed.slice(MEDIA_URL_PREFIX.length);
+  return SAFE_MEDIA_ID_RE.test(id);
+}
+
+export function getTursoClient(): Client | null {
+  const cfg = getTursoConfig();
+  if (!cfg.configured) return null;
+  const key = `${cfg.url}::${cfg.authToken.slice(0, 8)}`;
+  if (!cachedClient || cachedConfigKey !== key) {
+    cachedClient = createClient({
+      url: cfg.url,
+      authToken: cfg.authToken || undefined,
+    });
+    cachedConfigKey = key;
+    schemaInitPromise = null;
+    schemaReady = false;
+  }
+  return cachedClient;
+}
+
+export async function ensureTursoSchema(): Promise<boolean> {
+  const client = getTursoClient();
+  if (!client) return false;
+  if (schemaReady) return true;
+  if (!schemaInitPromise) {
+    schemaInitPromise = (async () => {
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS media_images (
+          id TEXT PRIMARY KEY,
+          category TEXT NOT NULL,
+          owner_ref TEXT,
+          file_name TEXT,
+          mime_type TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL,
+          data_base64 TEXT NOT NULL,
+          is_private INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      `);
+      await client.execute(
+        `CREATE INDEX IF NOT EXISTS idx_media_category ON media_images(category)`
+      );
+      await client.execute(
+        `CREATE INDEX IF NOT EXISTS idx_media_owner_ref ON media_images(owner_ref)`
+      );
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS media_migration_logs (
+          id TEXT PRIMARY KEY,
+          run_at TEXT NOT NULL,
+          actor TEXT NOT NULL,
+          migrated_count INTEGER NOT NULL DEFAULT 0,
+          skipped_count INTEGER NOT NULL DEFAULT 0,
+          site_assets_synced INTEGER NOT NULL DEFAULT 0,
+          error_count INTEGER NOT NULL DEFAULT 0,
+          notes TEXT
+        )
+      `);
+      await client.execute(
+        `CREATE INDEX IF NOT EXISTS idx_media_mig_run_at ON media_migration_logs(run_at)`
+      );
+      for (const v of CATEGORY_VIEWS) {
+        await client.execute(`
+          CREATE VIEW IF NOT EXISTS ${v.name} AS
+          SELECT id, owner_ref, file_name, mime_type, size_bytes, is_private, created_at, updated_at
+          FROM media_images
+          WHERE category = '${v.category}'
+        `);
+      }
+      schemaReady = true;
+    })().catch((err) => {
+      schemaInitPromise = null;
+      throw err;
+    });
+  }
+  await schemaInitPromise;
+  return true;
+}
+
+function parseImageDataUrl(raw: string): { mimeType: string; base64: string; sizeBytes: number } | null {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  const normalizedMime = ALLOWED_IMAGE_MIME.get(match[1].toLowerCase());
+  if (!normalizedMime) return null;
+  const cleanBase64 = match[2].replace(/\s+/g, '');
+  if (!cleanBase64) return null;
+  const approxBytes = Math.floor((cleanBase64.length * 3) / 4);
+  if (approxBytes <= 0 || approxBytes > MAX_IMAGE_BYTES) return null;
+  return { mimeType: normalizedMime, base64: cleanBase64, sizeBytes: approxBytes };
+}
+
+/**
+ * Saves an image data URL into Turso `media_images` and returns `/api/media/<id>`.
+ * - Already-stored `/api/media/<id>` URLs are returned unchanged.
+ * - If Turso secrets are not configured yet, returns the validated input so preview keeps working.
+ */
+export async function persistImageToTurso(
+  rawValue: string | undefined | null,
+  options: {
+    category: MediaCategory;
+    ownerRef?: string;
+    fileName?: string;
+    isPrivate?: boolean;
+  }
+): Promise<string> {
+  if (!rawValue || typeof rawValue !== 'string') return '';
+  const trimmed = rawValue.trim();
+  if (!trimmed) return '';
+  if (isTursoMediaUrl(trimmed)) return trimmed;
+
+  const parsed = parseImageDataUrl(trimmed);
+  if (!parsed) return '';
+
+  const client = getTursoClient();
+  if (!client) {
+    throw new Error(
+      'Turso image storage is not configured. Please set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in server secrets so images are stored only in Turso.'
+    );
+  }
+
+  await ensureTursoSchema();
+  const id = `med_${crypto.randomBytes(12).toString('hex')}`;
+  const nowIso = new Date().toISOString();
+  const ownerRef = (options.ownerRef || '').trim().slice(0, 140);
+  const fileName = (options.fileName || '').trim().slice(0, 160);
+  const isPrivate = options.isPrivate ? 1 : 0;
+
+  await client.execute({
+    sql: `
+      INSERT INTO media_images
+        (id, category, owner_ref, file_name, mime_type, size_bytes, data_base64, is_private, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    args: [
+      id,
+      options.category,
+      ownerRef,
+      fileName,
+      parsed.mimeType,
+      parsed.sizeBytes,
+      parsed.base64,
+      isPrivate,
+      nowIso,
+      nowIso,
+    ],
+  });
+
+  return `${MEDIA_URL_PREFIX}${id}`;
+}
+
+/**
+ * Idempotent upsert for named site/branding assets keyed by (category, owner_ref).
+ * Returns { url, inserted } so repeated syncs never create duplicates.
+ */
+export async function ensureUniqueMediaByOwner(
+  rawDataUrl: string,
+  options: {
+    category: MediaCategory;
+    ownerRef: string;
+    fileName: string;
+    isPrivate?: boolean;
+  }
+): Promise<{ url: string; inserted: boolean }> {
+  const client = getTursoClient();
+  if (!client) return { url: '', inserted: false };
+  await ensureTursoSchema();
+
+  const existing = await client.execute({
+    sql: `SELECT id FROM media_images WHERE category = ? AND owner_ref = ? LIMIT 1`,
+    args: [options.category, options.ownerRef],
+  });
+  if (existing.rows[0]?.id) {
+    return { url: `${MEDIA_URL_PREFIX}${String(existing.rows[0].id)}`, inserted: false };
+  }
+
+  const url = await persistImageToTurso(rawDataUrl, options);
+  return { url, inserted: isTursoMediaUrl(url) };
+}
+
+export async function logTursoMigration(entry: {
+  actor: string;
+  migratedCount: number;
+  skippedCount: number;
+  siteAssetsSynced: number;
+  errorCount: number;
+  notes?: string;
+}): Promise<void> {
+  const client = getTursoClient();
+  if (!client) return;
+  await ensureTursoSchema();
+  const id = `mig_${crypto.randomBytes(8).toString('hex')}`;
+  await client.execute({
+    sql: `
+      INSERT INTO media_migration_logs
+        (id, run_at, actor, migrated_count, skipped_count, site_assets_synced, error_count, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    args: [
+      id,
+      new Date().toISOString(),
+      entry.actor.slice(0, 120),
+      Math.max(0, entry.migratedCount),
+      Math.max(0, entry.skippedCount),
+      Math.max(0, entry.siteAssetsSynced),
+      Math.max(0, entry.errorCount),
+      (entry.notes || '').slice(0, 500),
+    ],
+  });
+}
+
+export async function getImageFromTurso(id: string): Promise<TursoImageRecord | null> {
+  const cleanId = (id || '').trim();
+  if (!SAFE_MEDIA_ID_RE.test(cleanId)) return null;
+  const client = getTursoClient();
+  if (!client) return null;
+  await ensureTursoSchema();
+
+  const res = await client.execute({
+    sql: `
+      SELECT id, category, owner_ref, file_name, mime_type, size_bytes, data_base64, is_private, created_at, updated_at
+      FROM media_images
+      WHERE id = ?
+      LIMIT 1
+    `,
+    args: [cleanId],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  const mime = ALLOWED_IMAGE_MIME.get(String(row.mime_type || '').toLowerCase()) || 'image/jpeg';
+  const dataBase64 = String(row.data_base64 || '');
+  if (!dataBase64) return null;
+
+  return {
+    id: String(row.id),
+    category: String(row.category || 'other') as MediaCategory,
+    ownerRef: String(row.owner_ref || ''),
+    fileName: String(row.file_name || ''),
+    mimeType: mime,
+    sizeBytes: Number(row.size_bytes || 0),
+    dataBuffer: Buffer.from(dataBase64, 'base64'),
+    isPrivate: Number(row.is_private || 0) === 1,
+    createdAt: String(row.created_at || ''),
+    updatedAt: String(row.updated_at || ''),
+  };
+}
+
+export async function deleteImageFromTurso(mediaUrlOrId: string): Promise<boolean> {
+  const trimmed = (mediaUrlOrId || '').trim();
+  const id = trimmed.startsWith(MEDIA_URL_PREFIX) ? trimmed.slice(MEDIA_URL_PREFIX.length) : trimmed;
+  if (!SAFE_MEDIA_ID_RE.test(id)) return false;
+  const client = getTursoClient();
+  if (!client) return false;
+  await ensureTursoSchema();
+  const res = await client.execute({
+    sql: `DELETE FROM media_images WHERE id = ?`,
+    args: [id],
+  });
+  return (res.rowsAffected || 0) > 0;
+}
+
+export async function getTursoMediaStatus(): Promise<{
+  configured: boolean;
+  tableReady: boolean;
+  totalImages: number;
+  totalBytes: number;
+  byCategory: Record<string, number>;
+  tables: string[];
+  views: string[];
+  recentMigrations: TursoMigrationLogEntry[];
+  error?: string;
+}> {
+  if (!isTursoConfigured()) {
+    return {
+      configured: false,
+      tableReady: false,
+      totalImages: 0,
+      totalBytes: 0,
+      byCategory: {},
+      tables: [],
+      views: [],
+      recentMigrations: [],
+    };
+  }
+  try {
+    await ensureTursoSchema();
+    const client = getTursoClient()!;
+    const [totals, grouped, objectsRes, logsRes] = await Promise.all([
+      client.execute(`SELECT COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS total_bytes FROM media_images`),
+      client.execute(`SELECT category, COUNT(*) AS cnt FROM media_images GROUP BY category`),
+      client.execute(
+        `SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name`
+      ),
+      client.execute(
+        `SELECT id, run_at, actor, migrated_count, skipped_count, site_assets_synced, error_count, notes FROM media_migration_logs ORDER BY run_at DESC LIMIT 5`
+      ),
+    ]);
+    const totalImages = Number(totals.rows[0]?.cnt || 0);
+    const totalBytes = Number(totals.rows[0]?.total_bytes || 0);
+    const byCategory: Record<string, number> = {};
+    for (const row of grouped.rows) {
+      byCategory[String(row.category || 'other')] = Number(row.cnt || 0);
+    }
+    const tables: string[] = [];
+    const views: string[] = [];
+    for (const row of objectsRes.rows) {
+      const name = String(row.name || '');
+      if (row.type === 'table') tables.push(name);
+      if (row.type === 'view') views.push(name);
+    }
+    const recentMigrations: TursoMigrationLogEntry[] = logsRes.rows.map((row) => ({
+      id: String(row.id || ''),
+      runAt: String(row.run_at || ''),
+      actor: String(row.actor || ''),
+      migratedCount: Number(row.migrated_count || 0),
+      skippedCount: Number(row.skipped_count || 0),
+      siteAssetsSynced: Number(row.site_assets_synced || 0),
+      errorCount: Number(row.error_count || 0),
+      notes: String(row.notes || ''),
+    }));
+    return {
+      configured: true,
+      tableReady: true,
+      totalImages,
+      totalBytes,
+      byCategory,
+      tables,
+      views,
+      recentMigrations,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      tableReady: false,
+      totalImages: 0,
+      totalBytes: 0,
+      byCategory: {},
+      tables: [],
+      views: [],
+      recentMigrations: [],
+      error: err instanceof Error ? err.message : 'Unable to reach Turso database.',
+    };
+  }
+}

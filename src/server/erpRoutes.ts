@@ -182,6 +182,12 @@ import {
   verifyTwilioWebhookRequest,
 } from './twilioWebhook.ts';
 import { isSupabaseConfigured } from '../db/supabaseClient.ts';
+import {
+  isTursoConfigured,
+  isTursoMediaUrl,
+  persistImageToTurso,
+} from '../db/tursoMedia.ts';
+import { migrateAllImagesToTurso } from './tursoMigrationService.ts';
 
 export interface AuthedErpRequest extends Request {
   authUser?: AuthUser;
@@ -199,6 +205,7 @@ export interface ErpRoutesDeps {
 function sanitizeImageDataUrl(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) return '';
+  if (isTursoMediaUrl(s)) return s;
   if (s.length > 900_000) return '';
   if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return '';
   return s;
@@ -391,9 +398,17 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           )
         : [];
 
-      const photoDataUrl = sanitizeImageDataUrl(body.photoDataUrl);
+      const rawPhotoDataUrl = sanitizeImageDataUrl(body.photoDataUrl);
       const stamp = nowLabel();
       const staffId = makeSafeId('stf');
+      const photoDataUrl = rawPhotoDataUrl
+        ? await persistImageToTurso(rawPhotoDataUrl, {
+            category: 'staff',
+            ownerRef: staffId,
+            fileName: sanitizeStr(fullName || 'staff', 60),
+            isPrivate: false,
+          })
+        : '';
 
       // Optionally sync teaching staff into the Teachers directory so Face Attendance & Classes work seamlessly
       let linkedTeacherId = '';
@@ -588,7 +603,12 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
             : existing.joiningDate,
         photoDataUrl:
           body.photoDataUrl !== undefined
-            ? sanitizeImageDataUrl(body.photoDataUrl)
+            ? await persistImageToTurso(sanitizeImageDataUrl(body.photoDataUrl), {
+                category: 'staff',
+                ownerRef: existing.id,
+                fileName: sanitizeStr(String(body.fullName || existing.fullName || 'staff'), 60),
+                isPrivate: false,
+              })
             : existing.photoDataUrl,
         username: nextHasLogin ? nextUsername : '',
         hasLoginAccount: nextHasLogin,
@@ -1676,12 +1696,30 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           updatedAt: nowLabel(),
         };
 
-        const photoDataUrl = sanitizeImageDataUrl(body.photoDataUrl);
+        const rawHostelPhoto = sanitizeImageDataUrl(body.photoDataUrl);
+        const photoDataUrl = rawHostelPhoto
+          ? await persistImageToTurso(rawHostelPhoto, {
+              category: 'hostel_photo',
+              ownerRef: student.id,
+              fileName: sanitizeStr(student.name || 'hostel-student', 60),
+              isPrivate: false,
+            })
+          : '';
         const initialDocRaw = body.admissionDocument;
         const parsedDoc =
           initialDocRaw && typeof initialDocRaw === 'object'
             ? sanitizeHostelDocumentDataUrl((initialDocRaw as Record<string, unknown>).dataUrl)
             : null;
+        const initialDocUrl = parsedDoc
+          ? parsedDoc.mimeType.startsWith('image/')
+            ? await persistImageToTurso(parsedDoc.dataUrl, {
+                category: 'hostel_document',
+                ownerRef: student.id,
+                fileName: sanitizeStr(String((initialDocRaw as Record<string, unknown>).fileName || 'admission-doc'), 100),
+                isPrivate: true,
+              })
+            : parsedDoc.dataUrl
+          : '';
         const initialDoc: HostelStudentDocument | null = parsedDoc
           ? {
               id: makeSafeId('hdoc'),
@@ -1690,7 +1728,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
               fileName: sanitizeStr(String((initialDocRaw as Record<string, unknown>).fileName || 'admission-doc'), 120),
               mimeType: parsedDoc.mimeType,
               sizeBytes: Math.round((parsedDoc.dataUrl.length * 3) / 4),
-              dataUrl: parsedDoc.dataUrl,
+              dataUrl: initialDocUrl,
               uploadedBy: actor.name,
               uploadedAt: nowLabel(),
             }
@@ -2092,7 +2130,19 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         };
         await upsertStudent(updatedStudent);
 
-        const photoCandidate = body.photoDataUrl !== undefined ? sanitizeImageDataUrl(body.photoDataUrl) : undefined;
+        const rawPhotoCandidate =
+          body.photoDataUrl !== undefined ? sanitizeImageDataUrl(body.photoDataUrl) : undefined;
+        const photoCandidate =
+          rawPhotoCandidate !== undefined
+            ? rawPhotoCandidate
+              ? await persistImageToTurso(rawPhotoCandidate, {
+                  category: 'hostel_photo',
+                  ownerRef: studentId,
+                  fileName: sanitizeStr(updatedStudent.name || 'hostel-student', 60),
+                  isPrivate: false,
+                })
+              : ''
+            : undefined;
 
         const result = await mutateHostelData((cur) => {
           const profiles = [...(cur.profiles || [])];
@@ -2206,14 +2256,23 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         const category = validCats.includes(body.category)
           ? (body.category as HostelStudentDocument['category'])
           : 'Other';
+        const docFileName = sanitizeStr(String(body.fileName || 'document'), 120);
+        const storedDocUrl = parsed.mimeType.startsWith('image/')
+          ? await persistImageToTurso(parsed.dataUrl, {
+              category: category === 'Photograph' ? 'hostel_photo' : 'hostel_document',
+              ownerRef: studentId,
+              fileName: docFileName,
+              isPrivate: category !== 'Photograph',
+            })
+          : parsed.dataUrl;
         const doc: HostelStudentDocument = {
           id: makeSafeId('hdoc'),
           title: sanitizeStr(String(body.title || body.fileName || 'Document'), 120),
           category,
-          fileName: sanitizeStr(String(body.fileName || 'document'), 120),
+          fileName: docFileName,
           mimeType: parsed.mimeType,
           sizeBytes: Math.round((parsed.dataUrl.length * 3) / 4),
-          dataUrl: parsed.dataUrl,
+          dataUrl: storedDocUrl,
           uploadedBy: actor.name,
           uploadedAt: nowLabel(),
         };
@@ -4757,11 +4816,22 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         return;
       }
       const body = req.body ?? {};
-      const principalSig =
+      const rawPrincipalSig =
         body.principalSignatureDataUrl !== undefined
           ? body.principalSignatureDataUrl === ''
             ? ''
             : sanitizeImageDataUrl(body.principalSignatureDataUrl)
+          : undefined;
+      const principalSig =
+        rawPrincipalSig !== undefined
+          ? rawPrincipalSig
+            ? await persistImageToTurso(rawPrincipalSig, {
+                category: 'id_card',
+                ownerRef: 'config:principal-signature',
+                fileName: 'principal-signature',
+                isPrivate: false,
+              })
+            : ''
           : undefined;
 
       const updated = await mutateIdCardData((current) => {
@@ -4803,11 +4873,22 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         return;
       }
       const body = req.body ?? {};
-      const photoCandidate =
+      const rawPhotoCandidate =
         body.photoDataUrl !== undefined
           ? body.photoDataUrl === ''
             ? ''
             : sanitizeImageDataUrl(body.photoDataUrl)
+          : undefined;
+      const photoCandidate =
+        rawPhotoCandidate !== undefined
+          ? rawPhotoCandidate
+            ? await persistImageToTurso(rawPhotoCandidate, {
+                category: 'id_card',
+                ownerRef: profileKey,
+                fileName: profileKey.replace(/[^a-zA-Z0-9_-]/g, '_'),
+                isPrivate: false,
+              })
+            : ''
           : undefined;
 
       const saved = await mutateIdCardData((current) => {
@@ -5123,6 +5204,53 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         transportRequired
       );
 
+      const preAdmId = makeSafeId('oadm');
+      const [
+        studentPhotoUrl,
+        fatherPhotoUrl,
+        motherPhotoUrl,
+        studentAadhaarUrl,
+        fatherAadhaarUrl,
+        motherAadhaarUrl,
+      ] = await Promise.all([
+        persistImageToTurso(sanitizeAdmissionPhoto(b.studentPhotoDataUrl), {
+          category: 'admission_photo',
+          ownerRef: `${preAdmId}:student`,
+          fileName: 'student-photo',
+          isPrivate: false,
+        }),
+        persistImageToTurso(sanitizeAdmissionPhoto(b.fatherPhotoDataUrl), {
+          category: 'admission_photo',
+          ownerRef: `${preAdmId}:father`,
+          fileName: 'father-photo',
+          isPrivate: false,
+        }),
+        persistImageToTurso(sanitizeAdmissionPhoto(b.motherPhotoDataUrl), {
+          category: 'admission_photo',
+          ownerRef: `${preAdmId}:mother`,
+          fileName: 'mother-photo',
+          isPrivate: false,
+        }),
+        persistImageToTurso(sanitizeAdmissionPhoto(b.studentAadhaarCardDataUrl), {
+          category: 'admission_aadhaar',
+          ownerRef: `${preAdmId}:student-aadhaar`,
+          fileName: 'student-aadhaar',
+          isPrivate: true,
+        }),
+        persistImageToTurso(sanitizeAdmissionPhoto(b.fatherAadhaarCardDataUrl), {
+          category: 'admission_aadhaar',
+          ownerRef: `${preAdmId}:father-aadhaar`,
+          fileName: 'father-aadhaar',
+          isPrivate: true,
+        }),
+        persistImageToTurso(sanitizeAdmissionPhoto(b.motherAadhaarCardDataUrl), {
+          category: 'admission_aadhaar',
+          ownerRef: `${preAdmId}:mother-aadhaar`,
+          fileName: 'mother-aadhaar',
+          isPrivate: true,
+        }),
+      ]);
+
       const saved = await mutateOnlineAdmissionData((cur) => {
         if (!cur.config.isOpen) {
           throw new Error('ADMISSION_CLOSED');
@@ -5130,7 +5258,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         const serialNo = computeNextSerialForYear(admissionYear, cur.applications, studentsList);
         const regNo = formatRegNo(admissionYear, serialNo);
         const record: OnlineAdmissionRecord = {
-          id: makeSafeId('oadm'),
+          id: preAdmId,
           regNo,
           admissionYear: Number(admissionYear),
           admissionSerialNo: serialNo,
@@ -5194,13 +5322,13 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           pinCode: pinDigits || undefined,
           currentAddress: sanitizeStr(String(b.currentAddress || ''), 280) || undefined,
 
-          studentPhotoDataUrl: sanitizeAdmissionPhoto(b.studentPhotoDataUrl) || undefined,
-          fatherPhotoDataUrl: sanitizeAdmissionPhoto(b.fatherPhotoDataUrl) || undefined,
-          motherPhotoDataUrl: sanitizeAdmissionPhoto(b.motherPhotoDataUrl) || undefined,
+          studentPhotoDataUrl: studentPhotoUrl || undefined,
+          fatherPhotoDataUrl: fatherPhotoUrl || undefined,
+          motherPhotoDataUrl: motherPhotoUrl || undefined,
 
-          studentAadhaarCardDataUrl: sanitizeAdmissionPhoto(b.studentAadhaarCardDataUrl) || undefined,
-          fatherAadhaarCardDataUrl: sanitizeAdmissionPhoto(b.fatherAadhaarCardDataUrl) || undefined,
-          motherAadhaarCardDataUrl: sanitizeAdmissionPhoto(b.motherAadhaarCardDataUrl) || undefined,
+          studentAadhaarCardDataUrl: studentAadhaarUrl || undefined,
+          fatherAadhaarCardDataUrl: fatherAadhaarUrl || undefined,
+          motherAadhaarCardDataUrl: motherAadhaarUrl || undefined,
 
           feeSnapshot,
 
@@ -5527,6 +5655,32 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json({ ok: true });
     } catch (err) {
       sendRouteError(res, 'DELETE /api/online-admission/admin/:id', err);
+    }
+  });
+
+  // ========================================================================
+  // TURSO MEDIA MIGRATION (Super Admin only)
+  // Moves all existing inline base64 images from Supabase into Turso media_images
+  // ========================================================================
+  app.post('/api/media/turso/migrate', requireAuth, requireSuperAdmin, async (req: AuthedErpRequest, res) => {
+    try {
+      if (!isTursoConfigured()) {
+        res.status(400).json({
+          error: 'TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are not configured in server secrets yet.',
+        });
+        return;
+      }
+      const actor = req.authUser!;
+      const result = await migrateAllImagesToTurso(actor.name);
+      await appendActivityLog(
+        actor.name,
+        'Synced All Photos to Turso',
+        'Storage',
+        `Migrated ${result.migratedCount} photo(s) and synced ${result.siteAssetsSynced} site asset(s) to Turso (${result.skippedCount} skipped, ${result.errorCount} error(s)).`
+      );
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/media/turso/migrate', err);
     }
   });
 }

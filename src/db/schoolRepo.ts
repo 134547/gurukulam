@@ -1527,7 +1527,10 @@ export async function upsertTeacher(record: TeacherRecord): Promise<TeacherRecor
         phone: record.phone,
         email: record.email,
         qualification: record.qualification,
-        photo_data_url: record.photoDataUrl || '',
+        photo_data_url:
+          record.photoDataUrl && !/^data:image\//i.test(record.photoDataUrl.trim())
+            ? record.photoDataUrl.trim()
+            : '',
         status: record.status,
         created_at: createdAt,
         updated_at: updatedAt,
@@ -3295,6 +3298,9 @@ export async function saveUserProfilePhoto(
       const cleanId = sanitizeStr(userId, 80);
       if (!cleanId) throw new Error('Invalid user ID.');
       const cleanUrl = photoDataUrl.trim();
+      if (cleanUrl && /^data:image\//i.test(cleanUrl)) {
+        throw new Error('Inline base64 images cannot be saved in Supabase. Upload via Turso media storage instead.');
+      }
 
       await ensureSchoolInitialized();
       const supabase = getSupabaseClient();
@@ -3325,6 +3331,46 @@ export async function saveUserProfilePhoto(
     } catch (err) {
       wrapDbError('saveUserProfilePhoto', err);
     }
+  });
+}
+
+/**
+ * Scans every entry inside Supabase Storage `avatars/profile-photos.json`,
+ * migrates any inline base64 images to Turso via migrateFn, and removes raw base64.
+ */
+export async function migrateAndPurgeLegacyProfilePhotosMap(
+  migrateFn: (userId: string, dataUrl: string) => Promise<string>
+): Promise<{ migrated: number; purged: number; entries: Array<{ userId: string; url: string }> }> {
+  return enqueueProfilePhotoWrite(async () => {
+    const map = await readProfilePhotosMap();
+    const keys = Object.keys(map);
+    if (keys.length === 0) return { migrated: 0, purged: 0, entries: [] };
+
+    let changed = false;
+    let migrated = 0;
+    let purged = 0;
+    const entries: Array<{ userId: string; url: string }> = [];
+
+    for (const uid of keys) {
+      const val = typeof map[uid] === 'string' ? map[uid].trim() : '';
+      if (!val || !/^data:image\//i.test(val)) continue;
+      const nextUrl = await migrateFn(uid, val);
+      if (nextUrl && nextUrl.startsWith('/api/media/')) {
+        map[uid] = nextUrl;
+        entries.push({ userId: uid, url: nextUrl });
+        migrated += 1;
+        changed = true;
+      } else {
+        delete map[uid];
+        purged += 1;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await writeProfilePhotosMap(map);
+    }
+    return { migrated, purged, entries };
   });
 }
 

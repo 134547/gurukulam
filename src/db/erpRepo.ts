@@ -400,7 +400,10 @@ async function mirrorStaffRowToSql(record: StoredStaffAccount): Promise<void> {
       assigned_classes: record.assignedClasses,
       assigned_subjects: record.assignedSubjects,
       joining_date: record.joiningDate,
-      photo_data_url: record.photoDataUrl || '',
+      photo_data_url:
+        record.photoDataUrl && !/^data:image\//i.test(record.photoDataUrl.trim())
+          ? record.photoDataUrl.trim()
+          : '',
       username: record.username,
       password_hash: record.passwordHash,
       has_login_account: record.hasLoginAccount,

@@ -4,6 +4,8 @@ import express from 'express';
 import { apiApp } from './src/server/apiApp.ts';
 import { startHostelBillingScheduler } from './src/db/erpRepo.ts';
 import { startAutoMonthlySmsScheduler } from './src/server/autoSmsEngine.ts';
+import { ensureTursoSchema, isTursoConfigured } from './src/db/tursoMedia.ts';
+import { migrateAllImagesToTurso } from './src/server/tursoMigrationService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -82,6 +84,26 @@ export class ErrorOverlay extends HTMLElement {}
     console.log(`SV Gurukulam Server running on http://0.0.0.0:${PORT}`);
     startHostelBillingScheduler();
     startAutoMonthlySmsScheduler();
+    if (isTursoConfigured()) {
+      ensureTursoSchema()
+        .then(async (ready) => {
+          if (!ready) return;
+          console.log('Turso media_images, media_migration_logs, and category views verified.');
+          const res = await migrateAllImagesToTurso('Startup Auto-Sync');
+          if (res.errorCount > 0) {
+            console.warn(
+              `Turso auto-sync finished with ${res.errorCount} warning(s): ${res.migratedCount} migrated, ${res.siteAssetsSynced} site assets synced, ${res.skippedCount} already in Turso.`
+            );
+          } else {
+            console.log(
+              `Turso auto-sync complete: all ${res.skippedCount + res.migratedCount + res.siteAssetsSynced} media item(s) verified in Turso.`
+            );
+          }
+        })
+        .catch((err) => {
+          console.error('Turso startup initialization/sync warning:', err instanceof Error ? err.message : err);
+        });
+    }
   });
 
   let shuttingDown = false;

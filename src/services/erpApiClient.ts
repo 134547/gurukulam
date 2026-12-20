@@ -1053,5 +1053,50 @@ export function deleteOnlineAdmissionApi(id: string): Promise<{ ok: boolean }> {
   });
 }
 
+// ============================================================================
+// TURSO MEDIA STORAGE (Super Admin only)
+// ============================================================================
 
+export interface TursoMediaMigrationLog {
+  id: string;
+  runAt: string;
+  actor: string;
+  migratedCount: number;
+  skippedCount: number;
+  siteAssetsSynced: number;
+  errorCount: number;
+  notes: string;
+}
 
+export interface TursoMediaStatus {
+  configured: boolean;
+  tableReady: boolean;
+  totalImages: number;
+  totalBytes: number;
+  byCategory: Record<string, number>;
+  tables: string[];
+  views: string[];
+  recentMigrations: TursoMediaMigrationLog[];
+  error?: string;
+}
+
+export interface TursoMigrationResponse {
+  ok: boolean;
+  migratedCount: number;
+  skippedCount: number;
+  siteAssetsSynced: number;
+  errorCount: number;
+  errors: string[];
+}
+
+export function fetchTursoMediaStatusApi(): Promise<TursoMediaStatus> {
+  return erpRequest('/api/media/turso/status');
+}
+
+export function initTursoMediaTablesApi(): Promise<TursoMediaStatus & { ok: boolean }> {
+  return erpRequest('/api/media/turso/init', { method: 'POST' });
+}
+
+export function migrateTursoMediaApi(): Promise<TursoMigrationResponse> {
+  return erpRequest('/api/media/turso/migrate', { method: 'POST' });
+}

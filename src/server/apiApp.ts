@@ -140,6 +140,7 @@ import {
   deleteStudentAdmissionDate,
   ensureFeeControllerAccount,
   getFeeControllerUsername,
+  getOnlineAdmissionData,
   getStaffById,
   getStaffByUsername,
   getStudentAdmissionDateMap,
@@ -162,6 +163,14 @@ import {
   revokeTokenJti,
   securityHeadersMiddleware,
 } from './securityMiddleware.ts';
+import {
+  ensureTursoSchema,
+  getImageFromTurso,
+  getTursoMediaStatus,
+  isTursoConfigured,
+  isTursoMediaUrl,
+  persistImageToTurso,
+} from '../db/tursoMedia.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -615,6 +624,7 @@ app.get('/api/health', (_req, res) => {
     status: 'healthy',
     uptimeSec: Math.round(process.uptime()),
     dbConfigured: isSupabaseConfigured(),
+    tursoConfigured: isTursoConfigured(),
     encryptionConfigured: isEncryptionConfigured(),
     timestamp: new Date().toISOString(),
   });
@@ -670,11 +680,12 @@ app.get('/api/public/overview', async (_req, res) => {
           classesScope: ex.classesScope,
           status: ex.status,
         })),
+        onlineAdmissionOpen: false,
       });
       return;
     }
 
-    const [settings, classesList, studentsList, teachersList, resultsList, examsList] =
+    const [settings, classesList, studentsList, teachersList, resultsList, examsList, admData] =
       await Promise.all([
         getSettings(),
         listClasses(),
@@ -682,6 +693,7 @@ app.get('/api/public/overview', async (_req, res) => {
         listTeachers(),
         listResults(),
         listExams(),
+        getOnlineAdmissionData().catch(() => null),
       ]);
 
     const totalStudents = Math.max(studentsList.length, resultsList.length);
@@ -718,6 +730,7 @@ app.get('/api/public/overview', async (_req, res) => {
         classesScope: ex.classesScope,
         status: ex.status,
       })),
+      onlineAdmissionOpen: Boolean(admData?.config?.isOpen),
     });
   } catch (err) {
     if (err instanceof SupabaseConfigError) {
@@ -1272,17 +1285,28 @@ app.put('/api/auth/profile-photo', requireAuth, async (req: AuthedRequest, res) 
     const rawPhoto = typeof req.body?.photoDataUrl === 'string' ? req.body.photoDataUrl.trim() : '';
 
     if (rawPhoto !== '') {
-      if (rawPhoto.length > 450_000) {
-        res.status(400).json({ error: 'Profile image is too large. Please choose a smaller photo.' });
-        return;
-      }
-      if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawPhoto)) {
-        res.status(400).json({ error: 'Invalid image format. Please upload a JPG, PNG, or WebP photo.' });
-        return;
+      const isExistingMediaUrl = isTursoMediaUrl(rawPhoto);
+      if (!isExistingMediaUrl) {
+        if (rawPhoto.length > 450_000) {
+          res.status(400).json({ error: 'Profile image is too large. Please choose a smaller photo.' });
+          return;
+        }
+        if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawPhoto)) {
+          res.status(400).json({ error: 'Invalid image format. Please upload a JPG, PNG, or WebP photo.' });
+          return;
+        }
       }
     }
 
-    const savedPhoto = await saveUserProfilePhoto(user.id, rawPhoto);
+    const storedPhotoValue = rawPhoto
+      ? await persistImageToTurso(rawPhoto, {
+          category: 'profile',
+          ownerRef: user.id,
+          fileName: `profile-${user.username}`,
+          isPrivate: false,
+        })
+      : '';
+    const savedPhoto = await saveUserProfilePhoto(user.id, storedPhotoValue);
     if (user.accountType === 'staff' || user.accountType === 'fee_controller') {
       await updateStaffProfilePhoto(user.id, savedPhoto);
     }
@@ -2129,6 +2153,8 @@ app.post('/api/teachers', requireAuth, requirePermission('manage_teachers'), asy
     if (typeof data.photoDataUrl === 'string') {
       if (data.photoDataUrl === '') {
         photoDataUrl = '';
+      } else if (isTursoMediaUrl(data.photoDataUrl)) {
+        photoDataUrl = data.photoDataUrl.trim();
       } else {
         const parsed = parseImageDataUrl(data.photoDataUrl);
         if (!parsed || data.photoDataUrl.length > 2_500_000) {
@@ -2137,7 +2163,12 @@ app.post('/api/teachers', requireAuth, requirePermission('manage_teachers'), asy
             .json({ error: 'Teacher photo must be a valid JPEG, PNG, or WebP image under 2MB.' });
           return;
         }
-        photoDataUrl = data.photoDataUrl;
+        photoDataUrl = await persistImageToTurso(data.photoDataUrl, {
+          category: 'teacher',
+          ownerRef: id,
+          fileName: sanitizeStr(data.name || 'teacher', 60),
+          isPrivate: false,
+        });
       }
     }
 
@@ -2636,7 +2667,17 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
       return;
     }
 
-    const refImg = parseImageDataUrl(teacher.photoDataUrl);
+    let refImg = parseImageDataUrl(teacher.photoDataUrl);
+    if (!refImg && isTursoMediaUrl(teacher.photoDataUrl)) {
+      const mediaId = teacher.photoDataUrl.slice('/api/media/'.length);
+      const tursoImg = await getImageFromTurso(mediaId);
+      if (tursoImg) {
+        refImg = {
+          mimeType: tursoImg.mimeType,
+          data: tursoImg.dataBuffer.toString('base64'),
+        };
+      }
+    }
     const liveImg = parseImageDataUrl(capturedImageBase64);
     if (!refImg || !liveImg || capturedImageBase64.length > 5_000_000) {
       res
@@ -4737,6 +4778,70 @@ registerErpRoutes(app, {
   requireSuperAdmin,
   requirePermission,
   sendRouteError,
+});
+
+// ---------- TURSO MEDIA STORAGE ROUTES ----------
+
+app.get('/api/media/turso/status', requireAuth, requireSuperAdmin, async (_req, res) => {
+  try {
+    const status = await getTursoMediaStatus();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(status);
+  } catch (err) {
+    sendRouteError(res, 'GET /api/media/turso/status', err);
+  }
+});
+
+app.post('/api/media/turso/init', requireAuth, requireSuperAdmin, async (_req, res) => {
+  try {
+    if (!isTursoConfigured()) {
+      res.status(400).json({
+        error: 'TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are not configured in server secrets yet.',
+      });
+      return;
+    }
+    await ensureTursoSchema();
+    const status = await getTursoMediaStatus();
+    res.json({ ok: true, ...status });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/media/turso/init', err);
+  }
+});
+
+app.get('/api/media/:id', async (req, res) => {
+  try {
+    const mediaId = String(req.params.id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,80}$/.test(mediaId)) {
+      res.status(400).json({ error: 'Invalid media identifier.' });
+      return;
+    }
+    if (!isTursoConfigured()) {
+      res.status(503).json({ error: 'Image storage service is not configured.' });
+      return;
+    }
+    const image = await getImageFromTurso(mediaId);
+    if (!image) {
+      res.status(404).json({ error: 'Image not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', image.mimeType);
+    res.setHeader('Content-Length', String(image.dataBuffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (image.isPrivate) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'");
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+    res.status(200).end(image.dataBuffer);
+  } catch (err) {
+    console.error('GET /api/media/:id error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to load image.' });
+    }
+  }
 });
 
 // Catch unknown API endpoints with JSON 404 instead of SPA HTML

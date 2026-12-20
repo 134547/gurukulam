@@ -64,6 +64,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
   const defaultSession = overview?.settings.defaultSession || DEFAULT_SCHOOL_SETTINGS.defaultSession;
   const passPercentage = overview?.settings.passPercentage ?? DEFAULT_SCHOOL_SETTINGS.passPercentage;
   const examsList = overview?.exams ?? [];
+  const isAdmissionOpen = overview?.onlineAdmissionOpen === true;
   const stats = overview?.stats ?? {
     totalStudents: 0,
     totalTeachers: 0,
@@ -236,7 +237,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                     <IndianRupee className="w-4 h-4 text-[#fff1b8]" />
                     Fee Dashboard Login
                   </button>
-                  {onOpenAdmission && (
+                  {onOpenAdmission && isAdmissionOpen && (
                     <button
                       type="button"
                       onClick={onOpenAdmission}
@@ -553,7 +554,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
               <div className="lg:col-span-5 bg-[#e5a91f] text-[#0f1b33] p-6 sm:p-8 flex flex-col justify-between space-y-4">
                 <div className="space-y-1.5">
                   <div className="text-xs font-extrabold text-[#0b245b]">
-                    Contact Us · Admissions Open!
+                    {isAdmissionOpen ? 'Contact Us · Admissions Open!' : 'Contact Us'}
                   </div>
                   <div className="font-display text-lg font-black leading-snug text-[#0f1b33]">
                     SWAMI VIVEKANAND GURUKULAM RESIDENTIAL SCHOOL
@@ -838,7 +839,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                   </span>
                 </button>
               </div>
-              {onOpenAdmission && (
+              {onOpenAdmission && isAdmissionOpen && (
                 <button
                   type="button"
                   onClick={() => {

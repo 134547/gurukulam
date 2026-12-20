@@ -105,6 +105,7 @@ export interface PublicOverviewResponse {
     classesScope: string;
     status: 'Upcoming' | 'Ongoing' | 'Completed';
   }>;
+  onlineAdmissionOpen?: boolean;
 }
 
 export function fetchPublicOverview(): Promise<PublicOverviewResponse> {

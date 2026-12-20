@@ -13,6 +13,7 @@ import {
   TextInputField,
   ToggleSwitch,
 } from './SettingsPrimitives';
+import { TursoMediaStorageCard } from './TursoMediaStorageCard';
 
 interface OpsPanelsProps {
   moduleKey: SettingsModuleKey;
@@ -1004,31 +1005,34 @@ export const SettingsOpsPanels: React.FC<OpsPanelsProps> = ({
         </SettingsCard>
 
         {isSuperAdmin && (
-          <SettingsCard
-            title="Instant Manual School Backup Export"
-            description="Download an immediate snapshot of all live Supabase records (Students, Teachers, Classes, Results, Fees & Settings)."
-          >
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                disabled={downloadingBackup}
-                onClick={onDownloadJsonBackup}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <Download className="w-4 h-4 text-[#e5a91f]" />
-                {downloadingBackup ? 'Preparing Snapshot...' : 'Download Full Backup (.json)'}
-              </button>
-              <button
-                type="button"
-                disabled={downloadingBackup}
-                onClick={onDownloadExcelBackup}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                Download Full School Excel (.xlsx)
-              </button>
-            </div>
-          </SettingsCard>
+          <>
+            <SettingsCard
+              title="Instant Manual School Backup Export"
+              description="Download an immediate snapshot of all live Supabase records (Students, Teachers, Classes, Results, Fees & Settings)."
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={downloadingBackup}
+                  onClick={onDownloadJsonBackup}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0b245b] hover:bg-[#081b45] text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-4 h-4 text-[#e5a91f]" />
+                  {downloadingBackup ? 'Preparing Snapshot...' : 'Download Full Backup (.json)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingBackup}
+                  onClick={onDownloadExcelBackup}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  Download Full School Excel (.xlsx)
+                </button>
+              </div>
+            </SettingsCard>
+            <TursoMediaStorageCard />
+          </>
         )}
       </div>
     );
