@@ -613,6 +613,18 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
                           Fee: ₹{app.feeSnapshot.totalPayableAtAdmission.toLocaleString('en-IN')}
                         </div>
                       )}
+                      {(() => {
+                        const aadhaarCount = [
+                          app.studentAadhaarCardDataUrl,
+                          app.fatherAadhaarCardDataUrl,
+                          app.motherAadhaarCardDataUrl,
+                        ].filter(Boolean).length;
+                        return aadhaarCount > 0 ? (
+                          <div className="text-[10px] font-bold text-[#0b245b] mt-0.5">
+                            Aadhaar: {aadhaarCount}/3 uploaded
+                          </div>
+                        ) : null;
+                      })()}
                     </td>
                     <td className="py-2.5 px-3 font-mono-num font-semibold text-slate-800">
                       {app.phone}

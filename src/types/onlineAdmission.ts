@@ -157,6 +157,10 @@ export interface OnlineAdmissionRecord {
   fatherPhotoDataUrl?: string;
   motherPhotoDataUrl?: string;
 
+  studentAadhaarCardDataUrl?: string;
+  fatherAadhaarCardDataUrl?: string;
+  motherAadhaarCardDataUrl?: string;
+
   feeSnapshot?: AdmissionFeeBreakdown;
 
   declarationAccepted: boolean;

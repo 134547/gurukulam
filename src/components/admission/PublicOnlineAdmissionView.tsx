@@ -41,7 +41,7 @@ interface PublicOnlineAdmissionViewProps {
   onBackHome: () => void;
 }
 
-async function compressImageFile(file: File): Promise<string> {
+async function compressImageFile(file: File, maxDim = 480, quality = 0.78): Promise<string> {
   if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
     throw new Error('Please upload a JPG, PNG, or WebP photo.');
   }
@@ -57,7 +57,6 @@ async function compressImageFile(file: File): Promise<string> {
     img.onerror = () => reject(new Error('Invalid image file.'));
     img.src = rawDataUrl;
   });
-  const maxDim = 480;
   const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -67,7 +66,7 @@ async function compressImageFile(file: File): Promise<string> {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.78);
+  return canvas.toDataURL('image/jpeg', quality);
 }
 
 export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps> = ({
@@ -161,6 +160,9 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
   const [studentPhoto, setStudentPhoto] = useState('');
   const [fatherPhoto, setFatherPhoto] = useState('');
   const [motherPhoto, setMotherPhoto] = useState('');
+  const [studentAadhaarCard, setStudentAadhaarCard] = useState('');
+  const [fatherAadhaarCard, setFatherAadhaarCard] = useState('');
+  const [motherAadhaarCard, setMotherAadhaarCard] = useState('');
   const [declaration, setDeclaration] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -220,14 +222,23 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
 
   const handlePhotoUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    setter: (val: string) => void
+    setter: (val: string) => void,
+    options?: { maxDim?: number; quality?: number; autoCheckDoc?: string }
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setFormError(null);
     try {
-      const compressed = await compressImageFile(file);
+      const compressed = await compressImageFile(
+        file,
+        options?.maxDim ?? 480,
+        options?.quality ?? 0.78
+      );
       setter(compressed);
+      if (options?.autoCheckDoc) {
+        const docName = options.autoCheckDoc;
+        setDocumentsChecklist((prev) => (prev.includes(docName) ? prev : [...prev, docName]));
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to upload photo.');
     } finally {
@@ -293,6 +304,9 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
         studentPhotoDataUrl: studentPhoto,
         fatherPhotoDataUrl: fatherPhoto,
         motherPhotoDataUrl: motherPhoto,
+        studentAadhaarCardDataUrl: studentAadhaarCard,
+        fatherAadhaarCardDataUrl: fatherAadhaarCard,
+        motherAadhaarCardDataUrl: motherAadhaarCard,
         declarationAccepted: declaration,
       });
       setSubmittedApp(res.application);
@@ -356,6 +370,9 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
     setStudentPhoto('');
     setFatherPhoto('');
     setMotherPhoto('');
+    setStudentAadhaarCard('');
+    setFatherAadhaarCard('');
+    setMotherAadhaarCard('');
     setDeclaration(false);
     setFormError(null);
     fetchPublicAdmissionConfigApi()
@@ -1487,11 +1504,94 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
               </div>
             </section>
 
-            {/* Section 6: Documents Checklist */}
+            {/* Section 6: Aadhaar Card Uploads (Student, Father, Mother) */}
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-sm font-black text-[#0b245b] border-b border-slate-200 pb-2">
+                  6. Aadhaar Card Upload (Student, Father &amp; Mother)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Student, Father aur Mother teeno ka saaf Aadhaar Card photo (JPG/PNG/WebP) yahan
+                  upload karein. Upload karne par yeh form ke print/PDF mein bhi jud jayega.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {[
+                  {
+                    label: 'Student Aadhaar Card',
+                    value: studentAadhaarCard,
+                    setter: setStudentAadhaarCard,
+                    docKey: 'Student Aadhaar Card',
+                  },
+                  {
+                    label: "Father's Aadhaar Card",
+                    value: fatherAadhaarCard,
+                    setter: setFatherAadhaarCard,
+                    docKey: "Father's Aadhaar Card",
+                  },
+                  {
+                    label: "Mother's Aadhaar Card",
+                    value: motherAadhaarCard,
+                    setter: setMotherAadhaarCard,
+                    docKey: "Mother's Aadhaar Card",
+                  },
+                ].map((slot) => (
+                  <div
+                    key={slot.label}
+                    className="rounded-2xl border border-dashed border-[#0b245b]/30 bg-[#eef1f6]/50 p-3 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800 text-[11px]">{slot.label}</span>
+                      {slot.value && (
+                        <button
+                          type="button"
+                          onClick={() => slot.setter('')}
+                          className="p-1 rounded hover:bg-slate-200 text-slate-500 cursor-pointer"
+                          title="Remove Aadhaar Card"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="w-full h-28 rounded-xl border border-slate-300 bg-white overflow-hidden flex items-center justify-center">
+                      {slot.value ? (
+                        <img
+                          src={slot.value}
+                          alt={slot.label}
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <div className="text-center text-[10px] text-slate-400 px-2 space-y-1">
+                          <Upload className="w-5 h-5 mx-auto text-slate-400" />
+                          <div>Upload Aadhaar Copy</div>
+                        </div>
+                      )}
+                    </div>
+                    <label className="block text-center rounded-lg bg-[#0b245b] text-white px-3 py-1.5 text-[11px] font-bold hover:bg-[#081b45] cursor-pointer">
+                      {slot.value ? 'Change Aadhaar Photo' : 'Upload Aadhaar Card'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) =>
+                          void handlePhotoUpload(e, slot.setter, {
+                            maxDim: 960,
+                            quality: 0.78,
+                            autoCheckDoc: slot.docKey,
+                          })
+                        }
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Section 7: Documents Checklist */}
             <section className="space-y-2.5">
               <div>
                 <h2 className="text-sm font-black text-[#0b245b] border-b border-slate-200 pb-2">
-                  6. Documents Ready for Verification
+                  7. Documents Ready for Verification
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-1">
                   Jo documents aapke paas taiyar hain unhe tick kar lein (original copy office

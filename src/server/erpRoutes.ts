@@ -5198,6 +5198,10 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           fatherPhotoDataUrl: sanitizeAdmissionPhoto(b.fatherPhotoDataUrl) || undefined,
           motherPhotoDataUrl: sanitizeAdmissionPhoto(b.motherPhotoDataUrl) || undefined,
 
+          studentAadhaarCardDataUrl: sanitizeAdmissionPhoto(b.studentAadhaarCardDataUrl) || undefined,
+          fatherAadhaarCardDataUrl: sanitizeAdmissionPhoto(b.fatherAadhaarCardDataUrl) || undefined,
+          motherAadhaarCardDataUrl: sanitizeAdmissionPhoto(b.motherAadhaarCardDataUrl) || undefined,
+
           feeSnapshot,
 
           declarationAccepted: true,

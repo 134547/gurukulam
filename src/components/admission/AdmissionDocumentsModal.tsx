@@ -729,6 +729,39 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
                 </div>
               )}
 
+              {/* Uploaded Aadhaar Card Copies */}
+              {(application.studentAadhaarCardDataUrl ||
+                application.fatherAadhaarCardDataUrl ||
+                application.motherAadhaarCardDataUrl) && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-[#0b245b] text-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide">
+                    5. Uploaded Aadhaar Card Copies
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-slate-50/40">
+                    {[
+                      { label: 'Student Aadhaar Card', src: application.studentAadhaarCardDataUrl },
+                      { label: "Father's Aadhaar Card", src: application.fatherAadhaarCardDataUrl },
+                      { label: "Mother's Aadhaar Card", src: application.motherAadhaarCardDataUrl },
+                    ].map((card) => (
+                      <div key={card.label} className="space-y-1 text-center">
+                        <div className="text-[10px] font-bold text-slate-600">{card.label}</div>
+                        <div className="h-[115px] rounded-lg border border-slate-300 bg-white overflow-hidden flex items-center justify-center p-1">
+                          {card.src ? (
+                            <img
+                              src={card.src}
+                              alt={card.label}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[10px] text-slate-400">Not uploaded</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Office Approval / Remarks */}
               {application.enrolledAdmissionNo && (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
