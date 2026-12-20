@@ -152,11 +152,17 @@ import {
   runAutomaticMonthlySms,
 } from './autoSmsEngine.ts';
 import {
+  ADMISSION_DOCUMENT_OPTIONS,
+  computeAdmissionFeeBreakdown,
   DEFAULT_ONLINE_ADMISSION_CONFIG,
+  extractAdmissionYear,
+  formatYearlyAdmissionNo,
+  parseAdmissionSeqForYear,
   type OnlineAdmissionConfig,
   type OnlineAdmissionRecord,
   type OnlineAdmissionStatus,
   type OnlineAdmissionType,
+  type PublicAdmissionFeeCatalog,
 } from '../types/onlineAdmission.ts';
 import {
   cleanEnvStr,
@@ -4892,10 +4898,75 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
     return true;
   }
 
-  function formatRegNo(sessionLabel: string, seq: number): string {
-    const yrMatch = (sessionLabel || '').match(/(20\d{2})/);
-    const yr = yrMatch ? yrMatch[1] : String(new Date().getFullYear());
-    return `ADM-${yr}-${String(seq).padStart(4, '0')}`;
+  function formatRegNo(year: string, seq: number): string {
+    return formatYearlyAdmissionNo(year, seq);
+  }
+
+  function computeNextSerialForYear(
+    year: string,
+    applications: OnlineAdmissionRecord[],
+    studentsList: StudentRecord[]
+  ): number {
+    let maxSeq = 0;
+    let studentYearCount = 0;
+    for (const appRec of applications) {
+      const parsed = parseAdmissionSeqForYear(appRec.regNo, year);
+      if (parsed > maxSeq) maxSeq = parsed;
+      if (appRec.admissionYear === Number(year) && (appRec.admissionSerialNo || 0) > maxSeq) {
+        maxSeq = appRec.admissionSerialNo || 0;
+      }
+    }
+    for (const stu of studentsList) {
+      const parsed = parseAdmissionSeqForYear(stu.admissionNo, year);
+      if (parsed > maxSeq) maxSeq = parsed;
+      if (stu.admissionDate && stu.admissionDate.startsWith(`${year}-`)) {
+        studentYearCount += 1;
+      }
+    }
+    return Math.max(maxSeq, studentYearCount) + 1;
+  }
+
+  async function buildPublicAdmissionFeeCatalog(
+    config: OnlineAdmissionConfig
+  ): Promise<PublicAdmissionFeeCatalog> {
+    const [classFeesRaw, hostelRaw, schoolFeeRaw] = await Promise.all([
+      listClassFees().catch(() => []),
+      getHostelData().catch(() => null),
+      getSchoolFeeData().catch(() => null),
+    ]);
+    const hostelMonthlyFee = Number(
+      hostelRaw?.feeSettings?.defaultMonthlyFee ?? DEFAULT_HOSTEL_FEE_SETTINGS.defaultMonthlyFee ?? 3000
+    );
+    const externalItems = (
+      schoolFeeRaw?.settings?.externalFeePresets &&
+      schoolFeeRaw.settings.externalFeePresets.length > 0
+        ? schoolFeeRaw.settings.externalFeePresets
+        : DEFAULT_SCHOOL_FEE_SETTINGS.externalFeePresets
+    ).map((item) => ({
+      name: sanitizeStr(String(item.name || ''), 60),
+      defaultAmount: Math.max(0, Number(item.defaultAmount) || 0),
+    }));
+
+    return {
+      schoolAdmissionFee: Math.max(0, Number(config.schoolAdmissionFee ?? 0) || 0),
+      hostelAdmissionFee: Math.max(
+        0,
+        Number(config.hostelAdmissionFee ?? DEFAULT_ONLINE_ADMISSION_CONFIG.hostelAdmissionFee ?? 4850) || 0
+      ),
+      hostelMonthlyFee: Math.max(0, hostelMonthlyFee || 0),
+      transportMonthlyFee: Math.max(0, Number(config.transportMonthlyFee ?? 0) || 0),
+      feeNote:
+        config.feeNote?.trim() ||
+        DEFAULT_ONLINE_ADMISSION_CONFIG.feeNote ||
+        '',
+      classFees: classFeesRaw.map((cf) => ({
+        className: cf.className,
+        monthlyFee: Math.max(0, Number(cf.monthlyFee) || 0),
+        annualFee: Math.max(0, Number(cf.annualFee) || 0),
+        totalFee: Math.max(0, Number(cf.totalFee) || 0),
+      })),
+      externalItems,
+    };
   }
 
   function sanitizeAdmissionPhoto(raw: unknown): string {
@@ -4906,10 +4977,12 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
 
   app.get('/api/online-admission/public-config', async (_req, res) => {
     try {
-      const [admData, classesList] = await Promise.all([
+      const [admData, classesList, studentsList] = await Promise.all([
         getOnlineAdmissionData(),
         listClasses().catch(() => []),
+        listStudents().catch(() => []),
       ]);
+      const feeCatalog = await buildPublicAdmissionFeeCatalog(admData.config);
       const classNames = classesList
         .slice()
         .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
@@ -4930,9 +5003,13 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         'Class 9',
         'Class 10',
       ];
+      const admissionYear = extractAdmissionYear(admData.config.sessionLabel, getIstTodayIso());
+      const nextSerial = computeNextSerialForYear(admissionYear, admData.applications, studentsList);
       res.json({
         config: admData.config,
         classes: classNames.length > 0 ? classNames : fallbackClasses,
+        feeCatalog,
+        nextAdmissionNoPreview: formatRegNo(admissionYear, nextSerial),
       });
     } catch (err) {
       sendRouteError(res, 'GET /api/online-admission/public-config', err);
@@ -4970,6 +5047,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         genderRaw === 'Female' ? 'Female' : genderRaw === 'Other' ? 'Other' : 'Male';
       const admissionType: OnlineAdmissionType =
         b.admissionType === 'Hostel + School' ? 'Hostel + School' : 'School Only';
+      const transportRequired = Boolean(b.transportRequired);
       const rawPhone = sanitizeStr(String(b.phone || ''), 30);
       const parsedPhone = normalizeSmsPhone(rawPhone);
       const permanentAddress = sanitizeStr(String(b.permanentAddress || ''), 280).trim();
@@ -5012,6 +5090,8 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
 
       const altPhoneRaw = sanitizeStr(String(b.altPhone || ''), 30);
       const altPhoneParsed = altPhoneRaw ? normalizeSmsPhone(altPhoneRaw) : null;
+      const emergencyPhoneRaw = sanitizeStr(String(b.emergencyContactPhone || ''), 30);
+      const emergencyPhoneParsed = emergencyPhoneRaw ? normalizeSmsPhone(emergencyPhoneRaw) : null;
       const emailRaw = sanitizeStr(String(b.email || ''), 120).trim();
       if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
         res.status(400).json({ error: 'Please enter a valid email address or leave it blank.' });
@@ -5019,18 +5099,41 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       }
 
       const aadhaarDigits = String(b.aadhaarNo || '').replace(/\D/g, '').slice(0, 12);
+      const fatherAadhaarDigits = String(b.fatherAadhaar || '').replace(/\D/g, '').slice(0, 12);
+      const motherAadhaarDigits = String(b.motherAadhaar || '').replace(/\D/g, '').slice(0, 12);
       const pinDigits = String(b.pinCode || '').replace(/\D/g, '').slice(0, 6);
+      const allowedDocs = new Set<string>(ADMISSION_DOCUMENT_OPTIONS);
+      const documentsChecklist = Array.isArray(b.documentsChecklist)
+        ? b.documentsChecklist
+            .map((item: unknown) => sanitizeStr(String(item || ''), 80))
+            .filter((item: string) => allowedDocs.has(item))
+        : [];
       const todayIso = getIstTodayIso();
+      const admissionYear = extractAdmissionYear(currentData.config.sessionLabel, todayIso);
+
+      // Compute fee breakdown strictly on the server from real school/hostel fee settings
+      const [feeCatalog, studentsList] = await Promise.all([
+        buildPublicAdmissionFeeCatalog(currentData.config),
+        listStudents().catch(() => []),
+      ]);
+      const feeSnapshot = computeAdmissionFeeBreakdown(
+        feeCatalog,
+        classApplying,
+        admissionType,
+        transportRequired
+      );
 
       const saved = await mutateOnlineAdmissionData((cur) => {
         if (!cur.config.isOpen) {
           throw new Error('ADMISSION_CLOSED');
         }
-        const seq = Math.max(cur.nextSeq || 1, cur.applications.length + 1);
-        const regNo = formatRegNo(cur.config.sessionLabel, seq);
+        const serialNo = computeNextSerialForYear(admissionYear, cur.applications, studentsList);
+        const regNo = formatRegNo(admissionYear, serialNo);
         const record: OnlineAdmissionRecord = {
           id: makeSafeId('oadm'),
           regNo,
+          admissionYear: Number(admissionYear),
+          admissionSerialNo: serialNo,
           status: 'Pending',
           admissionType,
           session: sanitizeStr(String(b.session || cur.config.sessionLabel || '2026-27'), 30),
@@ -5038,26 +5141,50 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           previousSchool: sanitizeStr(String(b.previousSchool || ''), 140) || undefined,
           previousClass: sanitizeStr(String(b.previousClass || ''), 40) || undefined,
           previousPercentage: sanitizeStr(String(b.previousPercentage || ''), 20) || undefined,
+          previousResultStatus: sanitizeStr(String(b.previousResultStatus || ''), 30) || undefined,
+          tcNo: sanitizeStr(String(b.tcNo || ''), 60) || undefined,
+          penNo: sanitizeStr(String(b.penNo || ''), 40) || undefined,
+          birthCertNo: sanitizeStr(String(b.birthCertNo || ''), 60) || undefined,
 
           studentName,
           dob,
           gender,
           bloodGroup: sanitizeStr(String(b.bloodGroup || ''), 10) || undefined,
           category: sanitizeStr(String(b.category || ''), 30) || undefined,
+          caste: sanitizeStr(String(b.caste || ''), 60) || undefined,
           religion: sanitizeStr(String(b.religion || ''), 40) || undefined,
+          motherTongue: sanitizeStr(String(b.motherTongue || ''), 40) || undefined,
           aadhaarNo: aadhaarDigits || undefined,
           nationality: sanitizeStr(String(b.nationality || 'Indian'), 40) || 'Indian',
+          identificationMark: sanitizeStr(String(b.identificationMark || ''), 120) || undefined,
+          medicalConditions: sanitizeStr(String(b.medicalConditions || ''), 200) || undefined,
 
           fatherName,
           fatherOccupation: sanitizeStr(String(b.fatherOccupation || ''), 80) || undefined,
+          fatherEducation: sanitizeStr(String(b.fatherEducation || ''), 60) || undefined,
+          fatherAadhaar: fatherAadhaarDigits || undefined,
           motherName,
           motherOccupation: sanitizeStr(String(b.motherOccupation || ''), 80) || undefined,
+          motherEducation: sanitizeStr(String(b.motherEducation || ''), 60) || undefined,
+          motherAadhaar: motherAadhaarDigits || undefined,
+          annualFamilyIncome: sanitizeStr(String(b.annualFamilyIncome || ''), 40) || undefined,
           guardianName: sanitizeStr(String(b.guardianName || ''), 100) || undefined,
           guardianRelation: sanitizeStr(String(b.guardianRelation || ''), 60) || undefined,
+          siblingInfo: sanitizeStr(String(b.siblingInfo || ''), 160) || undefined,
 
           phone: parsedPhone.digits10 || parsedPhone.e164,
           altPhone: altPhoneParsed?.valid ? altPhoneParsed.digits10 || altPhoneParsed.e164 : undefined,
+          emergencyContactName: sanitizeStr(String(b.emergencyContactName || ''), 100) || undefined,
+          emergencyContactPhone: emergencyPhoneParsed?.valid
+            ? emergencyPhoneParsed.digits10 || emergencyPhoneParsed.e164
+            : undefined,
           email: emailRaw || undefined,
+
+          transportRequired,
+          transportPickupPoint: transportRequired
+            ? sanitizeStr(String(b.transportPickupPoint || ''), 120) || undefined
+            : undefined,
+          documentsChecklist: documentsChecklist.length > 0 ? documentsChecklist : undefined,
 
           permanentAddress,
           villageCity: sanitizeStr(String(b.villageCity || ''), 80) || undefined,
@@ -5071,6 +5198,8 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           fatherPhotoDataUrl: sanitizeAdmissionPhoto(b.fatherPhotoDataUrl) || undefined,
           motherPhotoDataUrl: sanitizeAdmissionPhoto(b.motherPhotoDataUrl) || undefined,
 
+          feeSnapshot,
+
           declarationAccepted: true,
           admissionDate: todayIso,
           submittedAt: nowLabel(),
@@ -5082,7 +5211,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           next: {
             config: cur.config,
             applications: nextApps,
-            nextSeq: seq + 1,
+            nextSeq: serialNo + 1,
           },
           result: { config: cur.config, application: record },
         };
@@ -5119,7 +5248,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       const phoneQuery = normalizeSmsPhone(sanitizeStr(String(req.query.phone || ''), 30));
       if (!regNoQuery || !phoneQuery.valid) {
         res.status(400).json({
-          error: 'Enter both your Registration No. (e.g. ADM-2026-0001) and registered mobile number.',
+          error: 'Enter both your Admission / Reg. No. (e.g. 15/2026) and registered mobile number.',
         });
         return;
       }
@@ -5194,6 +5323,22 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           closedMessage:
             sanitizeStr(String(b.closedMessage ?? cur.config.closedMessage), 400) ||
             DEFAULT_ONLINE_ADMISSION_CONFIG.closedMessage,
+          schoolAdmissionFee:
+            b.schoolAdmissionFee !== undefined
+              ? Math.max(0, Math.min(100000, Number(b.schoolAdmissionFee) || 0))
+              : cur.config.schoolAdmissionFee ?? DEFAULT_ONLINE_ADMISSION_CONFIG.schoolAdmissionFee ?? 0,
+          hostelAdmissionFee:
+            b.hostelAdmissionFee !== undefined
+              ? Math.max(0, Math.min(100000, Number(b.hostelAdmissionFee) || 0))
+              : cur.config.hostelAdmissionFee ?? DEFAULT_ONLINE_ADMISSION_CONFIG.hostelAdmissionFee ?? 4850,
+          transportMonthlyFee:
+            b.transportMonthlyFee !== undefined
+              ? Math.max(0, Math.min(50000, Number(b.transportMonthlyFee) || 0))
+              : cur.config.transportMonthlyFee ?? DEFAULT_ONLINE_ADMISSION_CONFIG.transportMonthlyFee ?? 0,
+          feeNote:
+            b.feeNote !== undefined
+              ? sanitizeStr(String(b.feeNote || ''), 300)
+              : cur.config.feeNote ?? DEFAULT_ONLINE_ADMISSION_CONFIG.feeNote,
           updatedAt: nowLabel(),
           updatedBy: actor.name,
         };

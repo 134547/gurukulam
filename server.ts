@@ -78,11 +78,30 @@ export class ErrorOverlay extends HTMLElement {}
     });
   }
 
-  apiApp.listen(PORT, '0.0.0.0', () => {
+  const server = apiApp.listen(PORT, '0.0.0.0', () => {
     console.log(`SV Gurukulam Server running on http://0.0.0.0:${PORT}`);
     startHostelBillingScheduler();
     startAutoMonthlySmsScheduler();
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down HTTP server gracefully...`);
+    server.close(() => {
+      console.log('HTTP server closed cleanly.');
+      process.exit(0);
+    });
+    const forceTimer = setTimeout(() => {
+      console.warn('Forcing exit after graceful shutdown timeout.');
+      process.exit(1);
+    }, 8000);
+    forceTimer.unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

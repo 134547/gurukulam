@@ -159,6 +159,17 @@ export async function loginToFeePortal(payload: {
   return res;
 }
 
+export async function logoutApi(): Promise<void> {
+  if (!memoryAuthToken) return;
+  try {
+    await apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // Always proceed with local sign-out even if the network or token already expired
+  } finally {
+    setAuthToken(null);
+  }
+}
+
 export function changeOwnPassword(payload: {
   currentPassword: string;
   newPassword: string;

@@ -397,6 +397,60 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
               />
             </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                School Admission Charge (₹ One-Time)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={cfgDraft.schoolAdmissionFee ?? 0}
+                onChange={(e) =>
+                  setCfgDraft({ ...cfgDraft, schoolAdmissionFee: Math.max(0, Number(e.target.value) || 0) })
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Hostel Admission Charge (₹ One-Time)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={cfgDraft.hostelAdmissionFee ?? 4850}
+                onChange={(e) =>
+                  setCfgDraft({ ...cfgDraft, hostelAdmissionFee: Math.max(0, Number(e.target.value) || 0) })
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Transport / Bus Fee (₹ Monthly)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={cfgDraft.transportMonthlyFee ?? 0}
+                onChange={(e) =>
+                  setCfgDraft({ ...cfgDraft, transportMonthlyFee: Math.max(0, Number(e.target.value) || 0) })
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Fee Note (Shown on Form)
+              </label>
+              <input
+                type="text"
+                value={cfgDraft.feeNote ?? ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, feeNote: e.target.value })}
+                placeholder="Fee verification note for parents"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+              />
+            </div>
             <div className="md:col-span-2 flex justify-end gap-2">
               <button
                 type="button"
@@ -554,6 +608,11 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
                       >
                         {app.admissionType}
                       </span>
+                      {app.feeSnapshot && (
+                        <div className="text-[10px] font-mono-num font-bold text-emerald-700 mt-0.5">
+                          Fee: ₹{app.feeSnapshot.totalPayableAtAdmission.toLocaleString('en-IN')}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 font-mono-num font-semibold text-slate-800">
                       {app.phone}

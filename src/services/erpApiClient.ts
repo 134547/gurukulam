@@ -998,6 +998,8 @@ async function publicAdmissionRequest<T>(path: string, init?: RequestInit): Prom
 export function fetchPublicAdmissionConfigApi(): Promise<{
   config: OnlineAdmissionConfig;
   classes: string[];
+  feeCatalog: import('../types/onlineAdmission').PublicAdmissionFeeCatalog;
+  nextAdmissionNoPreview: string;
 }> {
   return publicAdmissionRequest('/api/online-admission/public-config');
 }

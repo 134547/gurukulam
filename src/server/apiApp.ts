@@ -152,9 +152,20 @@ import {
   updateStaffProfilePhoto,
 } from '../db/erpRepo.ts';
 import { registerErpRoutes } from './erpRoutes.ts';
+import { isEncryptionConfigured } from './cryptoUtil.ts';
+import {
+  checkLoginLockout,
+  clearLoginFailures,
+  createRateLimiter,
+  isTokenRevoked,
+  recordLoginFailure,
+  revokeTokenJti,
+  securityHeadersMiddleware,
+} from './securityMiddleware.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
+  authTokenPayload?: TokenPayload;
 }
 
 const SESSION_SECRET =
@@ -170,6 +181,7 @@ function constantTimeCompareStr(a: string, b: string): boolean {
 
 interface TokenPayload {
   sub: string;
+  jti?: string;
   role: UserRole;
   username: string;
   accountType?: 'primary_super_admin' | 'staff' | 'class_admin' | 'fee_controller';
@@ -177,9 +189,10 @@ interface TokenPayload {
   exp: number;
 }
 
-function signToken(payload: Omit<TokenPayload, 'exp'>): string {
+function signToken(payload: Omit<TokenPayload, 'exp' | 'jti'>): string {
   const full: TokenPayload = {
     ...payload,
+    jti: crypto.randomBytes(12).toString('hex'),
     exp: Date.now() + 24 * 60 * 60 * 1000,
   };
   const body = Buffer.from(JSON.stringify(full), 'utf8').toString('base64url');
@@ -320,12 +333,17 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
       res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
       return;
     }
+    if (isTokenRevoked(payload.jti)) {
+      res.status(401).json({ error: 'You have been signed out. Please sign in again.' });
+      return;
+    }
     const user = await resolveUserFromToken(payload);
     if (!user) {
       res.status(401).json({ error: 'Account is inactive or no longer exists.' });
       return;
     }
     req.authUser = user;
+    req.authTokenPayload = payload;
     next();
   } catch (err) {
     if (err instanceof SupabaseConfigError) {
@@ -563,9 +581,44 @@ function sendRouteError(res: Response, label: string, err: unknown): void {
 
 export const apiApp = express();
 const app = apiApp;
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(securityHeadersMiddleware);
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: false, limit: '2mb' }));
+
+const globalApiRateLimiter = createRateLimiter({
+  name: 'api-global',
+  windowMs: 60 * 1000,
+  max: 240,
+  message: 'Too many requests in a short time. Please wait a moment and try again.',
+  skip: (req) =>
+    req.path === '/health' ||
+    req.path === '/api/health' ||
+    req.path === '/sms/twilio/webhook' ||
+    req.path === '/api/sms/twilio/webhook',
+});
+
+const authRateLimiter = createRateLimiter({
+  name: 'auth-strict',
+  windowMs: 5 * 60 * 1000,
+  max: 15,
+  message: 'Too many sign-in attempts from this network. Please wait a few minutes before trying again.',
+});
+
+app.use('/api', globalApiRateLimiter);
+
+app.get('/api/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    status: 'healthy',
+    uptimeSec: Math.round(process.uptime()),
+    dbConfigured: isSupabaseConfigured(),
+    encryptionConfigured: isEncryptionConfigured(),
+    timestamp: new Date().toISOString(),
+  });
+});
 
 // ---------- PUBLIC LANDING ROUTES (NO PII / NO AUTH SECRETS) ----------
 
@@ -735,7 +788,7 @@ app.get('/api/auth/status', async (_req, res) => {
   }
 });
 
-app.post('/api/auth/setup-super-admin', async (req, res) => {
+app.post('/api/auth/setup-super-admin', authRateLimiter, async (req, res) => {
   try {
     if (await hasConfiguredSuperAdminPassword()) {
       res.status(403).json({ error: 'Super Admin account is already configured.' });
@@ -812,6 +865,16 @@ async function handleAuthLogin(
     return;
   }
 
+  const lockout = checkLoginLockout(req, username);
+  if (lockout.locked) {
+    res.setHeader('Retry-After', String(lockout.retryAfterSec));
+    res.status(429).json({
+      error: `Too many failed sign-in attempts for this account. Please wait ${lockout.retryAfterSec} second(s) and try again.`,
+      retryAfterSec: lockout.retryAfterSec,
+    });
+    return;
+  }
+
   const feeControllerUsername = getFeeControllerUsername();
   const isFeeControllerUsername = username === feeControllerUsername;
 
@@ -840,6 +903,7 @@ async function handleAuthLogin(
       valid = constantTimeCompareStr(password, process.env.SUPER_ADMIN_PASSWORD.trim());
     }
     if (!valid) {
+      recordLoginFailure(req, username);
       void appendLoginHistory({
         userId: superAdmin.id,
         username,
@@ -852,6 +916,7 @@ async function handleAuthLogin(
       res.status(401).json({ error: 'Invalid username or password.' });
       return;
     }
+    clearLoginFailures(req, username);
     const photoDataUrl = await getUserProfilePhoto(superAdmin.id);
     const user: AuthUser = {
       id: superAdmin.id,
@@ -925,6 +990,7 @@ async function handleAuthLogin(
       Boolean(staff.passwordHash && verifyPasswordHash(password, staff.passwordHash));
 
     if (!valid) {
+      recordLoginFailure(req, username);
       void appendLoginHistory({
         userId: staff.id,
         username: staff.username,
@@ -937,6 +1003,7 @@ async function handleAuthLogin(
       res.status(401).json({ error: 'Invalid username or password.' });
       return;
     }
+    clearLoginFailures(req, username);
 
     const isSuper = isSuperDesignation(staff.designation);
     const isFeeController =
@@ -1007,6 +1074,7 @@ async function handleAuthLogin(
   // 3. Legacy Class Admin Accounts (School portal only)
   const row = await getUserByUsername(username);
   if (!row || row.role !== 'class_admin') {
+    recordLoginFailure(req, username);
     res.status(401).json({ error: 'Invalid username or password.' });
     return;
   }
@@ -1024,9 +1092,11 @@ async function handleAuthLogin(
     return;
   }
   if (!verifyPasswordHash(password, row.passwordHash)) {
+    recordLoginFailure(req, username);
     res.status(401).json({ error: 'Invalid username or password.' });
     return;
   }
+  clearLoginFailures(req, username);
   if (portalMode === 'fee') {
     res.status(403).json({
       error: 'Fee management permission is required to access the Fee Dashboard.',
@@ -1078,7 +1148,7 @@ async function handleAuthLogin(
   res.json({ token, user });
 }
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authRateLimiter, async (req, res) => {
   try {
     await handleAuthLogin(req, res, 'school');
   } catch (err) {
@@ -1086,11 +1156,28 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-app.post('/api/auth/fee-login', async (req, res) => {
+app.post('/api/auth/fee-login', authRateLimiter, async (req, res) => {
   try {
     await handleAuthLogin(req, res, 'fee');
   } catch (err) {
     sendRouteError(res, 'POST /api/auth/fee-login', err);
+  }
+});
+
+app.post('/api/auth/logout', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    revokeTokenJti(req.authTokenPayload?.jti, req.authTokenPayload?.exp || 0);
+    if (req.authUser) {
+      void appendActivityLog(
+        req.authUser.name,
+        'Signed Out',
+        'Auth',
+        `${req.authUser.designation || req.authUser.role} (${req.authUser.username}) signed out.`
+      );
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/auth/logout', err);
   }
 });
 

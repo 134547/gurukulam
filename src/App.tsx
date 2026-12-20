@@ -44,6 +44,7 @@ import {
   deleteStudentApi,
   deleteTeacherApi,
   fetchSchoolBootstrap,
+  logoutApi,
   recalculateRollNumbersApi,
   resetAllDataApi,
   saveAttendanceApi,
@@ -99,6 +100,7 @@ import { FeePortalWorkspace } from './components/FeePortalWorkspace';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { PublicOnlineAdmissionView } from './components/admission/PublicOnlineAdmissionView';
 import { OnlineAdmissionsAdminView } from './components/admission/OnlineAdmissionsAdminView';
+import { LegalPolicyView, type LegalTab } from './components/LegalPolicyView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { WhatsAppActionLink } from './components/WhatsAppActionLink';
 import { initGoogleDriveAuth } from './services/googleDriveService';
@@ -339,6 +341,14 @@ function SchoolPortalApp() {
       return false;
     }
   });
+  const [legalTabView, setLegalTabView] = useState<LegalTab | null>(() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get('view');
+      return v === 'terms' || v === 'privacy' ? v : null;
+    } catch {
+      return null;
+    }
+  });
   const [loginModeTarget, setLoginModeTarget] = useState<'school' | 'fee'>('school');
   const [inFeeWorkspace, setInFeeWorkspace] = useState(false);
   const [data, setData] = useState<SchoolBootstrapData | null>(null);
@@ -401,6 +411,7 @@ function SchoolPortalApp() {
   }, [data?.settings?.schoolName, data?.settings?.shortName]);
 
   const handleSignOut = () => {
+    void logoutApi();
     setAuthToken(null);
     setAuthUser(null);
     setShowLogin(false);
@@ -413,21 +424,36 @@ function SchoolPortalApp() {
     setActiveTab('dashboard');
   };
 
+  const clearUrlViewParam = () => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('view')) {
+        url.searchParams.delete('view');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // ignore history API issues
+    }
+  };
+
   if (!authUser) {
+    if (legalTabView) {
+      return (
+        <LegalPolicyView
+          initialTab={legalTabView}
+          onBackHome={() => {
+            setLegalTabView(null);
+            clearUrlViewParam();
+          }}
+        />
+      );
+    }
     if (showOnlineAdmission) {
       return (
         <PublicOnlineAdmissionView
           onBackHome={() => {
             setShowOnlineAdmission(false);
-            try {
-              const url = new URL(window.location.href);
-              if (url.searchParams.has('view')) {
-                url.searchParams.delete('view');
-                window.history.replaceState({}, '', url.toString());
-              }
-            } catch {
-              // ignore history API issues
-            }
+            clearUrlViewParam();
           }}
         />
       );
@@ -440,6 +466,16 @@ function SchoolPortalApp() {
             setShowLogin(true);
           }}
           onOpenAdmission={() => setShowOnlineAdmission(true)}
+          onOpenLegal={(tab) => {
+            setLegalTabView(tab);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.set('view', tab);
+              window.history.replaceState({}, '', url.toString());
+            } catch {
+              // ignore history API issues
+            }
+          }}
         />
       );
     }

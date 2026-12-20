@@ -63,6 +63,7 @@ import {
   DEFAULT_ONLINE_ADMISSION_CONFIG,
   type OnlineAdmissionModuleData,
 } from '../types/onlineAdmission.ts';
+import { decryptJsonAtRest, encryptJsonAtRest } from '../server/cryptoUtil.ts';
 
 export interface StoredStaffAccount extends StaffAccountRecord {
   passwordHash: string;
@@ -100,6 +101,13 @@ function enqueueWrite<T>(key: string, task: () => Promise<T>): Promise<T> {
   return next;
 }
 
+const ENCRYPTED_STORAGE_PATHS = new Set<string>([
+  PATHS.onlineAdmissions,
+  PATHS.smsDispatchLogs,
+  PATHS.smsWebhookEvents,
+  PATHS.loginHistory,
+]);
+
 async function readJsonFromStorage<T>(storagePath: string, fallback: T): Promise<T> {
   try {
     await ensureSchoolInitialized();
@@ -109,7 +117,11 @@ async function readJsonFromStorage<T>(storagePath: string, fallback: T): Promise
     if (error || !data) return fallback;
     const text = await data.text();
     if (!text.trim()) return fallback;
-    return JSON.parse(text) as T;
+    const parsed = JSON.parse(text) as unknown;
+    if (ENCRYPTED_STORAGE_PATHS.has(storagePath)) {
+      return decryptJsonAtRest<T>(parsed, fallback);
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }
@@ -119,7 +131,8 @@ async function writeJsonToStorage<T>(storagePath: string, payload: T): Promise<v
   await ensureSchoolInitialized();
   await ensureResultPdfBucket();
   const supabase = getSupabaseClient();
-  const buf = Buffer.from(JSON.stringify(payload), 'utf8');
+  const toStore = ENCRYPTED_STORAGE_PATHS.has(storagePath) ? encryptJsonAtRest(payload) : payload;
+  const buf = Buffer.from(JSON.stringify(toStore), 'utf8');
   const { error } = await supabase.storage.from(RESULT_PDF_BUCKET).upload(storagePath, buf, {
     contentType: 'application/json',
     upsert: true,

@@ -28,11 +28,13 @@ const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250
 interface HomeLandingProps {
   onOpenLogin: (initialMode?: 'school' | 'fee') => void;
   onOpenAdmission?: () => void;
+  onOpenLegal?: (tab: 'terms' | 'privacy') => void;
 }
 
 export const HomeLanding: React.FC<HomeLandingProps> = ({
   onOpenLogin,
   onOpenAdmission,
+  onOpenLegal,
 }) => {
   const [overview, setOverview] = useState<PublicOverviewResponse | null>(null);
   const [logoErr, setLogoErr] = useState(false);
@@ -717,6 +719,24 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
             <a href="#examinations" className="hover:text-white transition-colors">
               Examinations
             </a>
+            {onOpenLegal && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('terms')}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
+                  Terms
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('privacy')}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
+                  Privacy Policy
+                </button>
+              </>
+            )}
             <WhatsAppActionLink variant="footer" />
             <button
               type="button"

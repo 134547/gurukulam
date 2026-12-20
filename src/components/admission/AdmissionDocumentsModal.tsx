@@ -43,7 +43,7 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
   const sheetRef = useRef<HTMLDivElement | null>(null);
 
   const fileSlug = application
-    ? `${application.regNo}_${application.studentName.replace(/[^A-Za-z0-9]+/g, '_')}`
+    ? `${application.regNo.replace(/[^A-Za-z0-9-]+/g, '-')}_${application.studentName.replace(/[^A-Za-z0-9]+/g, '_')}`
     : 'Blank_Card';
 
   const handlePrint = () => {
@@ -328,7 +328,7 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
                       </span>
                     </div>
                     <div className="flex items-baseline gap-2">
-                      <span className="whitespace-nowrap shrink-0">Reg. No –</span>
+                      <span className="whitespace-nowrap shrink-0">Adm. / Reg. No –</span>
                       <span className="flex-1 border-b border-dotted border-slate-700 px-2 pb-0.5 font-mono-num font-bold text-[#0b245b] text-sm min-h-[22px]">
                         {application?.regNo || ''}
                       </span>
@@ -442,7 +442,7 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
               {/* Registration Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3">
                 <div>
-                  <div className="text-[10px] font-bold text-slate-500 uppercase">Reg. / App No.</div>
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">Admission / Reg. No.</div>
                   <div className="font-mono-num text-sm font-black text-[#0b245b]">
                     {application.regNo}
                   </div>
@@ -508,18 +508,42 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold text-slate-500">Nationality</div>
+                    <div className="text-[10px] font-bold text-slate-500">Nationality / Mother Tongue</div>
                     <div className="font-semibold text-slate-900">
-                      {application.nationality || 'Indian'}
+                      {[application.nationality || 'Indian', application.motherTongue].filter(Boolean).join(' / ')}
                     </div>
                   </div>
-                  <div className="col-span-2">
-                    <div className="text-[10px] font-bold text-slate-500">Previous School</div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Sub-Caste / Community</div>
+                    <div className="font-semibold text-slate-900">{application.caste || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">PEN / Birth Cert. No.</div>
+                    <div className="font-mono-num font-semibold text-slate-900">
+                      {[application.penNo, application.birthCertNo].filter(Boolean).join(' / ') || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Identification Mark</div>
+                    <div className="font-semibold text-slate-900">
+                      {application.identificationMark || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Medical / Allergy Notes</div>
+                    <div className="font-semibold text-slate-900">
+                      {application.medicalConditions || 'None'}
+                    </div>
+                  </div>
+                  <div className="col-span-2 sm:col-span-3">
+                    <div className="text-[10px] font-bold text-slate-500">Previous School &amp; TC Details</div>
                     <div className="font-semibold text-slate-900">
                       {[
                         application.previousSchool,
                         application.previousClass ? `Class ${application.previousClass}` : '',
                         application.previousPercentage ? `${application.previousPercentage}%` : '',
+                        application.previousResultStatus || '',
+                        application.tcNo ? `TC: ${application.tcNo}` : '',
                       ]
                         .filter(Boolean)
                         .join(' • ') || '—'}
@@ -531,7 +555,7 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
               {/* Parents / Guardian Details */}
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="bg-[#0b245b] text-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide">
-                  2. Parents &amp; Guardian Details
+                  2. Parents, Guardian &amp; Emergency Details
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 p-3.5">
                   <div>
@@ -539,9 +563,9 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
                     <div className="font-bold text-slate-900">{application.fatherName}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold text-slate-500">Father&apos;s Occupation</div>
+                    <div className="text-[10px] font-bold text-slate-500">Father Occupation / Edu.</div>
                     <div className="font-semibold text-slate-900">
-                      {application.fatherOccupation || '—'}
+                      {[application.fatherOccupation, application.fatherEducation].filter(Boolean).join(' • ') || '—'}
                     </div>
                   </div>
                   <div>
@@ -555,15 +579,37 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
                     <div className="font-bold text-slate-900">{application.motherName}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold text-slate-500">Mother&apos;s Occupation</div>
+                    <div className="text-[10px] font-bold text-slate-500">Mother Occupation / Edu.</div>
                     <div className="font-semibold text-slate-900">
-                      {application.motherOccupation || '—'}
+                      {[application.motherOccupation, application.motherEducation].filter(Boolean).join(' • ') || '—'}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] font-bold text-slate-500">Alternate Mobile</div>
                     <div className="font-mono-num font-semibold text-slate-900">
                       {application.altPhone || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Parent Aadhaar (F / M)</div>
+                    <div className="font-mono-num font-semibold text-slate-900">
+                      {[application.fatherAadhaar, application.motherAadhaar].filter(Boolean).join(' / ') || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Annual Family Income</div>
+                    <div className="font-semibold text-slate-900">
+                      {application.annualFamilyIncome || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Emergency Contact</div>
+                    <div className="font-semibold text-slate-900">
+                      {application.emergencyContactName || application.emergencyContactPhone
+                        ? [application.emergencyContactName, application.emergencyContactPhone]
+                            .filter(Boolean)
+                            .join(' • ')
+                        : '—'}
                     </div>
                   </div>
                   <div>
@@ -576,17 +622,21 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
                         : '—'}
                     </div>
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <div className="text-[10px] font-bold text-slate-500">Email Address</div>
                     <div className="font-semibold text-slate-900">{application.email || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Sibling in School</div>
+                    <div className="font-semibold text-slate-900">{application.siblingInfo || '—'}</div>
                   </div>
                 </div>
               </div>
 
-              {/* Address Details */}
+              {/* Address, Transport & Documents */}
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="bg-[#0b245b] text-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide">
-                  3. Address Details
+                  3. Address, Transport &amp; Documents Checklist
                 </div>
                 <div className="p-3.5 space-y-2">
                   <div>
@@ -601,8 +651,83 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
                       </div>
                     </div>
                   )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500">School Transport</div>
+                      <div className="font-semibold text-slate-900">
+                        {application.transportRequired
+                          ? `Required${application.transportPickupPoint ? ` (Pickup: ${application.transportPickupPoint})` : ''}`
+                          : 'Not Required'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500">Documents Attached</div>
+                      <div className="font-semibold text-slate-900">
+                        {application.documentsChecklist && application.documentsChecklist.length > 0
+                          ? application.documentsChecklist.join(', ')
+                          : 'To be submitted at office'}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {/* Fee Summary Snapshot */}
+              {application.feeSnapshot && (
+                <div className="border border-emerald-300 rounded-xl overflow-hidden">
+                  <div className="bg-emerald-700 text-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide flex items-center justify-between gap-2">
+                    <span>4. Applicable Fee Summary at Admission</span>
+                    <span className="font-mono-num">
+                      {application.feeSnapshot.className} • {application.feeSnapshot.admissionType}
+                    </span>
+                  </div>
+                  <div className="p-3 space-y-2 bg-emerald-50/40">
+                    <table className="w-full text-[11px] border-collapse">
+                      <thead>
+                        <tr className="border-b border-emerald-200 text-emerald-900 text-left">
+                          <th className="py-1 font-bold">Fee Head</th>
+                          <th className="py-1 font-bold">Type</th>
+                          <th className="py-1 text-right font-bold">Amount (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-emerald-100">
+                        {application.feeSnapshot.mandatoryItems.map((item, idx) => (
+                          <tr key={`${item.label}-${idx}`}>
+                            <td className="py-1 font-semibold text-slate-800">{item.label}</td>
+                            <td className="py-1 text-slate-600">{item.frequency}</td>
+                            <td className="py-1 text-right font-mono-num font-bold text-slate-900">
+                              {item.amount > 0 ? `₹${item.amount.toLocaleString('en-IN')}` : 'At Office'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-emerald-300 text-emerald-950">
+                          <td colSpan={2} className="py-1.5 font-black">
+                            Estimated Total Payable at Admission
+                          </td>
+                          <td className="py-1.5 text-right font-mono-num text-sm font-black">
+                            ₹{application.feeSnapshot.totalPayableAtAdmission.toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                    {application.feeSnapshot.optionalItems.length > 0 && (
+                      <div className="text-[10px] text-slate-600 pt-1 border-t border-emerald-200">
+                        <strong>Optional / Extra Items (As per requirement):</strong>{' '}
+                        {application.feeSnapshot.optionalItems
+                          .map((i) => `${i.label} ₹${i.amount.toLocaleString('en-IN')}`)
+                          .join(' • ')}
+                      </div>
+                    )}
+                    {application.feeSnapshot.feeNote && (
+                      <div className="text-[10px] text-slate-500 italic">
+                        {application.feeSnapshot.feeNote}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Office Approval / Remarks */}
               {application.enrolledAdmissionNo && (
