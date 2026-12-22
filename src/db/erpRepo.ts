@@ -304,11 +304,17 @@ export async function listStoredStaffAccounts(): Promise<StoredStaffAccount[]> {
   return Array.isArray(list) ? list : [];
 }
 
-const DEFAULT_FEE_CONTROLLER_PASSWORD_HASH =
+const LEGACY_FEE_CONTROLLER_PASSWORD_HASH =
   '5ba6832ec69f5e3a85d7689ad321d269:528689600c0017fa31b6957749fcf1613c157819bf0f595fbfaaf8f3469f542860070fb2306928f999924fdbb5adeeedd3d1b8c149e2dbdecab5050e35d3fb01';
 
+const DEFAULT_FEE_CONTROLLER_PASSWORD_HASH =
+  'be0620b015382729f8ec58303db5773c:1e486d1b6d9c6532736192b5bdbd974a8f605778076cfb8a0c861d58b538d529ab89cec2d58ca83af2b21fd693c43258fdf53b93f087a035fdb10ef4bca814fa';
+
 export function getFeeControllerUsername(): string {
-  return (process.env.FEE_ADMIN_USERNAME && process.env.FEE_ADMIN_USERNAME.trim().toLowerCase()) || 'dilshad';
+  return (
+    (process.env.FEE_ADMIN_USERNAME && process.env.FEE_ADMIN_USERNAME.trim().toLowerCase()) ||
+    'dilshad1345'
+  );
 }
 
 export async function ensureFeeControllerAccount(): Promise<StoredStaffAccount> {
@@ -323,15 +329,22 @@ export async function ensureFeeControllerAccount(): Promise<StoredStaffAccount> 
       const collision = list.some(
         (s) => s.id !== existing.id && s.username.toLowerCase() === feeUsername
       );
-      if (
+      const shouldSyncUsername =
         existing.id === 'fee_controller_dilshad' &&
-        envUsername &&
+        !collision &&
         existing.username.toLowerCase() !== feeUsername &&
-        !collision
-      ) {
+        (Boolean(envUsername) || existing.username.toLowerCase() === 'dilshad');
+      const shouldUpgradeHash =
+        existing.id === 'fee_controller_dilshad' &&
+        !process.env.FEE_ADMIN_PASSWORD?.trim() &&
+        existing.passwordHash === LEGACY_FEE_CONTROLLER_PASSWORD_HASH;
+      if (shouldSyncUsername || shouldUpgradeHash) {
         const updated: StoredStaffAccount = {
           ...existing,
-          username: feeUsername,
+          username: shouldSyncUsername ? feeUsername : existing.username,
+          passwordHash: shouldUpgradeHash
+            ? DEFAULT_FEE_CONTROLLER_PASSWORD_HASH
+            : existing.passwordHash,
           hasLoginAccount: true,
           updatedAt: nowLabel(),
         };
