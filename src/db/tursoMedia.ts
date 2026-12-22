@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { createClient, type Client } from '@libsql/client';
+import { isImageKitConfigured, isImageKitUrl, uploadImageToImageKit } from './imagekitMedia.ts';
 
 export type MediaCategory =
   | 'profile'
@@ -92,6 +93,10 @@ export function isTursoMediaUrl(value: unknown): boolean {
   return SAFE_MEDIA_ID_RE.test(id);
 }
 
+export function isAllowedMediaUrl(value: unknown): boolean {
+  return isImageKitUrl(value) || isTursoMediaUrl(value);
+}
+
 export function getTursoClient(): Client | null {
   const cfg = getTursoConfig();
   if (!cfg.configured) return null;
@@ -181,9 +186,9 @@ function parseImageDataUrl(raw: string): { mimeType: string; base64: string; siz
 }
 
 /**
- * Saves an image data URL into Turso `media_images` and returns `/api/media/<id>`.
- * - Already-stored `/api/media/<id>` URLs are returned unchanged.
- * - If Turso secrets are not configured yet, returns the validated input so preview keeps working.
+ * Saves all newly uploaded images straight to ImageKit (https://ik.imagekit.io/...).
+ * - Already-stored ImageKit URLs or legacy Turso `/api/media/<id>` URLs pass through unchanged.
+ * - Throws a clear error if ImageKit secrets are not configured (never writes base64 to Supabase/Turso).
  */
 export async function persistImageToTurso(
   rawValue: string | undefined | null,
@@ -197,75 +202,33 @@ export async function persistImageToTurso(
   if (!rawValue || typeof rawValue !== 'string') return '';
   const trimmed = rawValue.trim();
   if (!trimmed) return '';
-  if (isTursoMediaUrl(trimmed)) return trimmed;
+  if (isImageKitUrl(trimmed) || isTursoMediaUrl(trimmed)) return trimmed;
 
   const parsed = parseImageDataUrl(trimmed);
   if (!parsed) return '';
 
-  const client = getTursoClient();
-  if (!client) {
+  if (!isImageKitConfigured()) {
     throw new Error(
-      'Turso image storage is not configured. Please set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in server secrets so images are stored only in Turso.'
+      'ImageKit is not configured yet. Please add IMAGEKIT_PRIVATE_KEY, IMAGEKIT_PUBLIC_KEY, and IMAGEKIT_URL_ENDPOINT in Settings -> Secrets so all photos are stored in ImageKit.'
     );
   }
 
-  await ensureTursoSchema();
-  const id = `med_${crypto.randomBytes(12).toString('hex')}`;
-  const nowIso = new Date().toISOString();
-  const ownerRef = (options.ownerRef || '').trim().slice(0, 140);
-  const fileName = (options.fileName || '').trim().slice(0, 160);
-  const isPrivate = options.isPrivate ? 1 : 0;
-
-  await client.execute({
-    sql: `
-      INSERT INTO media_images
-        (id, category, owner_ref, file_name, mime_type, size_bytes, data_base64, is_private, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-    args: [
-      id,
-      options.category,
-      ownerRef,
-      fileName,
-      parsed.mimeType,
-      parsed.sizeBytes,
-      parsed.base64,
-      isPrivate,
-      nowIso,
-      nowIso,
-    ],
-  });
-
-  return `${MEDIA_URL_PREFIX}${id}`;
-}
-
-/**
- * Idempotent upsert for named site/branding assets keyed by (category, owner_ref).
- * Returns { url, inserted } so repeated syncs never create duplicates.
- */
-export async function ensureUniqueMediaByOwner(
-  rawDataUrl: string,
-  options: {
-    category: MediaCategory;
-    ownerRef: string;
-    fileName: string;
-    isPrivate?: boolean;
+  const imagekitUrl = await uploadImageToImageKit(`data:${parsed.mimeType};base64,${parsed.base64}`, options);
+  if (isTursoConfigured()) {
+    try {
+      const m = await import('./tursoTables.ts');
+      await m.recordMediaAssetInTurso({
+        category: options.category,
+        ownerRef: options.ownerRef,
+        fileName: options.fileName,
+        imagekitUrl,
+        isPrivate: options.isPrivate,
+      });
+    } catch (err) {
+      console.warn('Turso media_assets record warning:', err instanceof Error ? err.message : err);
+    }
   }
-): Promise<{ url: string; inserted: boolean }> {
-  const client = getTursoClient();
-  if (!client) return { url: '', inserted: false };
-  await ensureTursoSchema();
-
-  const existing = await client.execute({
-    sql: `SELECT id FROM media_images WHERE category = ? AND owner_ref = ? LIMIT 1`,
-    args: [options.category, options.ownerRef],
-  });
-  if (existing.rows[0]?.id) {
-    return { url: `${MEDIA_URL_PREFIX}${String(existing.rows[0].id)}`, inserted: false };
-  }
-
-  const url = await persistImageToTurso(rawDataUrl, options);
-  return { url, inserted: isTursoMediaUrl(url) };
+  return imagekitUrl;
 }
 
 export async function logTursoMigration(entry: {
@@ -333,20 +296,6 @@ export async function getImageFromTurso(id: string): Promise<TursoImageRecord | 
     createdAt: String(row.created_at || ''),
     updatedAt: String(row.updated_at || ''),
   };
-}
-
-export async function deleteImageFromTurso(mediaUrlOrId: string): Promise<boolean> {
-  const trimmed = (mediaUrlOrId || '').trim();
-  const id = trimmed.startsWith(MEDIA_URL_PREFIX) ? trimmed.slice(MEDIA_URL_PREFIX.length) : trimmed;
-  if (!SAFE_MEDIA_ID_RE.test(id)) return false;
-  const client = getTursoClient();
-  if (!client) return false;
-  await ensureTursoSchema();
-  const res = await client.execute({
-    sql: `DELETE FROM media_images WHERE id = ?`,
-    args: [id],
-  });
-  return (res.rowsAffected || 0) > 0;
 }
 
 export async function getTursoMediaStatus(): Promise<{

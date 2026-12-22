@@ -164,13 +164,24 @@ import {
   securityHeadersMiddleware,
 } from './securityMiddleware.ts';
 import {
-  ensureTursoSchema,
   getImageFromTurso,
   getTursoMediaStatus,
+  isAllowedMediaUrl,
   isTursoConfigured,
   isTursoMediaUrl,
   persistImageToTurso,
 } from '../db/tursoMedia.ts';
+import {
+  fetchImageKitInlineData,
+  getImageKitStatus,
+  isImageKitConfigured,
+  isImageKitUrl,
+} from '../db/imagekitMedia.ts';
+import { getTursoDataTablesStatus } from '../db/tursoTables.ts';
+import {
+  migrateAllImagesToImageKit,
+  syncStudentsAndAdmissionsToTurso,
+} from './tursoMigrationService.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -625,6 +636,7 @@ app.get('/api/health', (_req, res) => {
     uptimeSec: Math.round(process.uptime()),
     dbConfigured: isSupabaseConfigured(),
     tursoConfigured: isTursoConfigured(),
+    imagekitConfigured: isImageKitConfigured(),
     encryptionConfigured: isEncryptionConfigured(),
     timestamp: new Date().toISOString(),
   });
@@ -1285,7 +1297,7 @@ app.put('/api/auth/profile-photo', requireAuth, async (req: AuthedRequest, res) 
     const rawPhoto = typeof req.body?.photoDataUrl === 'string' ? req.body.photoDataUrl.trim() : '';
 
     if (rawPhoto !== '') {
-      const isExistingMediaUrl = isTursoMediaUrl(rawPhoto);
+      const isExistingMediaUrl = isAllowedMediaUrl(rawPhoto);
       if (!isExistingMediaUrl) {
         if (rawPhoto.length > 450_000) {
           res.status(400).json({ error: 'Profile image is too large. Please choose a smaller photo.' });
@@ -2153,7 +2165,7 @@ app.post('/api/teachers', requireAuth, requirePermission('manage_teachers'), asy
     if (typeof data.photoDataUrl === 'string') {
       if (data.photoDataUrl === '') {
         photoDataUrl = '';
-      } else if (isTursoMediaUrl(data.photoDataUrl)) {
+      } else if (isAllowedMediaUrl(data.photoDataUrl)) {
         photoDataUrl = data.photoDataUrl.trim();
       } else {
         const parsed = parseImageDataUrl(data.photoDataUrl);
@@ -2668,6 +2680,9 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
     }
 
     let refImg = parseImageDataUrl(teacher.photoDataUrl);
+    if (!refImg && isImageKitUrl(teacher.photoDataUrl)) {
+      refImg = await fetchImageKitInlineData(teacher.photoDataUrl);
+    }
     if (!refImg && isTursoMediaUrl(teacher.photoDataUrl)) {
       const mediaId = teacher.photoDataUrl.slice('/api/media/'.length);
       const tursoImg = await getImageFromTurso(mediaId);
@@ -4780,19 +4795,48 @@ registerErpRoutes(app, {
   sendRouteError,
 });
 
-// ---------- TURSO MEDIA STORAGE ROUTES ----------
+// ---------- IMAGEKIT + TURSO DATA STORAGE ROUTES ----------
 
-app.get('/api/media/turso/status', requireAuth, requireSuperAdmin, async (_req, res) => {
+app.get('/api/storage/status', requireAuth, requireSuperAdmin, async (_req, res) => {
   try {
-    const status = await getTursoMediaStatus();
+    const [imagekit, tursoData, legacyMedia] = await Promise.all([
+      getImageKitStatus(),
+      getTursoDataTablesStatus(),
+      getTursoMediaStatus().catch(() => ({ totalImages: 0, totalBytes: 0 })),
+    ]);
+    const hasEnv = (name: string) => Boolean((process.env[name] || '').trim());
+    const secrets = {
+      geminiApiKey: hasEnv('GEMINI_API_KEY') || hasEnv('GOOGLE_API_KEY') || hasEnv('API_KEY'),
+      appUrl: hasEnv('APP_URL'),
+      supabaseUrl: hasEnv('SUPABASE_URL'),
+      supabaseServiceRoleKey: hasEnv('SUPABASE_SERVICE_ROLE_KEY') || hasEnv('SUPABASE_SECRET_KEY'),
+      tursoDatabaseUrl: hasEnv('TURSO_DATABASE_URL'),
+      tursoAuthToken: hasEnv('TURSO_AUTH_TOKEN'),
+      imagekitPublicKey: hasEnv('IMAGEKIT_PUBLIC_KEY'),
+      imagekitPrivateKey: hasEnv('IMAGEKIT_PRIVATE_KEY'),
+      imagekitUrlEndpoint: hasEnv('IMAGEKIT_URL_ENDPOINT'),
+      dataEncryptionKey: hasEnv('DATA_ENCRYPTION_KEY'),
+      sessionSecret: hasEnv('SESSION_SECRET'),
+      superAdminPassword: hasEnv('SUPER_ADMIN_PASSWORD'),
+      feeAdminPassword: hasEnv('FEE_ADMIN_PASSWORD'),
+      twilioConfigured:
+        hasEnv('TWILIO_ACCOUNT_SID') && hasEnv('TWILIO_AUTH_TOKEN') && hasEnv('TWILIO_FROM_NUMBER'),
+      smsWebhookConfigured: hasEnv('SMS_WEBHOOK_URL') || hasEnv('SMS_API_KEY'),
+    };
     res.setHeader('Cache-Control', 'no-store');
-    res.json(status);
+    res.json({
+      imagekit,
+      tursoData,
+      legacyMediaCount: legacyMedia.totalImages || 0,
+      legacyMediaBytes: legacyMedia.totalBytes || 0,
+      secrets,
+    });
   } catch (err) {
-    sendRouteError(res, 'GET /api/media/turso/status', err);
+    sendRouteError(res, 'GET /api/storage/status', err);
   }
 });
 
-app.post('/api/media/turso/init', requireAuth, requireSuperAdmin, async (_req, res) => {
+app.post('/api/storage/turso/sync', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
   try {
     if (!isTursoConfigured()) {
       res.status(400).json({
@@ -4800,13 +4844,44 @@ app.post('/api/media/turso/init', requireAuth, requireSuperAdmin, async (_req, r
       });
       return;
     }
-    await ensureTursoSchema();
-    const status = await getTursoMediaStatus();
-    res.json({ ok: true, ...status });
+    const actor = req.authUser!;
+    const result = await syncStudentsAndAdmissionsToTurso(actor.name);
+    await appendActivityLog(
+      actor.name,
+      'Verified Students & Online Admissions in Turso',
+      'Storage',
+      `Verified ${result.studentsSynced} student(s) and ${result.onlineAdmissionsSynced} online admission(s) in Turso.`
+    );
+    res.json(result);
   } catch (err) {
-    sendRouteError(res, 'POST /api/media/turso/init', err);
+    sendRouteError(res, 'POST /api/storage/turso/sync', err);
   }
 });
+
+app.post('/api/storage/imagekit/migrate', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+  try {
+    if (!isImageKitConfigured()) {
+      res.status(400).json({
+        error: 'IMAGEKIT_PRIVATE_KEY, IMAGEKIT_PUBLIC_KEY, and IMAGEKIT_URL_ENDPOINT are not configured yet.',
+      });
+      return;
+    }
+    const actor = req.authUser!;
+    const result = await migrateAllImagesToImageKit(actor.name);
+    const warnSuffix = result.errorCount > 0 ? `, ${result.errorCount} warning(s)` : '';
+    await appendActivityLog(
+      actor.name,
+      'Migrated Photos to ImageKit',
+      'Storage',
+      `Migrated ${result.migratedCount} photo(s) and ${result.siteAssetsSynced} branding asset(s) to ImageKit (${result.skippedCount} skipped${warnSuffix}).`
+    );
+    res.json(result);
+  } catch (err) {
+    sendRouteError(res, 'POST /api/storage/imagekit/migrate', err);
+  }
+});
+
+// ---------- LEGACY TURSO MEDIA READ ROUTE (for un-migrated /api/media/:id links) ----------
 
 app.get('/api/media/:id', async (req, res) => {
   try {

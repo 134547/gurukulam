@@ -1054,33 +1054,10 @@ export function deleteOnlineAdmissionApi(id: string): Promise<{ ok: boolean }> {
 }
 
 // ============================================================================
-// TURSO MEDIA STORAGE (Super Admin only)
+// IMAGEKIT + TURSO PRIMARY STORAGE & SECRETS STATUS (Super Admin only)
 // ============================================================================
 
-export interface TursoMediaMigrationLog {
-  id: string;
-  runAt: string;
-  actor: string;
-  migratedCount: number;
-  skippedCount: number;
-  siteAssetsSynced: number;
-  errorCount: number;
-  notes: string;
-}
-
-export interface TursoMediaStatus {
-  configured: boolean;
-  tableReady: boolean;
-  totalImages: number;
-  totalBytes: number;
-  byCategory: Record<string, number>;
-  tables: string[];
-  views: string[];
-  recentMigrations: TursoMediaMigrationLog[];
-  error?: string;
-}
-
-export interface TursoMigrationResponse {
+export interface ImageKitMigrationResponse {
   ok: boolean;
   migratedCount: number;
   skippedCount: number;
@@ -1089,14 +1066,70 @@ export interface TursoMigrationResponse {
   errors: string[];
 }
 
-export function fetchTursoMediaStatusApi(): Promise<TursoMediaStatus> {
-  return erpRequest('/api/media/turso/status');
+export interface ImageKitStatusInfo {
+  configured: boolean;
+  connected: boolean;
+  urlEndpoint: string;
+  hasPublicKey: boolean;
+  error?: string;
 }
 
-export function initTursoMediaTablesApi(): Promise<TursoMediaStatus & { ok: boolean }> {
-  return erpRequest('/api/media/turso/init', { method: 'POST' });
+export interface TursoDataTablesStatusInfo {
+  configured: boolean;
+  tablesReady: boolean;
+  studentsCount: number;
+  onlineAdmissionsCount: number;
+  mediaAssetsCount: number;
+  admissionConfigOpen: boolean;
+  sessionLabel: string;
+  tables: string[];
+  views?: string[];
+  error?: string;
 }
 
-export function migrateTursoMediaApi(): Promise<TursoMigrationResponse> {
-  return erpRequest('/api/media/turso/migrate', { method: 'POST' });
+export interface ServerSecretsChecklist {
+  geminiApiKey: boolean;
+  appUrl: boolean;
+  supabaseUrl: boolean;
+  supabaseServiceRoleKey: boolean;
+  tursoDatabaseUrl: boolean;
+  tursoAuthToken: boolean;
+  imagekitPublicKey: boolean;
+  imagekitPrivateKey: boolean;
+  imagekitUrlEndpoint: boolean;
+  dataEncryptionKey: boolean;
+  sessionSecret: boolean;
+  superAdminPassword: boolean;
+  feeAdminPassword: boolean;
+  twilioConfigured: boolean;
+  smsWebhookConfigured: boolean;
+}
+
+export interface CombinedStorageStatus {
+  imagekit: ImageKitStatusInfo;
+  tursoData: TursoDataTablesStatusInfo;
+  legacyMediaCount: number;
+  legacyMediaBytes: number;
+  secrets?: ServerSecretsChecklist;
+}
+
+export interface TursoDataSyncResponse {
+  ok: boolean;
+  studentsSynced: number;
+  onlineAdmissionsSynced: number;
+  admissionConfigOpen: boolean;
+  errorCount: number;
+  errors: string[];
+}
+
+export function fetchStorageStatusApi(): Promise<CombinedStorageStatus> {
+  return erpRequest('/api/storage/status');
+}
+
+export function syncTursoDataTablesApi(): Promise<TursoDataSyncResponse> {
+  return erpRequest('/api/storage/turso/sync', { method: 'POST' });
+}
+
+export function migrateAllToImageKitApi(): Promise<ImageKitMigrationResponse> {
+  return erpRequest('/api/storage/imagekit/migrate', { method: 'POST' });
 }

@@ -2,6 +2,17 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getSupabaseClient, SupabaseConfigError } from './supabaseClient.ts';
+import {
+  deleteAllStudentsFromTurso,
+  deleteStudentFromTurso,
+  deleteStudentsByIdsFromTurso,
+  getStudentByIdFromTurso,
+  listStudentsFromTurso,
+  updateStudentRollNumbersInTurso,
+  upsertStudentInTurso,
+  upsertStudentsBulkInTurso,
+} from './tursoTables.ts';
+import { isTursoConfigured } from './tursoMedia.ts';
 import type {
   ActivityLogRecord,
   AttendanceEntry,
@@ -714,7 +725,7 @@ async function migrateLegacyJsonIfEmpty(): Promise<void> {
     );
   }
 
-  if (Array.isArray(parsed.students) && parsed.students.length > 0) {
+  if (!isTursoConfigured() && Array.isArray(parsed.students) && parsed.students.length > 0) {
     await supabase.from('students').upsert(
       parsed.students.map((s) => ({
         id: s.id,
@@ -1314,9 +1325,9 @@ export async function deleteClassById(id: string): Promise<void> {
   }
 }
 
-// ---------- STUDENTS ----------
+// ---------- STUDENTS (TURSO PRIMARY — ZERO SUPABASE WHEN TURSO IS CONFIGURED) ----------
 
-export async function listStudents(): Promise<StudentRecord[]> {
+export async function readLegacySupabaseStudentsOnce(): Promise<StudentRecord[]> {
   try {
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
@@ -1328,12 +1339,26 @@ export async function listStudents(): Promise<StudentRecord[]> {
         .select('*')
         .order('id', { ascending: false })
         .range(from, from + pageSize - 1);
-      if (error) throw error;
+      if (error) {
+        if (isMissingTableError(error)) return [];
+        throw error;
+      }
       const chunk = (data ?? []) as DbStudentRow[];
       allRows.push(...chunk);
       if (chunk.length < pageSize) break;
     }
     return allRows.map(mapStudentRow);
+  } catch {
+    return [];
+  }
+}
+
+export async function listStudents(): Promise<StudentRecord[]> {
+  try {
+    if (isTursoConfigured()) {
+      return await listStudentsFromTurso();
+    }
+    return await readLegacySupabaseStudentsOnce();
   } catch (err) {
     wrapDbError('listStudents', err);
   }
@@ -1341,6 +1366,9 @@ export async function listStudents(): Promise<StudentRecord[]> {
 
 export async function getStudentById(id: string): Promise<StudentRecord | null> {
   try {
+    if (isTursoConfigured()) {
+      return await getStudentByIdFromTurso(id);
+    }
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
@@ -1357,10 +1385,15 @@ export async function getStudentById(id: string): Promise<StudentRecord | null> 
 
 export async function upsertStudent(record: StudentRecord): Promise<StudentRecord> {
   try {
-    await ensureSchoolInitialized();
-    const supabase = getSupabaseClient();
     const createdAt = String(record.createdAt || nowLabel());
     const updatedAt = String(record.updatedAt || nowLabel());
+    const savedStudent = { ...record, createdAt, updatedAt };
+    if (isTursoConfigured()) {
+      await upsertStudentInTurso(savedStudent);
+      return savedStudent;
+    }
+    await ensureSchoolInitialized();
+    const supabase = getSupabaseClient();
     const { error } = await supabase.from('students').upsert(
       {
         id: record.id,
@@ -1382,7 +1415,7 @@ export async function upsertStudent(record: StudentRecord): Promise<StudentRecor
       { onConflict: 'id' }
     );
     if (error) throw error;
-    return { ...record, createdAt, updatedAt };
+    return savedStudent;
   } catch (err) {
     wrapDbError('upsertStudent', err);
   }
@@ -1391,6 +1424,10 @@ export async function upsertStudent(record: StudentRecord): Promise<StudentRecor
 export async function insertStudentsBulk(records: StudentRecord[]): Promise<void> {
   if (records.length === 0) return;
   try {
+    if (isTursoConfigured()) {
+      await upsertStudentsBulkInTurso(records);
+      return;
+    }
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
     const mapped = records.map((r) => ({
@@ -1423,6 +1460,10 @@ export async function insertStudentsBulk(records: StudentRecord[]): Promise<void
 
 export async function deleteStudentById(id: string): Promise<void> {
   try {
+    if (isTursoConfigured()) {
+      await deleteStudentFromTurso(id);
+      return;
+    }
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
     const { error } = await supabase.from('students').delete().eq('id', id);
@@ -1439,6 +1480,9 @@ export async function deleteStudentsByIds(
   const uniqueIds = Array.from(new Set(ids.filter((x) => typeof x === 'string' && x.trim().length > 0)));
   if (uniqueIds.length === 0) return 0;
   try {
+    if (isTursoConfigured()) {
+      return await deleteStudentsByIdsFromTurso(uniqueIds, allowedClassName);
+    }
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
     let deletedCount = 0;
@@ -1461,6 +1505,9 @@ export async function deleteStudentsByIds(
 
 export async function deleteAllStudents(className?: string): Promise<number> {
   try {
+    if (isTursoConfigured()) {
+      return await deleteAllStudentsFromTurso(className);
+    }
     await ensureSchoolInitialized();
     const supabase = getSupabaseClient();
     let query = supabase.from('students').delete({ count: 'exact' });
@@ -1981,19 +2028,26 @@ export async function recalculateRollNumbersByMarks(options?: {
       );
     }
 
-    // Apply student roll updates in parallel batches
+    // Apply student roll updates (exclusively in Turso when configured!)
     const stuEntries = Array.from(studentRollUpdates.entries());
-    for (let i = 0; i < stuEntries.length; i += batchSize) {
-      const chunk = stuEntries.slice(i, i + batchSize);
-      await Promise.all(
-        chunk.map(async ([stuId, newRoll]) => {
-          const { error } = await supabase
-            .from('students')
-            .update({ roll_no: newRoll, updated_at: ts })
-            .eq('id', stuId);
-          if (error) throw error;
-        })
+    if (isTursoConfigured()) {
+      await updateStudentRollNumbersInTurso(
+        stuEntries.map(([id, rollNo]) => ({ id, rollNo })),
+        ts
       );
+    } else {
+      for (let i = 0; i < stuEntries.length; i += batchSize) {
+        const chunk = stuEntries.slice(i, i + batchSize);
+        await Promise.all(
+          chunk.map(async ([stuId, newRoll]) => {
+            const { error } = await supabase
+              .from('students')
+              .update({ roll_no: newRoll, updated_at: ts })
+              .eq('id', stuId);
+            if (error) throw error;
+          })
+        );
+      }
     }
 
     return {

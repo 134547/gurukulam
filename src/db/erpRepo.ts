@@ -6,6 +6,11 @@ import {
   nowLabel,
   RESULT_PDF_BUCKET,
 } from './schoolRepo.ts';
+import {
+  readOnlineAdmissionStateFromTurso,
+  syncOnlineAdmissionStateToTurso,
+} from './tursoTables.ts';
+import { isTursoConfigured } from './tursoMedia.ts';
 import type {
   ApprovalActionType,
   ApprovalRequestRecord,
@@ -1200,7 +1205,31 @@ function normalizeOnlineAdmissionData(raw: unknown): OnlineAdmissionModuleData {
   };
 }
 
+export async function readLegacySupabaseOnlineAdmissionsOnce(): Promise<OnlineAdmissionModuleData | null> {
+  try {
+    const raw = await readJsonFromStorage<OnlineAdmissionModuleData | null>(
+      PATHS.onlineAdmissions,
+      null
+    );
+    if (!raw) return null;
+    return normalizeOnlineAdmissionData(raw);
+  } catch {
+    return null;
+  }
+}
+
 export async function getOnlineAdmissionData(): Promise<OnlineAdmissionModuleData> {
+  if (isTursoConfigured()) {
+    const tursoState = await readOnlineAdmissionStateFromTurso();
+    if (tursoState) return normalizeOnlineAdmissionData(tursoState);
+    // One-time bootstrap: if Turso is completely empty, copy legacy Supabase JSON once
+    const legacy = await readLegacySupabaseOnlineAdmissionsOnce();
+    if (legacy) {
+      await syncOnlineAdmissionStateToTurso(legacy);
+      return legacy;
+    }
+    return createDefaultOnlineAdmissionData();
+  }
   const raw = await readJsonFromStorage<OnlineAdmissionModuleData | null>(
     PATHS.onlineAdmissions,
     null
@@ -1216,7 +1245,12 @@ export async function mutateOnlineAdmissionData<T>(
   return enqueueWrite('onlineAdmissions', async () => {
     const current = await getOnlineAdmissionData();
     const { next, result } = await updater(current);
-    await writeJsonToStorage(PATHS.onlineAdmissions, normalizeOnlineAdmissionData(next));
+    const normalized = normalizeOnlineAdmissionData(next);
+    if (isTursoConfigured()) {
+      await syncOnlineAdmissionStateToTurso(normalized);
+      return result;
+    }
+    await writeJsonToStorage(PATHS.onlineAdmissions, normalized);
     return result;
   });
 }

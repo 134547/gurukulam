@@ -4,8 +4,10 @@ import express from 'express';
 import { apiApp } from './src/server/apiApp.ts';
 import { startHostelBillingScheduler } from './src/db/erpRepo.ts';
 import { startAutoMonthlySmsScheduler } from './src/server/autoSmsEngine.ts';
-import { ensureTursoSchema, isTursoConfigured } from './src/db/tursoMedia.ts';
-import { migrateAllImagesToTurso } from './src/server/tursoMigrationService.ts';
+import { isTursoConfigured } from './src/db/tursoMedia.ts';
+import { isImageKitConfigured } from './src/db/imagekitMedia.ts';
+import { ensureTursoDataTables } from './src/db/tursoTables.ts';
+import { syncStudentsAndAdmissionsToTurso } from './src/server/tursoMigrationService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -84,24 +86,29 @@ export class ErrorOverlay extends HTMLElement {}
     console.log(`SV Gurukulam Server running on http://0.0.0.0:${PORT}`);
     startHostelBillingScheduler();
     startAutoMonthlySmsScheduler();
+    if (isImageKitConfigured()) {
+      console.log('ImageKit cloud image storage configured and ready.');
+    } else {
+      console.warn('ImageKit is not configured yet (set IMAGEKIT_PRIVATE_KEY, IMAGEKIT_PUBLIC_KEY, IMAGEKIT_URL_ENDPOINT).');
+    }
     if (isTursoConfigured()) {
-      ensureTursoSchema()
+      ensureTursoDataTables()
         .then(async (ready) => {
           if (!ready) return;
-          console.log('Turso media_images, media_migration_logs, and category views verified.');
-          const res = await migrateAllImagesToTurso('Startup Auto-Sync');
+          console.log('Turso primary tables (students, online_admissions, online_admission_config, media_assets) and 10 v_ik_* views verified.');
+          const res = await syncStudentsAndAdmissionsToTurso('Startup Auto-Sync');
           if (res.errorCount > 0) {
             console.warn(
-              `Turso auto-sync finished with ${res.errorCount} warning(s): ${res.migratedCount} migrated, ${res.siteAssetsSynced} site assets synced, ${res.skippedCount} already in Turso.`
+              `Turso data sync finished with ${res.errorCount} warning(s): ${res.studentsSynced} students, ${res.onlineAdmissionsSynced} online admissions.`
             );
           } else {
             console.log(
-              `Turso auto-sync complete: all ${res.skippedCount + res.migratedCount + res.siteAssetsSynced} media item(s) verified in Turso.`
+              `Turso data sync complete: ${res.studentsSynced} student(s) and ${res.onlineAdmissionsSynced} online admission(s) synced.`
             );
           }
         })
         .catch((err) => {
-          console.error('Turso startup initialization/sync warning:', err instanceof Error ? err.message : err);
+          console.error('Turso startup table sync warning:', err instanceof Error ? err.message : err);
         });
     }
   });

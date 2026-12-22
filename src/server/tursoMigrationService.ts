@@ -6,6 +6,7 @@ import {
   listClassAdmins,
   listTeachers,
   migrateAndPurgeLegacyProfilePhotosMap,
+  readLegacySupabaseStudentsOnce,
   saveUserProfilePhoto,
   upsertTeacher,
 } from '../db/schoolRepo.ts';
@@ -17,22 +18,45 @@ import {
   mutateHostelData,
   mutateIdCardData,
   mutateOnlineAdmissionData,
+  readLegacySupabaseOnlineAdmissionsOnce,
   saveStaffAccount,
 } from '../db/erpRepo.ts';
 import { isSupabaseConfigured } from '../db/supabaseClient.ts';
 import {
   ensureTursoSchema,
-  ensureUniqueMediaByOwner,
+  getImageFromTurso,
   isTursoConfigured,
   isTursoMediaUrl,
   logTursoMigration,
-  persistImageToTurso,
   type MediaCategory,
 } from '../db/tursoMedia.ts';
+import {
+  ensureTursoDataTables,
+  findMediaAssetUrlInTurso,
+  getTursoStudentsCount,
+  readOnlineAdmissionStateFromTurso,
+  recordMediaAssetInTurso,
+  syncOnlineAdmissionStateToTurso,
+  upsertStudentsBulkInTurso,
+} from '../db/tursoTables.ts';
+import {
+  isImageKitConfigured,
+  isImageKitUrl,
+  uploadImageToImageKit,
+} from '../db/imagekitMedia.ts';
 import { sanitizeIdCardData } from '../types/idCard.ts';
 import type { OnlineAdmissionRecord } from '../types/onlineAdmission.ts';
 
-export interface TursoMigrationResult {
+export interface TursoDataSyncResult {
+  ok: boolean;
+  studentsSynced: number;
+  onlineAdmissionsSynced: number;
+  admissionConfigOpen: boolean;
+  errorCount: number;
+  errors: string[];
+}
+
+export interface ImageKitMigrationResult {
   ok: boolean;
   migratedCount: number;
   skippedCount: number;
@@ -72,40 +96,88 @@ const CORE_SITE_ASSETS: Array<{ relPath: string; ownerRef: string; mimeType: str
     mimeType: 'image/png',
     fileName: 'swami-portrait.png',
   },
-  {
-    relPath: 'public/pwa-192x192.png',
-    ownerRef: 'site:pwa_icon_192',
-    mimeType: 'image/png',
-    fileName: 'pwa-192x192.png',
-  },
-  {
-    relPath: 'public/pwa-512x512.png',
-    ownerRef: 'site:pwa_icon_512',
-    mimeType: 'image/png',
-    fileName: 'pwa-512x512.png',
-  },
-  {
-    relPath: 'public/apple-touch-icon.png',
-    ownerRef: 'site:apple_touch_icon',
-    mimeType: 'image/png',
-    fileName: 'apple-touch-icon.png',
-  },
 ];
 
-let activeMigrationPromise: Promise<TursoMigrationResult> | null = null;
+let activeDataSyncPromise: Promise<TursoDataSyncResult> | null = null;
+let activeImageKitMigrationPromise: Promise<ImageKitMigrationResult> | null = null;
 
-async function runMigrationInternal(actorName: string): Promise<TursoMigrationResult> {
+async function runDataSyncInternal(_actorName: string): Promise<TursoDataSyncResult> {
   if (!isTursoConfigured()) {
     throw new Error('TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are not configured in server secrets yet.');
   }
+  await ensureTursoDataTables();
 
-  await ensureTursoSchema();
+  const errors: string[] = [];
+  let studentsSynced = 0;
+  let onlineAdmissionsSynced = 0;
+  let admissionConfigOpen = false;
+
+  try {
+    const existingStuCount = await getTursoStudentsCount();
+    if (existingStuCount === 0 && isSupabaseConfigured()) {
+      const legacyStudents = await readLegacySupabaseStudentsOnce();
+      if (legacyStudents.length > 0) {
+        studentsSynced = await upsertStudentsBulkInTurso(legacyStudents);
+      }
+    } else {
+      studentsSynced = existingStuCount;
+    }
+  } catch (err) {
+    errors.push(`students: ${err instanceof Error ? err.message : 'sync failed'}`);
+  }
+
+  try {
+    const existingOa = await readOnlineAdmissionStateFromTurso();
+    if (!existingOa && isSupabaseConfigured()) {
+      const legacyOa = await readLegacySupabaseOnlineAdmissionsOnce();
+      if (legacyOa) {
+        admissionConfigOpen = Boolean(legacyOa.config.isOpen);
+        const res = await syncOnlineAdmissionStateToTurso(legacyOa);
+        onlineAdmissionsSynced = res.syncedApplications;
+      }
+    } else if (existingOa) {
+      admissionConfigOpen = Boolean(existingOa.config.isOpen);
+      onlineAdmissionsSynced = existingOa.applications.length;
+    }
+  } catch (err) {
+    errors.push(`online_admissions: ${err instanceof Error ? err.message : 'sync failed'}`);
+  }
+
+  return {
+    ok: true,
+    studentsSynced,
+    onlineAdmissionsSynced,
+    admissionConfigOpen,
+    errorCount: errors.length,
+    errors: errors.slice(0, 20),
+  };
+}
+
+export function syncStudentsAndAdmissionsToTurso(actorName: string): Promise<TursoDataSyncResult> {
+  if (!activeDataSyncPromise) {
+    activeDataSyncPromise = runDataSyncInternal(actorName).finally(() => {
+      activeDataSyncPromise = null;
+    });
+  }
+  return activeDataSyncPromise;
+}
+
+async function runImageKitMigrationInternal(actorName: string): Promise<ImageKitMigrationResult> {
+  if (!isImageKitConfigured()) {
+    throw new Error(
+      'ImageKit is not configured yet. Please add IMAGEKIT_PRIVATE_KEY, IMAGEKIT_PUBLIC_KEY, and IMAGEKIT_URL_ENDPOINT in Settings -> Secrets.'
+    );
+  }
+
   let migratedCount = 0;
   let skippedCount = 0;
   let siteAssetsSynced = 0;
   const errors: string[] = [];
 
-  const migrateField = async (
+  // Cache converted legacy /api/media/<id> -> ImageKit URL so duplicates never upload twice
+  const convertedCache = new Map<string, string>();
+
+  const migrateRefToImageKit = async (
     val: string | undefined,
     category: MediaCategory,
     ownerRef: string,
@@ -113,53 +185,58 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
     isPrivate = false
   ): Promise<string | undefined> => {
     if (!val || !val.trim()) return val;
-    if (isTursoMediaUrl(val)) {
+    const trimmed = val.trim();
+    if (isImageKitUrl(trimmed)) {
       skippedCount += 1;
-      return val;
+      return trimmed;
     }
-    if (!/^data:image\//i.test(val.trim())) {
-      skippedCount += 1;
-      return val;
+    if (convertedCache.has(trimmed)) {
+      return convertedCache.get(trimmed)!;
     }
-    try {
-      const url = await persistImageToTurso(val, { category, ownerRef, fileName, isPrivate });
-      if (isTursoMediaUrl(url)) {
-        migratedCount += 1;
-        return url;
+
+    let dataUrl = '';
+    if (/^data:image\//i.test(trimmed)) {
+      dataUrl = trimmed;
+    } else if (isTursoMediaUrl(trimmed)) {
+      const mediaId = trimmed.slice('/api/media/'.length);
+      const legacyImg = await getImageFromTurso(mediaId);
+      if (!legacyImg) {
+        skippedCount += 1;
+        return trimmed;
       }
+      dataUrl = `data:${legacyImg.mimeType};base64,${legacyImg.dataBuffer.toString('base64')}`;
+    } else {
       skippedCount += 1;
-      return val;
+      return trimmed;
+    }
+
+    try {
+      const ikUrl = await uploadImageToImageKit(dataUrl, {
+        category,
+        ownerRef,
+        fileName,
+        isPrivate,
+      });
+      if (isTursoConfigured()) {
+        await recordMediaAssetInTurso({
+          category,
+          ownerRef,
+          fileName,
+          imagekitUrl: ikUrl,
+          isPrivate,
+        }).catch(() => {});
+      }
+      convertedCache.set(trimmed, ikUrl);
+      migratedCount += 1;
+      return ikUrl;
     } catch (err) {
-      errors.push(`${category}:${ownerRef}: ${err instanceof Error ? err.message : 'failed'}`);
-      return val;
+      errors.push(`${category}:${ownerRef}: ${err instanceof Error ? err.message : 'upload failed'}`);
+      return trimmed;
     }
   };
 
-  // A. Sync core school branding & PWA image assets (idempotent by owner_ref)
-  const rootDir = path.resolve(process.cwd());
-  for (const asset of CORE_SITE_ASSETS) {
-    try {
-      const fullPath = path.resolve(rootDir, asset.relPath);
-      if (!fullPath.startsWith(rootDir + path.sep) || !fs.existsSync(fullPath)) continue;
-      const buf = fs.readFileSync(fullPath);
-      if (!buf.length || buf.length > 4 * 1024 * 1024) continue;
-      const dataUrl = `data:${asset.mimeType};base64,${buf.toString('base64')}`;
-      const res = await ensureUniqueMediaByOwner(dataUrl, {
-        category: 'site_asset',
-        ownerRef: asset.ownerRef,
-        fileName: asset.fileName,
-        isPrivate: false,
-      });
-      if (res.inserted) siteAssetsSynced += 1;
-      else if (res.url) skippedCount += 1;
-    } catch (err) {
-      errors.push(`site_asset:${asset.ownerRef}: ${err instanceof Error ? err.message : 'failed'}`);
-    }
-  }
-
-  // B. Migrate all live Supabase inline base64 images into Turso
   if (isSupabaseConfigured()) {
-    // 1. User profile photos (Super Admin + Class Admins + Staff login accounts)
+    // 1. User profile photos (Super Admin + Class Admins + Staff accounts)
     const [superAdmin, classAdmins, staffAccounts] = await Promise.all([
       getSuperAdmin().catch(() => null),
       listClassAdmins().catch(() => []),
@@ -176,19 +253,19 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
     );
     for (const uid of userIds) {
       const curPhoto = await getUserProfilePhoto(uid).catch(() => '');
-      if (curPhoto && /^data:image\//i.test(curPhoto)) {
-        const nextUrl = await migrateField(curPhoto, 'profile', uid, `profile-${uid}`, false);
-        if (nextUrl && isTursoMediaUrl(nextUrl)) {
+      if (curPhoto && (isTursoMediaUrl(curPhoto) || /^data:image\//i.test(curPhoto))) {
+        const nextUrl = await migrateRefToImageKit(curPhoto, 'profile', uid, `profile-${uid}`, false);
+        if (nextUrl && isImageKitUrl(nextUrl)) {
           await saveUserProfilePhoto(uid, nextUrl);
         }
       }
     }
 
-    // Also sweep every key inside legacy Supabase Storage avatars/profile-photos.json
+    // Also sweep legacy base64 in avatars/profile-photos.json
     try {
       const legacyRes = await migrateAndPurgeLegacyProfilePhotosMap(async (uid, rawDataUrl) => {
-        const url = await migrateField(rawDataUrl, 'profile', uid, `profile-${uid}`, false);
-        return url && isTursoMediaUrl(url) ? url : '';
+        const url = await migrateRefToImageKit(rawDataUrl, 'profile', uid, `profile-${uid}`, false);
+        return url && isImageKitUrl(url) ? url : '';
       });
       for (const entry of legacyRes.entries) {
         await saveUserProfilePhoto(entry.userId, entry.url).catch(() => {});
@@ -199,15 +276,15 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
 
     // 2. Staff directory photos
     for (const staff of staffAccounts) {
-      if (staff.photoDataUrl && /^data:image\//i.test(staff.photoDataUrl)) {
-        const nextUrl = await migrateField(
+      if (staff.photoDataUrl && (isTursoMediaUrl(staff.photoDataUrl) || /^data:image\//i.test(staff.photoDataUrl))) {
+        const nextUrl = await migrateRefToImageKit(
           staff.photoDataUrl,
           'staff',
           staff.id,
           staff.fullName || 'staff',
           false
         );
-        if (nextUrl && isTursoMediaUrl(nextUrl)) {
+        if (nextUrl && isImageKitUrl(nextUrl)) {
           await saveStaffAccount({ ...staff, photoDataUrl: nextUrl });
         }
       }
@@ -216,9 +293,9 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
     // 3. Teachers directory photos
     const teachers = await listTeachers().catch(() => []);
     for (const t of teachers) {
-      if (t.photoDataUrl && /^data:image\//i.test(t.photoDataUrl)) {
-        const nextUrl = await migrateField(t.photoDataUrl, 'teacher', t.id, t.name || 'teacher', false);
-        if (nextUrl && isTursoMediaUrl(nextUrl)) {
+      if (t.photoDataUrl && (isTursoMediaUrl(t.photoDataUrl) || /^data:image\//i.test(t.photoDataUrl))) {
+        const nextUrl = await migrateRefToImageKit(t.photoDataUrl, 'teacher', t.id, t.name || 'teacher', false);
+        if (nextUrl && isImageKitUrl(nextUrl)) {
           await upsertTeacher({ ...t, photoDataUrl: nextUrl });
         }
       }
@@ -229,26 +306,30 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
     const hostelPhotoMap = new Map<string, string>();
     const hostelDocMap = new Map<string, string>();
     for (const prof of hostel.profiles || []) {
-      if (prof.photoDataUrl && /^data:image\//i.test(prof.photoDataUrl)) {
-        const url = await migrateField(
+      if (prof.photoDataUrl && (isTursoMediaUrl(prof.photoDataUrl) || /^data:image\//i.test(prof.photoDataUrl))) {
+        const url = await migrateRefToImageKit(
           prof.photoDataUrl,
           'hostel_photo',
           prof.studentId,
           `hostel-${prof.studentId}`,
           false
         );
-        if (url && isTursoMediaUrl(url)) hostelPhotoMap.set(prof.studentId, url);
+        if (url && isImageKitUrl(url)) hostelPhotoMap.set(prof.studentId, url);
       }
       for (const doc of prof.documents || []) {
-        if (doc.mimeType?.startsWith('image/') && doc.dataUrl && /^data:image\//i.test(doc.dataUrl)) {
-          const url = await migrateField(
+        if (
+          doc.mimeType?.startsWith('image/') &&
+          doc.dataUrl &&
+          (isTursoMediaUrl(doc.dataUrl) || /^data:image\//i.test(doc.dataUrl))
+        ) {
+          const url = await migrateRefToImageKit(
             doc.dataUrl,
             doc.category === 'Photograph' ? 'hostel_photo' : 'hostel_document',
             prof.studentId,
             doc.fileName || doc.title || 'hostel-doc',
             doc.category !== 'Photograph'
           );
-          if (url && isTursoMediaUrl(url)) hostelDocMap.set(`${prof.studentId}:${doc.id}`, url);
+          if (url && isImageKitUrl(url)) hostelDocMap.set(`${prof.studentId}:${doc.id}`, url);
         }
       }
     }
@@ -271,7 +352,7 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
 
     // 5. ID Card principal signature & profile photos
     const idCards = await getIdCardData();
-    const nextSig = await migrateField(
+    const nextSig = await migrateRefToImageKit(
       idCards.config.principalSignatureDataUrl,
       'id_card',
       'config:principal-signature',
@@ -280,18 +361,18 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
     );
     const idPhotoMap = new Map<string, string>();
     for (const [k, prof] of Object.entries(idCards.profiles || {})) {
-      if (prof.photoDataUrl && /^data:image\//i.test(prof.photoDataUrl)) {
-        const url = await migrateField(prof.photoDataUrl, 'id_card', k, k.replace(/[^a-zA-Z0-9_-]/g, '_'), false);
-        if (url && isTursoMediaUrl(url)) idPhotoMap.set(k, url);
+      if (prof.photoDataUrl && (isTursoMediaUrl(prof.photoDataUrl) || /^data:image\//i.test(prof.photoDataUrl))) {
+        const url = await migrateRefToImageKit(prof.photoDataUrl, 'id_card', k, k.replace(/[^a-zA-Z0-9_-]/g, '_'), false);
+        if (url && isImageKitUrl(url)) idPhotoMap.set(k, url);
       }
     }
-    if ((nextSig && nextSig !== idCards.config.principalSignatureDataUrl) || idPhotoMap.size > 0) {
+    if ((nextSig && isImageKitUrl(nextSig) && nextSig !== idCards.config.principalSignatureDataUrl) || idPhotoMap.size > 0) {
       await mutateIdCardData((cur) => ({
         next: sanitizeIdCardData({
           config: {
             ...cur.config,
             principalSignatureDataUrl:
-              nextSig && isTursoMediaUrl(nextSig) ? nextSig : cur.config.principalSignatureDataUrl,
+              nextSig && isImageKitUrl(nextSig) ? nextSig : cur.config.principalSignatureDataUrl,
           },
           profiles: Object.fromEntries(
             Object.entries(cur.profiles || {}).map(([k, p]) => [
@@ -304,7 +385,10 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
       }));
     }
 
-    // 6. Online Admission photos & Aadhaar card scans
+  }
+
+  // 6. Online Admission photos & Aadhaar card scans (works directly on Turso or Supabase!)
+  if (isTursoConfigured() || isSupabaseConfigured()) {
     const admData = await getOnlineAdmissionData();
     const admPatchMap = new Map<string, Partial<OnlineAdmissionRecord>>();
     for (const appRec of admData.applications || []) {
@@ -319,9 +403,9 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
       ];
       for (const [field, cat, isPriv] of pairs) {
         const raw = appRec[field];
-        if (typeof raw === 'string' && /^data:image\//i.test(raw)) {
-          const url = await migrateField(raw, cat, `${appRec.id}:${field}`, String(field), isPriv);
-          if (url && isTursoMediaUrl(url)) {
+        if (typeof raw === 'string' && (isTursoMediaUrl(raw) || /^data:image\//i.test(raw))) {
+          const url = await migrateRefToImageKit(raw, cat, `${appRec.id}:${field}`, String(field), isPriv);
+          if (url && isImageKitUrl(url)) {
             (patch as Record<string, string>)[field] = url;
           }
         }
@@ -343,17 +427,53 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
     }
   }
 
-  if (migratedCount > 0 || siteAssetsSynced > 0 || errors.length > 0 || actorName !== 'Startup Auto-Sync') {
+  // Upload core school branding assets to ImageKit (deduplicated via Turso media_assets)
+  const rootDir = path.resolve(process.cwd());
+  for (const asset of CORE_SITE_ASSETS) {
+    try {
+      if (isTursoConfigured()) {
+        const existingUrl = await findMediaAssetUrlInTurso('site_asset', asset.ownerRef);
+        if (existingUrl && isImageKitUrl(existingUrl)) {
+          skippedCount += 1;
+          continue;
+        }
+      }
+      const fullPath = path.resolve(rootDir, asset.relPath);
+      if (!fullPath.startsWith(rootDir + path.sep) || !fs.existsSync(fullPath)) continue;
+      const buf = fs.readFileSync(fullPath);
+      if (!buf.length || buf.length > 4 * 1024 * 1024) continue;
+      const dataUrl = `data:${asset.mimeType};base64,${buf.toString('base64')}`;
+      const ikUrl = await uploadImageToImageKit(dataUrl, {
+        category: 'site_asset',
+        ownerRef: asset.ownerRef,
+        fileName: asset.fileName,
+        isPrivate: false,
+      });
+      if (isTursoConfigured()) {
+        await recordMediaAssetInTurso({
+          category: 'site_asset',
+          ownerRef: asset.ownerRef,
+          fileName: asset.fileName,
+          imagekitUrl: ikUrl,
+          isPrivate: false,
+        }).catch(() => {});
+      }
+      siteAssetsSynced += 1;
+    } catch (err) {
+      errors.push(`site_asset:${asset.ownerRef}: ${err instanceof Error ? err.message : 'failed'}`);
+    }
+  }
+
+  if (isTursoConfigured()) {
+    await ensureTursoSchema().catch(() => {});
     await logTursoMigration({
       actor: actorName,
       migratedCount,
       skippedCount,
       siteAssetsSynced,
       errorCount: errors.length,
-      notes: errors.length > 0 ? errors.slice(0, 3).join('; ') : 'Completed cleanly',
-    }).catch(() => {
-      // non-fatal log failure
-    });
+      notes: 'Migrated images to ImageKit',
+    }).catch(() => {});
   }
 
   return {
@@ -366,11 +486,11 @@ async function runMigrationInternal(actorName: string): Promise<TursoMigrationRe
   };
 }
 
-export function migrateAllImagesToTurso(actorName: string): Promise<TursoMigrationResult> {
-  if (!activeMigrationPromise) {
-    activeMigrationPromise = runMigrationInternal(actorName).finally(() => {
-      activeMigrationPromise = null;
+export function migrateAllImagesToImageKit(actorName: string): Promise<ImageKitMigrationResult> {
+  if (!activeImageKitMigrationPromise) {
+    activeImageKitMigrationPromise = runImageKitMigrationInternal(actorName).finally(() => {
+      activeImageKitMigrationPromise = null;
     });
   }
-  return activeMigrationPromise;
+  return activeImageKitMigrationPromise;
 }

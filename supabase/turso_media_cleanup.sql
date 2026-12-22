@@ -84,7 +84,11 @@ SELECT table_name,
        (xpath('/row/turso_urls/text()', query_to_xml(
          format('SELECT COUNT(*) AS turso_urls FROM public.%I WHERE photo_data_url LIKE ''/api/media/%%''', table_name),
          false, true, ''
-       )))[1]::text::int AS turso_urls
+       )))[1]::text::int AS turso_urls,
+       (xpath('/row/imagekit_urls/text()', query_to_xml(
+         format('SELECT COUNT(*) AS imagekit_urls FROM public.%I WHERE photo_data_url LIKE ''https://ik.imagekit.io/%%''', table_name),
+         false, true, ''
+       )))[1]::text::int AS imagekit_urls
 FROM information_schema.columns
 WHERE table_schema = 'public'
   AND column_name = 'photo_data_url'
@@ -92,9 +96,7 @@ WHERE table_schema = 'public'
 ORDER BY table_name;
 
 -- ============================================================================
--- OPTIONAL: ADD OR DROP TABLES / COLUMNS EXAMPLES (Uncomment only if needed!)
+-- NOTE: To remove `public.students` and `online-admissions.json` from Supabase
+-- (now 100% stored in Turso), run: supabase/remove_students_and_admissions.sql
 -- ============================================================================
--- ALTER TABLE public.students ADD COLUMN IF NOT EXISTS photo_url TEXT NOT NULL DEFAULT '';
--- ALTER TABLE public.users DROP COLUMN IF EXISTS photo_data_url;
--- DROP TABLE IF EXISTS public.your_old_table_name;
 -- DELETE FROM storage.objects WHERE name = 'avatars/profile-photos.json';

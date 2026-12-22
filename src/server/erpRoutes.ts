@@ -183,11 +183,10 @@ import {
 } from './twilioWebhook.ts';
 import { isSupabaseConfigured } from '../db/supabaseClient.ts';
 import {
+  isAllowedMediaUrl,
   isTursoConfigured,
-  isTursoMediaUrl,
   persistImageToTurso,
 } from '../db/tursoMedia.ts';
-import { migrateAllImagesToTurso } from './tursoMigrationService.ts';
 
 export interface AuthedErpRequest extends Request {
   authUser?: AuthUser;
@@ -205,7 +204,7 @@ export interface ErpRoutesDeps {
 function sanitizeImageDataUrl(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) return '';
-  if (isTursoMediaUrl(s)) return s;
+  if (isAllowedMediaUrl(s)) return s;
   if (s.length > 900_000) return '';
   if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return '';
   return s;
@@ -5658,29 +5657,4 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
     }
   });
 
-  // ========================================================================
-  // TURSO MEDIA MIGRATION (Super Admin only)
-  // Moves all existing inline base64 images from Supabase into Turso media_images
-  // ========================================================================
-  app.post('/api/media/turso/migrate', requireAuth, requireSuperAdmin, async (req: AuthedErpRequest, res) => {
-    try {
-      if (!isTursoConfigured()) {
-        res.status(400).json({
-          error: 'TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are not configured in server secrets yet.',
-        });
-        return;
-      }
-      const actor = req.authUser!;
-      const result = await migrateAllImagesToTurso(actor.name);
-      await appendActivityLog(
-        actor.name,
-        'Synced All Photos to Turso',
-        'Storage',
-        `Migrated ${result.migratedCount} photo(s) and synced ${result.siteAssetsSynced} site asset(s) to Turso (${result.skippedCount} skipped, ${result.errorCount} error(s)).`
-      );
-      res.json(result);
-    } catch (err) {
-      sendRouteError(res, 'POST /api/media/turso/migrate', err);
-    }
-  });
 }

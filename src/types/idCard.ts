@@ -98,7 +98,8 @@ export function sanitizeIdCardData(raw: unknown): IdCardModuleData {
     principalSignatureDataUrl:
       typeof rawConfig.principalSignatureDataUrl === 'string' &&
       (rawConfig.principalSignatureDataUrl.startsWith('data:image/') ||
-        /^\/api\/media\/[a-zA-Z0-9_-]{4,80}$/.test(rawConfig.principalSignatureDataUrl.trim()))
+        /^\/api\/media\/[a-zA-Z0-9_-]{4,80}$/.test(rawConfig.principalSignatureDataUrl.trim()) ||
+        /^https:\/\/ik\.imagekit\.io\//i.test(rawConfig.principalSignatureDataUrl.trim()))
         ? rawConfig.principalSignatureDataUrl.trim()
         : '',
     sessionLabel:
@@ -129,7 +130,8 @@ export function sanitizeIdCardData(raw: unknown): IdCardModuleData {
       photoDataUrl:
         typeof rec.photoDataUrl === 'string' &&
         (rec.photoDataUrl.startsWith('data:image/') ||
-          /^\/api\/media\/[a-zA-Z0-9_-]{4,80}$/.test(rec.photoDataUrl.trim()))
+          /^\/api\/media\/[a-zA-Z0-9_-]{4,80}$/.test(rec.photoDataUrl.trim()) ||
+          /^https:\/\/ik\.imagekit\.io\//i.test(rec.photoDataUrl.trim()))
           ? rec.photoDataUrl.trim()
           : '',
       dob: typeof rec.dob === 'string' ? rec.dob.trim().slice(0, 30) : '',
