@@ -284,86 +284,122 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
           className="fixed inset-0 z-50 lg:hidden bg-slate-950/60 backdrop-blur-xs flex print:hidden"
           onClick={() => setMobileNavOpen(false)}
         >
-          <div className="w-[270px] h-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="w-[min(280px,84vw)] h-full shadow-2xl pt-safe pb-safe bg-[#0f2042]" onClick={(e) => e.stopPropagation()}>
             {sidebarContent}
           </div>
         </div>
       )}
 
       {/* Main Content Workspace */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col overflow-x-clip">
         {/* Clean Single-Row Contextual Top Bar */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-4 print:hidden">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              aria-label="Open Fee Menu"
-              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 truncate">
-                <span className="hidden sm:inline text-slate-500 font-medium">Fee Portal</span>
-                <span className="hidden sm:inline text-slate-300">/</span>
-                <span className="truncate">{activeTitle}</span>
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-6 pt-safe print:hidden">
+          <div className="h-14 flex items-center justify-between gap-2.5 sm:gap-4">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open Fee Menu"
+                className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-900 truncate">
+                  <span className="hidden sm:inline text-slate-500 font-medium">Fee Portal</span>
+                  <span className="hidden sm:inline text-slate-300">/</span>
+                  <span className="truncate">{activeTitle}</span>
+                </div>
+                <div className="text-[11px] text-slate-500 truncate tabular-nums">
+                  {settings.shortName || settings.schoolName} · {students.length} Students ·{' '}
+                  {schoolFeeData?.settings.defaultSession || settings.defaultSession || '2026-27'}
+                </div>
               </div>
-              <div className="text-[11px] text-slate-500 truncate tabular-nums">
-                {settings.schoolName} · {students.length} Students · Session{' '}
-                {schoolFeeData?.settings.defaultSession || settings.defaultSession || '2026-27'}
-              </div>
+            </div>
+
+            {/* Student-Wise Quick Jump Control + Primary Quick Bill */}
+            <div className="flex items-center gap-2 shrink-0">
+              {sortedStudents.length > 0 && (
+                <div className="hidden md:flex items-center gap-1.5">
+                  <select
+                    value={effectiveSelectedStudentId}
+                    onChange={(e) => handleJumpStudentLedger(e.target.value)}
+                    aria-label="Jump to Student Fee Ledger"
+                    className="h-9 max-w-[230px] px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0f2042]"
+                  >
+                    {sortedStudents.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.className} · {s.admissionNo || `Roll ${s.rollNo}`})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleJumpStudentLedger(effectiveSelectedStudentId)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0f2042] hover:bg-[#193264] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#e5a91f]" />
+                    <span>Ledger</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleJumpCombinedBill(effectiveSelectedStudentId)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    <span>Single Bill</span>
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="lg:hidden inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             </div>
           </div>
 
-          {/* Student-Wise Quick Jump Control + Primary Quick Bill */}
-          <div className="flex items-center gap-2 shrink-0">
-            {sortedStudents.length > 0 && (
-              <div className="hidden md:flex items-center gap-1.5">
-                <select
-                  value={effectiveSelectedStudentId}
-                  onChange={(e) => handleJumpStudentLedger(e.target.value)}
-                  aria-label="Jump to Student Fee Ledger"
-                  className="h-9 max-w-[230px] px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0f2042]"
-                >
-                  {sortedStudents.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.className} · {s.admissionNo || `Roll ${s.rollNo}`})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => handleJumpStudentLedger(effectiveSelectedStudentId)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0f2042] hover:bg-[#193264] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-[#e5a91f]" />
-                  <span>Ledger</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleJumpCombinedBill(effectiveSelectedStudentId)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Receipt className="w-3.5 h-3.5" />
-                  <span>Single Bill</span>
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="lg:hidden inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
-            </button>
-          </div>
+          {/* Mobile Quick Student Jump Bar */}
+          {sortedStudents.length > 0 && (
+            <div className="md:hidden pb-2.5 flex items-center gap-1.5">
+              <select
+                value={effectiveSelectedStudentId}
+                onChange={(e) => handleJumpStudentLedger(e.target.value)}
+                aria-label="Select Student"
+                className="flex-1 min-w-0 h-10 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0f2042]"
+              >
+                {sortedStudents.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.className})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => handleJumpStudentLedger(effectiveSelectedStudentId)}
+                className="inline-flex items-center justify-center gap-1 h-10 px-3 rounded-lg bg-[#0f2042] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#e5a91f]" />
+                Ledger
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpCombinedBill(effectiveSelectedStudentId)}
+                className="inline-flex items-center justify-center gap-1 h-10 px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                Bill
+              </button>
+            </div>
+          )}
         </header>
 
         {/* Workspace Content Body */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1380px] w-full mx-auto min-w-0">
+        <main className="flex-1 p-3 sm:p-6 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] max-w-[1380px] w-full mx-auto min-w-0">
           {activeSection === 'students' ? (
             <StudentsView
               authUser={authUser}

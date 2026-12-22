@@ -354,9 +354,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 : `${authUser.designation || 'School'} Overview`}
           </div>
         </div>
-        <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-7 space-y-5">
+        <div className="rounded-[24px] sm:rounded-[32px] bg-[#eef1f6] p-3.5 sm:p-6 lg:p-7 space-y-4 sm:space-y-5">
           {/* Quick Actions Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <div className="text-xs sm:text-sm font-semibold text-stone-600">
               {settings.shortName || 'SV Gurukulam'} · Session {settings.defaultSession || '2026-27'}
             </div>
@@ -366,7 +366,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   type="button"
                   disabled={seeding}
                   onClick={onSeedSampleData}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
                 >
                   <Database className="w-3.5 h-3.5 text-[#0b245b]" />
                   {seeding ? 'Loading Sample Data...' : 'Load Sample Data'}
@@ -375,7 +375,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('result-view')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Trophy className="w-3.5 h-3.5 text-[#0b245b]" />
                 Result View (Bulk A4 PDF)
@@ -384,7 +384,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('upload')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0f1b33] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full bg-[#0f1b33] hover:bg-black text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Upload className="w-3.5 h-3.5 text-[#e5a91f]" />
                   Upload PDF
@@ -393,7 +393,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onCreateResult}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
                   resultCreationEnabled
                     ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
                     : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
@@ -410,61 +410,61 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* Alternating Sibaq Vermilion & Golden Editorial Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             <button
               type="button"
               onClick={() => onNavigate('students')}
-              className="sibaq-card-lift rounded-[24px] bg-[#0b245b] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#0b245b] p-3.5 sm:p-4 text-white flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
-                <GraduationCap className="w-6 h-6" />
+              <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
+                <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-2xl font-black text-white tabular-nums leading-tight">
+              <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-xl sm:text-2xl font-black text-white tabular-nums leading-tight">
                 {totalStudentsCount}
               </div>
-              <div className="mt-2 text-xs font-extrabold text-white">Total Students</div>
+              <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-white">Total Students</div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('teachers')}
-              className="sibaq-card-lift rounded-[24px] bg-[#e5a91f] p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#e5a91f] p-3.5 sm:p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
-                <Users className="w-6 h-6" />
+              <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
+                <Users className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
+              <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-xl sm:text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
                 {teachers.length}
               </div>
-              <div className="mt-2 text-xs font-extrabold text-[#0f1b33]">Total Teachers</div>
+              <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-[#0f1b33]">Total Teachers</div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('classes')}
-              className="sibaq-card-lift rounded-[24px] bg-[#0b245b] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#0b245b] p-3.5 sm:p-4 text-white flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
-                <BookOpen className="w-6 h-6" />
+              <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
+                <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-2xl font-black text-white tabular-nums leading-tight">
+              <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/25 font-display text-xl sm:text-2xl font-black text-white tabular-nums leading-tight">
                 {totalClassesCount}
               </div>
-              <div className="mt-2 text-xs font-extrabold text-white">Total Classes</div>
+              <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-white">Total Classes</div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('results')}
-              className="sibaq-card-lift rounded-[24px] bg-[#e5a91f] p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
+              className="sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#e5a91f] p-3.5 sm:p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#5cbf7b] text-white flex items-center justify-center">
-                <CheckCircle2 className="w-6 h-6" />
+              <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#5cbf7b] text-white flex items-center justify-center">
+                <CheckCircle2 className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
+              <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-xl sm:text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
                 {passCount}
               </div>
-              <div className="mt-2 text-xs font-extrabold text-[#0f1b33]">
+              <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-[#0f1b33]">
                 Pass (&ge;{settings.passPercentage}%)
               </div>
             </button>
@@ -472,15 +472,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="col-span-2 sm:col-span-1 sibaq-card-lift rounded-[24px] bg-[#0f1b33] p-4 text-white flex flex-col items-center text-center cursor-pointer"
+              className="col-span-2 sm:col-span-1 sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#0f1b33] p-3.5 sm:p-4 text-white flex flex-col items-center text-center cursor-pointer"
             >
-              <div className="w-full h-14 rounded-2xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center">
-                <Percent className="w-6 h-6" />
+              <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center">
+                <Percent className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="mt-2.5 w-full py-1 rounded-md bg-white/15 font-display text-2xl font-black text-[#e5a91f] tabular-nums leading-tight">
+              <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/15 font-display text-xl sm:text-2xl font-black text-[#e5a91f] tabular-nums leading-tight">
                 {schoolAverage}%
               </div>
-              <div className="mt-2 text-xs font-extrabold text-white">School Average</div>
+              <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-white">School Average</div>
             </button>
           </div>
 
@@ -518,18 +518,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Middle Row: Today's Attendance (Students & Teachers) & Upcoming Exams */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Today's Attendance */}
-        <div className="bg-white border border-stone-200/90 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#0b245b]" />
-              <h2 className="text-sm font-extrabold text-[#0f1b33]">
+        <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Calendar className="w-4 h-4 text-[#0b245b] shrink-0" />
+              <h2 className="text-sm font-extrabold text-[#0f1b33] leading-snug">
                 Today&apos;s Attendance (Students &amp; Teachers)
               </h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('attendance')}
-              className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
+              className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer whitespace-nowrap min-h-[32px] inline-flex items-center"
             >
               Open Register
             </button>

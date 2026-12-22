@@ -1100,6 +1100,7 @@ export interface ServerSecretsChecklist {
   dataEncryptionKey: boolean;
   sessionSecret: boolean;
   superAdminPassword: boolean;
+  feeAdminUsername: boolean;
   feeAdminPassword: boolean;
   twilioConfigured: boolean;
   smsWebhookConfigured: boolean;

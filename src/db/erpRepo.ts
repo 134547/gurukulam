@@ -315,10 +315,31 @@ export async function ensureFeeControllerAccount(): Promise<StoredStaffAccount> 
   return enqueueWrite('staff', async () => {
     const feeUsername = getFeeControllerUsername();
     const list = await listStoredStaffAccounts();
-    const existing = list.find(
-      (s) => s.id === 'fee_controller_dilshad' || s.username.toLowerCase() === feeUsername
-    );
+    const existing =
+      list.find((s) => s.id === 'fee_controller_dilshad') ??
+      list.find((s) => s.username.toLowerCase() === feeUsername);
     if (existing) {
+      const envUsername = process.env.FEE_ADMIN_USERNAME?.trim().toLowerCase();
+      const collision = list.some(
+        (s) => s.id !== existing.id && s.username.toLowerCase() === feeUsername
+      );
+      if (
+        existing.id === 'fee_controller_dilshad' &&
+        envUsername &&
+        existing.username.toLowerCase() !== feeUsername &&
+        !collision
+      ) {
+        const updated: StoredStaffAccount = {
+          ...existing,
+          username: feeUsername,
+          hasLoginAccount: true,
+          updatedAt: nowLabel(),
+        };
+        const nextList = list.map((s) => (s.id === existing.id ? updated : s));
+        await writeJsonToStorage(PATHS.staff, nextList);
+        await mirrorStaffRowToSql(updated);
+        return updated;
+      }
       return existing;
     }
     const created: StoredStaffAccount = {

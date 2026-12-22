@@ -139,13 +139,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen sibaq-page-canvas flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-screen sibaq-page-canvas flex flex-col items-center justify-center p-3.5 sm:p-6 pt-safe pb-safe">
       {onBackToHome && (
-        <div className="w-full max-w-[460px] mb-4 flex items-center justify-between gap-2">
+        <div className="w-full max-w-[460px] mb-3.5 sm:mb-4 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBackToHome}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#eef1f6] hover:bg-stone-200 text-xs font-bold text-[#0f1b33] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#eef1f6] hover:bg-stone-200 text-xs font-bold text-[#0f1b33] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-[#0b245b]" />
             Back to School Home
@@ -223,25 +223,25 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSwitchMode('school')}
-                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     loginMode === 'school'
                       ? 'bg-[#0b245b] text-white shadow-xs'
                       : 'text-stone-600 hover:text-[#0f1b33]'
                   }`}
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                   School Portal
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSwitchMode('fee')}
-                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     loginMode === 'fee'
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-stone-600 hover:text-emerald-700'
                   }`}
                 >
-                  <IndianRupee className="w-3.5 h-3.5" />
+                  <IndianRupee className="w-3.5 h-3.5 shrink-0" />
                   Fee Dashboard
                 </button>
               </div>

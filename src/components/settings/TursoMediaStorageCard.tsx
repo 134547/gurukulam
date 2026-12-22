@@ -300,6 +300,7 @@ export const TursoMediaStorageCard: React.FC = () => {
               { label: 'GEMINI_API_KEY', ok: status.secrets.geminiApiKey, req: false },
               { label: 'SESSION_SECRET', ok: status.secrets.sessionSecret, req: false },
               { label: 'SUPER_ADMIN_PASSWORD', ok: status.secrets.superAdminPassword, req: false },
+              { label: 'FEE_ADMIN_USERNAME', ok: status.secrets.feeAdminUsername, req: false },
               { label: 'FEE_ADMIN_PASSWORD', ok: status.secrets.feeAdminPassword, req: false },
               { label: 'TWILIO_SMS (SID/Token/From)', ok: status.secrets.twilioConfigured, req: false },
               { label: 'SMS_WEBHOOK / API_KEY', ok: status.secrets.smsWebhookConfigured, req: false },

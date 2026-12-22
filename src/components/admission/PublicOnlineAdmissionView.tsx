@@ -394,22 +394,22 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
   };
 
   return (
-    <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] pb-16">
+    <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] pb-[calc(4rem+env(safe-area-inset-bottom,0px))]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/80">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/80 pt-safe">
+        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <img
               src={SCHOOL_EMBLEM_URL}
               alt="School Emblem"
-              className="w-9 h-9 rounded-full object-contain border-2 border-[#e5a91f] bg-white shrink-0"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-contain border-2 border-[#e5a91f] bg-white shrink-0"
             />
             <div className="min-w-0">
               <div className="font-display text-sm sm:text-base font-black text-[#0b245b] truncate">
                 {config.schoolTitle}
               </div>
-              <div className="text-[11px] font-semibold text-slate-500">
-                Online Admission Portal · Session {config.sessionLabel}
+              <div className="text-[10.5px] sm:text-[11px] font-semibold text-slate-500 truncate">
+                Online Admission · Session {config.sessionLabel}
               </div>
             </div>
           </div>
@@ -417,7 +417,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
           <button
             type="button"
             onClick={onBackHome}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-[#0b245b] hover:bg-slate-50 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[38px] rounded-full border border-slate-300 bg-white px-3 sm:px-3.5 py-1.5 text-xs font-bold text-[#0b245b] hover:bg-slate-50 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Home
@@ -425,9 +425,9 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
+      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-6 space-y-4 sm:space-y-5">
         {/* Hero Status Banner */}
-        <div className="rounded-3xl sibaq-hero-pattern text-white p-6 sm:p-7 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="rounded-2xl sm:rounded-3xl sibaq-hero-pattern text-white p-4 sm:p-7 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2">
               <span
@@ -450,7 +450,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                 )}
               </span>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-black leading-tight">
+            <h1 className="font-display text-xl sm:text-3xl font-black leading-tight">
               Online Student Admission
             </h1>
             <p className="text-xs sm:text-sm text-white/90 max-w-2xl">
@@ -458,23 +458,23 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
             <button
               type="button"
               onClick={() => setMode('form')}
-              className={`px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer transition-colors ${
+              className={`inline-flex items-center justify-center min-h-[42px] px-3 sm:px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer transition-colors whitespace-nowrap ${
                 mode === 'form'
                   ? 'bg-[#e5a91f] text-[#0b245b]'
                   : 'bg-white/15 text-white hover:bg-white/25'
               }`}
             >
-              <GraduationCap className="w-3.5 h-3.5 inline mr-1.5" />
+              <GraduationCap className="w-3.5 h-3.5 shrink-0 mr-1.5" />
               Admission Form
             </button>
             <button
               type="button"
               onClick={() => setMode('track')}
-              className={`px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer transition-colors ${
+              className={`inline-flex items-center justify-center min-h-[42px] px-3 sm:px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer transition-colors whitespace-nowrap ${
                 mode === 'track'
                   ? 'bg-[#e5a91f] text-[#0b245b]'
                   : 'bg-white/15 text-white hover:bg-white/25'

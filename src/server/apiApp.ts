@@ -1010,9 +1010,9 @@ async function handleAuthLogin(
       process.env.FEE_ADMIN_PASSWORD?.trim()
         ? process.env.FEE_ADMIN_PASSWORD.trim()
         : '';
-    const valid =
-      (envFeePassword && constantTimeCompareStr(password, envFeePassword)) ||
-      Boolean(staff.passwordHash && verifyPasswordHash(password, staff.passwordHash));
+    const valid = envFeePassword
+      ? constantTimeCompareStr(password, envFeePassword)
+      : Boolean(staff.passwordHash && verifyPasswordHash(password, staff.passwordHash));
 
     if (!valid) {
       recordLoginFailure(req, username);
@@ -1229,6 +1229,13 @@ app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, re
       const staff = await getStaffById(user.id);
       if (!staff) {
         res.status(404).json({ error: 'Staff profile not found.' });
+        return;
+      }
+      if (user.accountType === 'fee_controller' && process.env.FEE_ADMIN_PASSWORD?.trim()) {
+        res.status(400).json({
+          error:
+            'Fee Controller password is managed by the FEE_ADMIN_PASSWORD server secret. Update it in Settings → Secrets.',
+        });
         return;
       }
       if (!staff.passwordHash || !verifyPasswordHash(currentPassword, staff.passwordHash)) {
@@ -4818,6 +4825,7 @@ app.get('/api/storage/status', requireAuth, requireSuperAdmin, async (_req, res)
       dataEncryptionKey: hasEnv('DATA_ENCRYPTION_KEY'),
       sessionSecret: hasEnv('SESSION_SECRET'),
       superAdminPassword: hasEnv('SUPER_ADMIN_PASSWORD'),
+      feeAdminUsername: hasEnv('FEE_ADMIN_USERNAME'),
       feeAdminPassword: hasEnv('FEE_ADMIN_PASSWORD'),
       twilioConfigured:
         hasEnv('TWILIO_ACCOUNT_SID') && hasEnv('TWILIO_AUTH_TOKEN') && hasEnv('TWILIO_FROM_NUMBER'),

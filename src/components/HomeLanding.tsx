@@ -76,14 +76,14 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
   return (
     <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex flex-col">
       {/* Top Bar — Strict 3-Zone Contract in Sibaq Editorial Aesthetic */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/70">
-        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/70 pt-safe">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
           {/* Zone 1: Official Crest + Single-Line Wordmark */}
           <a
             href="#campus"
-            className="inline-flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight text-[#0f1b33] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-lg font-extrabold tracking-tight text-[#0f1b33] whitespace-nowrap min-w-0"
           >
-            <span className="w-9 h-9 rounded-full overflow-hidden border-2 border-[#e5a91f] bg-white flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden border-2 border-[#e5a91f] bg-white flex items-center justify-center shrink-0">
               {!logoErr ? (
                 <img
                   src={SCHOOL_EMBLEM_URL}
@@ -93,10 +93,10 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                   className="w-full h-full object-contain"
                 />
               ) : (
-                <BookOpen className="w-5 h-5 text-[#0b245b]" />
+                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-[#0b245b]" />
               )}
             </span>
-            <span>{shortName}</span>
+            <span className="truncate">{shortName}</span>
           </a>
 
           {/* Zone 2: Clean Single-Line Navigation Links */}
@@ -144,12 +144,12 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
       </header>
 
       {/* Sibaq-Style Framed Vermilion Hero with Top-Center Concave White Notch & 4-Diamond Menu Ring */}
-      <section id="campus" className="px-4 sm:px-6 lg:px-8 pt-6 pb-8">
+      <section id="campus" className="px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-6 sm:pb-8">
         <div className="max-w-[1200px] mx-auto">
-          <div className="relative rounded-[28px] sm:rounded-[34px] sibaq-hero-pattern text-white overflow-hidden px-6 sm:px-10 pt-14 pb-10 lg:pt-16 lg:pb-12">
+          <div className="relative rounded-[24px] sm:rounded-[34px] sibaq-hero-pattern text-white overflow-hidden px-4 sm:px-8 lg:px-10 pt-14 sm:pt-16 pb-7 sm:pb-10 lg:pb-12">
             {/* Concave Top-Center White Page Notch (Signature Sibaq.in Cutout) */}
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10">
-              <div className="sibaq-header-notch px-7 sm:px-10 h-10 sm:h-11 flex items-center justify-center font-display text-sm sm:text-base font-black tracking-tight whitespace-nowrap">
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10 max-w-[68%]">
+              <div className="sibaq-header-notch px-4 sm:px-10 h-9 sm:h-11 flex items-center justify-center font-display text-xs sm:text-base font-black tracking-tight whitespace-nowrap">
                 Session {defaultSession}
               </div>
             </div>
@@ -159,13 +159,13 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="Open Quick Navigation Menu"
-              className="absolute top-4 right-5 z-10 w-11 h-11 rounded-full border-2 border-[#e5a91f] hover:bg-[#e5a91f]/20 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full border-2 border-[#e5a91f] hover:bg-[#e5a91f]/20 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
             >
               <span className="grid grid-cols-2 gap-1 rotate-45">
-                <span className="w-2 h-2 bg-white block" />
-                <span className="w-2 h-2 bg-white block" />
-                <span className="w-2 h-2 bg-white block" />
-                <span className="w-2 h-2 bg-[#e5a91f] block" />
+                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-white block" />
+                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-white block" />
+                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-white block" />
+                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-[#e5a91f] block" />
               </span>
             </button>
 
@@ -220,42 +220,42 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                   <span>{address}</span>
                 </div>
 
-                <div className="pt-2 flex flex-wrap items-center gap-3">
+                <div className="pt-2 grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => onOpenLogin('school')}
-                    className="inline-flex items-center justify-center gap-2.5 min-h-[46px] px-6 py-2.5 rounded-full bg-[#e5a91f] text-[#0f1b33] text-sm font-extrabold hover:bg-[#f2ba34] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-5 sm:px-6 py-2.5 rounded-full bg-[#e5a91f] text-[#0f1b33] text-sm font-extrabold hover:bg-[#f2ba34] transition-colors cursor-pointer sm:whitespace-nowrap text-center"
                   >
-                    <LogIn className="w-4 h-4" />
-                    Admin &amp; Teacher Portal Login
+                    <LogIn className="w-4 h-4 shrink-0" />
+                    <span>Admin &amp; Teacher Portal Login</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenLogin('fee')}
-                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-emerald-600 text-white text-sm font-extrabold hover:bg-emerald-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-emerald-600 text-white text-sm font-extrabold hover:bg-emerald-700 transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                   >
-                    <IndianRupee className="w-4 h-4 text-[#fff1b8]" />
+                    <IndianRupee className="w-4 h-4 text-[#fff1b8] shrink-0" />
                     Fee Dashboard Login
                   </button>
                   {onOpenAdmission && isAdmissionOpen && (
                     <button
                       type="button"
                       onClick={onOpenAdmission}
-                      className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-white text-[#0b245b] text-sm font-extrabold hover:bg-[#fff1b8] transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-white text-[#0b245b] text-sm font-extrabold hover:bg-[#fff1b8] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                     >
-                      <GraduationCap className="w-4 h-4 text-[#0b245b]" />
+                      <GraduationCap className="w-4 h-4 text-[#0b245b] shrink-0" />
                       Online Admission
                     </button>
                   )}
-                  <WhatsAppActionLink variant="hero" />
-                  <PWAInstallButton variant="hero" />
+                  <WhatsAppActionLink variant="hero" className="w-full sm:w-auto" />
+                  <PWAInstallButton variant="hero" className="w-full sm:w-auto" />
                 </div>
                 <OfflineIndicator />
               </div>
 
               {/* Right Column: School Campus Photo */}
               <div className="lg:col-span-7 flex">
-                <div className="relative w-full min-h-[280px] lg:min-h-[390px] rounded-[24px] overflow-hidden border-2 border-white/25 bg-[#071940]">
+                <div className="relative w-full min-h-[210px] sm:min-h-[280px] lg:min-h-[390px] aspect-[16/10] lg:aspect-auto rounded-[20px] sm:rounded-[24px] overflow-hidden border-2 border-white/25 bg-[#071940]">
                   {!campusImgErr ? (
                     <img
                       src={SCHOOL_CAMPUS_HERO_URL}
@@ -292,55 +292,55 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
               School At a Glance
             </div>
           </div>
-          <div className="rounded-[28px] sm:rounded-[32px] bg-[#eef1f6] p-5 sm:p-8">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-              <div className="sibaq-card-lift rounded-[26px] bg-[#0b245b] p-4 sm:p-5 text-white flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
-                  <BookOpen className="w-8 h-8" />
+          <div className="rounded-[24px] sm:rounded-[32px] bg-[#eef1f6] p-3.5 sm:p-8">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+              <div className="sibaq-card-lift rounded-[20px] sm:rounded-[26px] bg-[#0b245b] p-3.5 sm:p-5 text-white flex flex-col items-center text-center">
+                <div className="w-full h-14 sm:h-20 rounded-xl sm:rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
+                  <BookOpen className="w-6 h-6 sm:w-8 sm:h-8" />
                 </div>
-                <div className="mt-3 w-full py-1 rounded-md bg-white/30 font-display text-2xl sm:text-3xl font-black text-white tabular-nums leading-tight">
+                <div className="mt-2.5 sm:mt-3 w-full py-1 rounded-md bg-white/30 font-display text-xl sm:text-3xl font-black text-white tabular-nums leading-tight">
                   {stats.totalClasses}
                 </div>
-                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-white">
+                <div className="mt-2 sm:mt-2.5 text-xs sm:text-sm font-extrabold text-white">
                   Academic Classes
                 </div>
                 <div className="text-[11px] text-white/85 mt-0.5">Nursery to Class 10</div>
               </div>
 
-              <div className="sibaq-card-lift rounded-[26px] bg-[#e5a91f] p-4 sm:p-5 text-[#0f1b33] flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
-                  <GraduationCap className="w-8 h-8" />
+              <div className="sibaq-card-lift rounded-[20px] sm:rounded-[26px] bg-[#e5a91f] p-3.5 sm:p-5 text-[#0f1b33] flex flex-col items-center text-center">
+                <div className="w-full h-14 sm:h-20 rounded-xl sm:rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
+                  <GraduationCap className="w-6 h-6 sm:w-8 sm:h-8" />
                 </div>
-                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tabular-nums leading-tight">
-                  {stats.totalStudents > 0 ? stats.totalStudents : 'Nursery–10'}
+                <div className="mt-2.5 sm:mt-3 w-full py-1 rounded-md bg-white/45 font-display text-lg sm:text-3xl font-black text-[#0f1b33] tabular-nums leading-tight">
+                  {stats.totalStudents > 0 ? stats.totalStudents : 'Nur–10'}
                 </div>
-                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#0f1b33]">
+                <div className="mt-2 sm:mt-2.5 text-xs sm:text-sm font-extrabold text-[#0f1b33]">
                   {stats.totalStudents > 0 ? 'Active Students' : 'Residential & Day'}
                 </div>
                 <div className="text-[11px] text-[#0f1b33]/80 mt-0.5">Verified School Roster</div>
               </div>
 
-              <div className="sibaq-card-lift rounded-[26px] bg-[#0b245b] p-4 sm:p-5 text-white flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
-                  <Trophy className="w-8 h-8" />
+              <div className="sibaq-card-lift rounded-[20px] sm:rounded-[26px] bg-[#0b245b] p-3.5 sm:p-5 text-white flex flex-col items-center text-center">
+                <div className="w-full h-14 sm:h-20 rounded-xl sm:rounded-2xl bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">
+                  <Trophy className="w-6 h-6 sm:w-8 sm:h-8" />
                 </div>
-                <div className="mt-3 w-full py-1 rounded-md bg-white/30 font-display text-2xl sm:text-3xl font-black text-white tabular-nums leading-tight">
+                <div className="mt-2.5 sm:mt-3 w-full py-1 rounded-md bg-white/30 font-display text-xl sm:text-3xl font-black text-white tabular-nums leading-tight">
                   3 Terms
                 </div>
-                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-white">
+                <div className="mt-2 sm:mt-2.5 text-xs sm:text-sm font-extrabold text-white">
                   Annual Evaluations
                 </div>
                 <div className="text-[11px] text-white/85 mt-0.5">Middle, Half Yearly &amp; Final</div>
               </div>
 
-              <div className="sibaq-card-lift rounded-[26px] bg-[#e5a91f] p-4 sm:p-5 text-[#0f1b33] flex flex-col items-center text-center">
-                <div className="w-full h-20 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
-                  <ShieldCheck className="w-8 h-8" />
+              <div className="sibaq-card-lift rounded-[20px] sm:rounded-[26px] bg-[#e5a91f] p-3.5 sm:p-5 text-[#0f1b33] flex flex-col items-center text-center">
+                <div className="w-full h-14 sm:h-20 rounded-xl sm:rounded-2xl bg-[#0b245b] text-white flex items-center justify-center">
+                  <ShieldCheck className="w-6 h-6 sm:w-8 sm:h-8" />
                 </div>
-                <div className="mt-3 w-full py-1 rounded-md bg-white/45 font-display text-2xl sm:text-3xl font-black text-[#0f1b33] tabular-nums leading-tight">
+                <div className="mt-2.5 sm:mt-3 w-full py-1 rounded-md bg-white/45 font-display text-xl sm:text-3xl font-black text-[#0f1b33] tabular-nums leading-tight">
                   {passPercentage}%+
                 </div>
-                <div className="mt-2.5 text-xs sm:text-sm font-extrabold text-[#0f1b33]">
+                <div className="mt-2 sm:mt-2.5 text-xs sm:text-sm font-extrabold text-[#0f1b33]">
                   Passing Standard
                 </div>
                 <div className="text-[11px] text-[#0f1b33]/80 mt-0.5">Official A4 Report Cards</div>
@@ -611,7 +611,70 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto border border-stone-200 rounded-[24px] bg-white">
+          {/* Phone Card List */}
+          <div className="md:hidden space-y-3">
+            {(examsList.length > 0
+              ? examsList
+              : [
+                  {
+                    id: 'default-mid',
+                    name: 'Middle Examination',
+                    session: defaultSession,
+                    classesScope: 'All Classes',
+                    examDate: '2026-08-15',
+                    status: 'Upcoming' as const,
+                  },
+                  {
+                    id: 'default-half',
+                    name: 'Half Yearly Examination',
+                    session: defaultSession,
+                    classesScope: 'All Classes',
+                    examDate: '2026-10-15',
+                    status: 'Upcoming' as const,
+                  },
+                  {
+                    id: 'default-final',
+                    name: 'Final Year Examination',
+                    session: defaultSession,
+                    classesScope: 'All Classes',
+                    examDate: '2027-03-15',
+                    status: 'Upcoming' as const,
+                  },
+                ]
+            ).map((exam) => (
+              <div
+                key={`mob-${exam.id}`}
+                className="rounded-2xl border border-stone-200 bg-white p-4 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="font-bold text-sm text-[#0f1b33] truncate">{exam.name}</div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-600">
+                    <span className="tabular-nums">{exam.session}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{exam.classesScope}</span>
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 font-mono-num text-xs text-stone-700 pt-0.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#0b245b]" />
+                    {exam.examDate}
+                  </div>
+                </div>
+                <span
+                  className={`text-xs font-extrabold shrink-0 ${
+                    exam.status === 'Completed'
+                      ? 'text-emerald-700'
+                      : exam.status === 'Ongoing'
+                        ? 'text-[#0b245b]'
+                        : 'text-amber-700'
+                  }`}
+                >
+                  {exam.status}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Tablet & Laptop Table */}
+          <div className="hidden md:block overflow-x-auto border border-stone-200 rounded-[24px] bg-white">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-[#0f1b33] text-white text-xs font-bold">
@@ -656,13 +719,13 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                     <td className="py-4 px-5 font-bold text-[#0f1b33]">{exam.name}</td>
                     <td className="py-4 px-5 text-stone-600 tabular-nums">{exam.session}</td>
                     <td className="py-4 px-5 text-stone-600">{exam.classesScope}</td>
-                    <td className="py-4 px-5 font-mono-num text-xs text-stone-700">
+                    <td className="py-4 px-5 font-mono-num text-xs text-stone-700 whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-[#0b245b]" />
                         {exam.examDate}
                       </span>
                     </td>
-                    <td className="py-4 px-5 text-right">
+                    <td className="py-4 px-5 text-right whitespace-nowrap">
                       <span
                         className={`text-xs font-extrabold ${
                           exam.status === 'Completed'
@@ -684,8 +747,8 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
       </section>
 
       {/* Quiet Institutional Footer in Sibaq Charcoal + Gold */}
-      <footer id="contact" className="mt-auto px-4 sm:px-6 lg:px-8 pb-6 pt-4">
-        <div className="max-w-[1200px] mx-auto rounded-[28px] bg-[#0f1b33] text-stone-300 px-6 sm:px-10 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <footer id="contact" className="mt-auto px-3.5 sm:px-6 lg:px-8 pb-6 pt-4 pb-safe">
+        <div className="max-w-[1200px] mx-auto rounded-[24px] sm:rounded-[28px] bg-[#0f1b33] text-stone-300 px-5 sm:px-10 py-7 sm:py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 sm:gap-6">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-full overflow-hidden bg-white p-0.5 border-2 border-[#e5a91f] shrink-0">
               {!logoErr ? (
@@ -707,7 +770,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-stone-400">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 sm:gap-5 text-xs font-semibold text-stone-400">
             <a href="#campus" className="hover:text-white transition-colors">
               Campus
             </a>
@@ -760,11 +823,11 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
       {/* Signature Sibaq Overlay Navigation Menu */}
       {menuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#071940]/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#071940]/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           onClick={() => setMenuOpen(false)}
         >
           <div
-            className="relative w-full max-w-md rounded-[30px] sibaq-hero-pattern text-white p-7 sm:p-8 shadow-2xl border border-white/25"
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[26px] sm:rounded-[30px] sibaq-hero-pattern text-white p-5 sm:p-8 shadow-2xl border border-white/25"
             onClick={(e) => e.stopPropagation()}
           >
             <button

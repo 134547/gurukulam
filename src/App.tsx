@@ -812,10 +812,10 @@ function SchoolPortalApp() {
       </aside>
 
       {/* Right Main Workspace Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col overflow-x-clip">
         {/* Mobile Sticky Compact Header (Logo Royal Navy + Flame Gold + 4-Diamond Trigger) */}
         <header className="no-print lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 pt-safe">
-          <div className="h-[52px] px-3.5 flex items-center justify-between gap-2">
+          <div className="h-[54px] px-3 sm:px-4 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => handleSelectTab('dashboard')}
@@ -853,7 +853,7 @@ function SchoolPortalApp() {
                 type="button"
                 onClick={handleCreateResult}
                 title={resultCreationEnabled ? 'Create Result Card' : 'Create Result is currently OFF'}
-                className={`inline-flex items-center justify-center gap-1 min-h-[34px] px-2.5 sm:px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 sm:px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   resultCreationEnabled
                     ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
                     : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
@@ -870,7 +870,7 @@ function SchoolPortalApp() {
                 type="button"
                 onClick={() => setSibaqMenuOpen(true)}
                 aria-label="Open Portal Menu"
-                className="w-9 h-9 rounded-full bg-[#0b245b] border-2 border-[#e5a91f] flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-10 h-10 rounded-full bg-[#0b245b] border-2 border-[#e5a91f] flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <span className="grid grid-cols-2 gap-0.5 rotate-45">
                   <span className="w-1.5 h-1.5 bg-white block" />
@@ -884,12 +884,12 @@ function SchoolPortalApp() {
         </header>
 
         {/* Compact Sibaq-Style Royal Navy Notched Top Banner (Desktop — No Horizontal Nav Bar!) */}
-        <div className="no-print hidden lg:block px-6 pt-3">
+        <div className="no-print hidden lg:block px-4 xl:px-6 pt-3">
           <div className="max-w-[1280px] mx-auto">
-            <div className="relative rounded-[26px] sibaq-hero-pattern text-white overflow-hidden px-6 pt-11 pb-4">
+            <div className="relative rounded-[26px] sibaq-hero-pattern text-white overflow-hidden px-5 xl:px-6 pt-11 pb-4">
               {/* Signature Sibaq Concave Top-Center White Cutout Notch */}
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10">
-                <div className="sibaq-header-notch px-9 h-9 flex items-center justify-center font-display text-sm font-black tracking-tight whitespace-nowrap">
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10 max-w-[60%]">
+                <div className="sibaq-header-notch px-6 xl:px-9 h-9 flex items-center justify-center font-display text-xs xl:text-sm font-black tracking-tight whitespace-nowrap truncate">
                   {activeScreenTitle}
                 </div>
               </div>
@@ -965,7 +965,7 @@ function SchoolPortalApp() {
         </div>
 
         {/* Main Workspace Viewport */}
-        <main className="flex-1 px-3.5 py-4 pb-24 sm:px-6 sm:py-5 lg:px-6 lg:py-5 lg:pb-8 max-w-[1280px] w-full mx-auto min-w-0">
+        <main className="flex-1 px-3 sm:px-5 lg:px-5 xl:px-6 py-3.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1280px] w-full mx-auto min-w-0">
           {activeTab === 'dashboard' && (
             <DashboardView
               authUser={authUser}
@@ -1529,14 +1529,14 @@ function SchoolPortalApp() {
       {/* Signature Sibaq Full-Portal Overlay Menu in Logo Royal Navy & Flame Gold */}
       {sibaqMenuOpen && (
         <div
-          className="no-print fixed inset-0 z-50 bg-[#071940]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="no-print fixed inset-0 z-50 bg-[#071940]/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setSibaqMenuOpen(false)}
         >
           <div
-            className="relative w-full max-w-2xl max-h-[86vh] rounded-[30px] sibaq-hero-pattern text-white shadow-2xl border border-white/25 flex flex-col overflow-hidden"
+            className="relative w-full max-w-2xl max-h-[90dvh] rounded-t-[28px] sm:rounded-[30px] sibaq-hero-pattern text-white shadow-2xl border border-white/25 flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 sm:px-8 pt-6 pb-4 flex items-center justify-between gap-4 border-b border-white/15">
+            <div className="px-5 sm:px-8 pt-5 sm:pt-6 pb-4 flex items-center justify-between gap-3 border-b border-white/15">
               <button
                 type="button"
                 onClick={() => handleSelectTab('profile')}
@@ -1624,16 +1624,16 @@ function SchoolPortalApp() {
               </div>
             </div>
 
-            <div className="px-6 sm:px-8 py-4 border-t border-white/15 bg-[#071940]/60 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+            <div className="px-5 sm:px-8 py-3.5 sm:py-4 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4 border-t border-white/15 bg-[#071940]/60 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <PWAInstallButton variant="sheet" />
                 <WhatsAppActionLink variant="menu" onClick={() => setSibaqMenuOpen(false)} />
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleCreateResult}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer ${
                     resultCreationEnabled
                       ? 'bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b]'
                       : 'bg-red-500/90 hover:bg-red-600 text-white'
@@ -1649,7 +1649,7 @@ function SchoolPortalApp() {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sign Out

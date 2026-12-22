@@ -154,14 +154,21 @@
   }
 }
 
-/* Sibaq signature card lift */
+/* Sibaq signature card lift (hover devices only so phones don't stick on tap) */
 .sibaq-card-lift {
-  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.sibaq-card-lift:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 14px 26px -10px rgba(11, 36, 91, 0.16);
+@media (hover: hover) and (pointer: fine) {
+  .sibaq-card-lift:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 14px 26px -10px rgba(11, 36, 91, 0.16);
+  }
+}
+
+/* Smooth momentum touch scrolling for wide data tables on phones & tablets */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Hide scrollbars cleanly */

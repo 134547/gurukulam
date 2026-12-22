@@ -554,7 +554,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canonicalSettings.updatedAt && (
             <span className="text-[11px] text-slate-500 hidden sm:inline">
               Last saved: {canonicalSettings.updatedAt}
@@ -568,7 +568,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                 : 'bg-amber-100 text-amber-900'
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             {isSuperAdmin
               ? `${authUser.designation || 'Super Admin'} · Full Access`
               : `${authUser.assignedClass} Teacher`}
@@ -617,15 +617,15 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative flex-1 sm:flex-none sm:w-72">
+              <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="relative w-full sm:w-72">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search settings (e.g. Academic, 2FA, Hostel)..."
-                    className="w-full pl-10 pr-8 py-2.5 rounded-full bg-white text-[#0f1b33] placeholder:text-slate-400 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#e5a91f]"
+                    className="w-full min-h-[42px] pl-10 pr-8 py-2.5 rounded-full bg-white text-[#0f1b33] placeholder:text-slate-400 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#e5a91f]"
                   />
                   {searchQuery && (
                     <button
@@ -644,7 +644,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
                     type="button"
                     disabled={saving}
                     onClick={handleSaveAllChanges}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-xs"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2.5 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-xs"
                   >
                     <Save className="w-4 h-4" />
                     {saving ? 'Saving...' : hasUnsaved ? 'Save Changes*' : 'Save Changes'}
