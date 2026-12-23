@@ -3,6 +3,8 @@ import type {
   BiometricBootstrapPayload,
   BiometricDeviceConfig,
   BiometricSyncHistoryRecord,
+  ComparisonStudentRow,
+  DayOfWeekShort,
   MonthlyTestDay,
   MonthlyTestMarkRecord,
   MonthlyTestRecord,
@@ -10,6 +12,7 @@ import type {
   StaffAttendanceSource,
   StaffDailyStatus,
   SubjectTestMarkValue,
+  TeacherScheduleConfig,
 } from '../types/biometricAndTests';
 
 export function fetchBiometricStatusApi(date?: string): Promise<BiometricBootstrapPayload> {
@@ -17,11 +20,17 @@ export function fetchBiometricStatusApi(date?: string): Promise<BiometricBootstr
   return apiRequest<BiometricBootstrapPayload>(`/api/biometric/status${qs}`);
 }
 
+export function fetchMyBiometricAttendanceApi(): Promise<{
+  records: StaffAttendanceDailyRecord[];
+}> {
+  return apiRequest('/api/biometric/my-attendance');
+}
+
 export function updateBiometricConfigApi(
   payload: Partial<
     Pick<
       BiometricDeviceConfig,
-      'deviceModel' | 'connectionMode' | 'graceMinutes' | 'defaultShiftStart' | 'defaultShiftEnd'
+      'deviceName' | 'deviceModel' | 'connectionMode' | 'graceMinutes' | 'defaultShiftStart' | 'defaultShiftEnd'
     >
   >
 ): Promise<{ config: BiometricDeviceConfig }> {
@@ -34,11 +43,17 @@ export function updateBiometricConfigApi(
 export function saveTeacherBiometricMappingsApi(
   mappings: Array<{
     teacherId: string;
+    teacherName?: string;
     enrollId?: string;
+    workingDays?: DayOfWeekShort[];
     shiftStart?: string;
     shiftEnd?: string;
+    graceMinutes?: number;
+    lateThresholdMinutes?: number;
+    earlyDepartureMinutes?: number;
+    breakMinutes?: number;
   }>
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; schedules: Record<string, TeacherScheduleConfig> }> {
   return apiRequest('/api/biometric/mappings', {
     method: 'PUT',
     body: JSON.stringify({ mappings }),
@@ -70,6 +85,16 @@ export function syncBiometricLogsApi(payload: {
   });
 }
 
+export function retryFailedBiometricApi(): Promise<{
+  historyEntry: BiometricSyncHistoryRecord;
+  config: BiometricDeviceConfig;
+  affectedRecords: StaffAttendanceDailyRecord[];
+}> {
+  return apiRequest('/api/biometric/retry-failed', {
+    method: 'POST',
+  });
+}
+
 export function overrideBiometricDailyRecordApi(payload: {
   attendanceDate: string;
   teacherId: string;
@@ -98,6 +123,7 @@ export interface MonthlyTestFetchResponse {
     section: string;
     studentsCount: number;
     subjectsCount: number;
+    isFinalized: boolean;
     updatedAt: string;
   }>;
 }
@@ -123,13 +149,16 @@ export function saveMonthlyTestApi(payload: {
   session: string;
   monthKey: string;
   testDay: MonthlyTestDay;
+  customTestDate?: string;
   className: string;
   section: string;
   subjects: string[];
   rows: Array<{
     studentId: string;
     studentName: string;
+    admissionNo?: string;
     rollNo: string;
+    teacherRemarks?: string;
     subjectMarks: Record<string, SubjectTestMarkValue>;
   }>;
 }): Promise<{ test: MonthlyTestRecord; marks: MonthlyTestMarkRecord[] }> {
@@ -137,4 +166,41 @@ export function saveMonthlyTestApi(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function finalizeMonthlyTestApi(payload: {
+  testId: string;
+  finalize: boolean;
+}): Promise<{ test: MonthlyTestRecord }> {
+  return apiRequest('/api/monthly-tests/finalize', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface MonthlyTestComparisonResponse {
+  test1: MonthlyTestRecord | null;
+  test2: MonthlyTestRecord | null;
+  subjects: string[];
+  rows: ComparisonStudentRow[];
+  classAvg1: number;
+  classAvg2: number;
+  classPctDiff: number;
+  improvedCount: number;
+  declinedCount: number;
+}
+
+export function fetchMonthlyTestComparisonApi(params: {
+  session: string;
+  monthKey: string;
+  className: string;
+  section: string;
+}): Promise<MonthlyTestComparisonResponse> {
+  const qs = new URLSearchParams({
+    session: params.session,
+    monthKey: params.monthKey,
+    className: params.className,
+    section: params.section,
+  }).toString();
+  return apiRequest<MonthlyTestComparisonResponse>(`/api/monthly-tests/compare?${qs}`);
 }

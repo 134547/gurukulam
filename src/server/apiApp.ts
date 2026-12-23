@@ -185,11 +185,15 @@ import {
 import {
   attachBiometricMetaToTeachers,
   getBiometricBootstrap,
+  getMonthlyTestComparison,
   getMonthlyTestWithMarks,
+  getTeacherOwnBiometricAttendance,
   ingestBiometricPunches,
   overrideDailyStaffAttendance,
+  retryFailedBiometricPunches,
   saveMonthlyTestAndMarks,
   saveTeacherBiometricMappings,
+  setMonthlyTestFinalized,
   updateBiometricConfig,
 } from '../db/biometricAndTestsRepo.ts';
 import {
@@ -4988,6 +4992,17 @@ app.get('/api/biometric/status', requireAuth, async (req: AuthedRequest, res) =>
   }
 });
 
+app.get('/api/biometric/my-attendance', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const records = await getTeacherOwnBiometricAttendance({
+      teacherName: req.authUser!.classTeacherName || req.authUser!.name,
+    });
+    res.json({ records });
+  } catch (err) {
+    sendRouteError(res, 'GET /api/biometric/my-attendance', err);
+  }
+});
+
 app.put('/api/biometric/config', requireAuth, async (req: AuthedRequest, res) => {
   try {
     if (!canManageBiometric(req.authUser!)) {
@@ -4996,6 +5011,7 @@ app.put('/api/biometric/config', requireAuth, async (req: AuthedRequest, res) =>
     }
     const body = req.body ?? {};
     const config = await updateBiometricConfig({
+      deviceName: body.deviceName,
       deviceModel: body.deviceModel,
       connectionMode: body.connectionMode,
       graceMinutes: body.graceMinutes,
@@ -5019,16 +5035,40 @@ app.put('/api/biometric/mappings', requireAuth, async (req: AuthedRequest, res) 
       res.status(400).json({ error: 'Provide at least one teacher mapping entry.' });
       return;
     }
-    await saveTeacherBiometricMappings(mappings);
+    const schedules = await saveTeacherBiometricMappings(mappings, req.authUser!.name);
     await appendActivityLog(
       req.authUser!.name,
-      'Updated Biometric Mappings',
+      'Updated Biometric Schedules',
       'Staff Attendance',
-      `Updated biometric enroll ID & shift timings for ${mappings.length} staff profile(s).`
+      `Updated biometric enroll IDs & individual schedules for ${mappings.length} staff profile(s).`
     );
-    res.json({ ok: true });
+    res.json({ ok: true, schedules });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to update biometric mappings.';
+    if (/Duplicate Biometric Enroll ID/i.test(msg)) {
+      res.status(400).json({ error: msg });
+      return;
+    }
     sendRouteError(res, 'PUT /api/biometric/mappings', err);
+  }
+});
+
+app.post('/api/biometric/retry-failed', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    if (!canManageBiometric(req.authUser!)) {
+      res.status(403).json({ error: 'Staff attendance permission required.' });
+      return;
+    }
+    const result = await retryFailedBiometricPunches(req.authUser!.name);
+    await appendActivityLog(
+      req.authUser!.name,
+      'Retried Failed Biometric Punches',
+      'Staff Attendance',
+      result.historyEntry.notes
+    );
+    res.json(result);
+  } catch (err) {
+    sendRouteError(res, 'POST /api/biometric/retry-failed', err);
   }
 });
 
@@ -5207,20 +5247,27 @@ app.post('/api/monthly-tests/save', requireAuth, async (req: AuthedRequest, res)
       ? (body.rows as Array<{
           studentId: string;
           studentName: string;
+          admissionNo?: string;
           rollNo: string;
+          teacherRemarks?: string;
           subjectMarks: Record<string, SubjectTestMarkValue>;
         }>)
       : [];
+
+    const canBypassFinalized =
+      req.authUser!.role === 'super_admin' || Boolean(req.authUser!.isDirectorOrPrincipal);
 
     const saved = await saveMonthlyTestAndMarks({
       session,
       monthKey,
       testDay,
+      customTestDate: body.customTestDate ? String(body.customTestDate) : undefined,
       className,
       section,
       subjects,
       rows,
       actorName: req.authUser!.name,
+      canBypassFinalized,
     });
 
     await appendActivityLog(
@@ -5232,7 +5279,68 @@ app.post('/api/monthly-tests/save', requireAuth, async (req: AuthedRequest, res)
 
     res.json(saved);
   } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/finalized|Invalid mark|Please select/i.test(msg)) {
+      res.status(400).json({ error: msg });
+      return;
+    }
     sendRouteError(res, 'POST /api/monthly-tests/save', err);
+  }
+});
+
+app.post('/api/monthly-tests/finalize', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const isApprover =
+      req.authUser!.role === 'super_admin' ||
+      Boolean(req.authUser!.isDirectorOrPrincipal) ||
+      hasUserPermission(req.authUser!, 'approve') ||
+      hasUserPermission(req.authUser!, 'manage_exams');
+    if (!isApprover) {
+      res.status(403).json({ error: 'Only Principal, Director, or Exam Controller can finalize or reopen tests.' });
+      return;
+    }
+    const testId = sanitizeStr(String(req.body?.testId || ''), 120);
+    const finalize = Boolean(req.body?.finalize);
+    if (!testId) {
+      res.status(400).json({ error: 'testId is required.' });
+      return;
+    }
+    const test = await setMonthlyTestFinalized({
+      testId,
+      finalize,
+      actorName: req.authUser!.name,
+    });
+    await appendActivityLog(
+      req.authUser!.name,
+      finalize ? 'Finalized Monthly Test' : 'Reopened Monthly Test',
+      'Examinations',
+      `${test.className}-${test.section} · ${test.monthKey} (${test.testDay} Tarik)`
+    );
+    res.json({ test });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/Cannot finalize|Save the monthly test/i.test(msg)) {
+      res.status(400).json({ error: msg });
+      return;
+    }
+    sendRouteError(res, 'POST /api/monthly-tests/finalize', err);
+  }
+});
+
+app.get('/api/monthly-tests/compare', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const session = sanitizeStr(String(req.query?.session || '2026-27'), 20);
+    const monthKey = sanitizeStr(String(req.query?.monthKey || todayIsoDate().slice(0, 7)), 10);
+    const className = sanitizeStr(String(req.query?.className || ''), 60);
+    const section = sanitizeStr(String(req.query?.section || 'A'), 10).toUpperCase();
+    if (!/^\d{4}-\d{2}$/.test(monthKey) || !className) {
+      res.status(400).json({ error: 'Valid monthKey (YYYY-MM) and className are required.' });
+      return;
+    }
+    const result = await getMonthlyTestComparison({ session, monthKey, className, section });
+    res.json(result);
+  } catch (err) {
+    sendRouteError(res, 'GET /api/monthly-tests/compare', err);
   }
 });
 

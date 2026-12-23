@@ -17,6 +17,8 @@ import { AttendanceCorrectionRequest } from '../types/erp';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { BiometricDeviceSyncTab } from './BiometricDeviceSyncTab';
 import { createAttendanceCorrectionApi } from '../services/erpApiClient';
+import { fetchMyBiometricAttendanceApi } from '../services/biometricAndTestsApi';
+import type { StaffAttendanceDailyRecord } from '../types/biometricAndTests';
 
 interface StaffAttendancePageViewProps {
   authUser: AuthUser;
@@ -35,11 +37,28 @@ export const StaffAttendancePageView: React.FC<StaffAttendancePageViewProps> = (
   settings,
   onRefreshData,
 }) => {
-  const [subTab, setSubTab] = useState<'daily' | 'monthly' | 'biometric'>('daily');
+  const canManageBiometric =
+    authUser.role === 'super_admin' ||
+    Boolean(authUser.isDirectorOrPrincipal) ||
+    (authUser.permissions || []).some((p) =>
+      ['mark_attendance', 'manage_teachers', 'manage_staff', 'manage_school'].includes(p)
+    );
+  const [subTab, setSubTab] = useState<'daily' | 'monthly' | 'biometric' | 'my-biometric'>('daily');
+  const [myBioRecords, setMyBioRecords] = useState<StaffAttendanceDailyRecord[]>([]);
+  const [myBioLoading, setMyBioLoading] = useState(false);
   const [monthFilter, setMonthFilter] = useState<string>(todayIsoDate().slice(0, 7));
   const [corrModalOpen, setCorrModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (subTab !== 'my-biometric') return;
+    setMyBioLoading(true);
+    fetchMyBiometricAttendanceApi()
+      .then((res) => setMyBioRecords(res.records || []))
+      .catch(() => setMyBioRecords([]))
+      .finally(() => setMyBioLoading(false));
+  }, [subTab]);
 
   const [corrForm, setCorrForm] = useState({
     targetId: teachers[0]?.id || '',
@@ -133,17 +152,31 @@ export const StaffAttendancePageView: React.FC<StaffAttendancePageViewProps> = (
             <BarChart3 className="w-3.5 h-3.5" />
             Monthly Report
           </button>
+          {canManageBiometric && (
+            <button
+              type="button"
+              onClick={() => setSubTab('biometric')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                subTab === 'biometric'
+                  ? 'bg-[#0b245b] text-white'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Fingerprint className="w-3.5 h-3.5" />
+              Biometric Device Sync
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setSubTab('biometric')}
+            onClick={() => setSubTab('my-biometric')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-              subTab === 'biometric'
+              subTab === 'my-biometric'
                 ? 'bg-[#0b245b] text-white'
                 : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
             <Fingerprint className="w-3.5 h-3.5" />
-            Biometric Device Sync
+            My Attendance
           </button>
           <button
             type="button"
@@ -171,11 +204,52 @@ export const StaffAttendancePageView: React.FC<StaffAttendancePageViewProps> = (
           settings={settings}
           onUpdated={onRefreshData}
         />
-      ) : subTab === 'biometric' ? (
+      ) : subTab === 'biometric' && canManageBiometric ? (
         <BiometricDeviceSyncTab
           teachers={teachers}
           onRefreshData={onRefreshData}
         />
+      ) : subTab === 'my-biometric' ? (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="p-4 border-b border-slate-100">
+            <h2 className="text-sm font-extrabold text-[#0f1b33]">My Biometric Attendance</h2>
+            <p className="text-[11px] text-slate-500">Your personal daily IN/OUT biometric timestamps and working hours.</p>
+          </div>
+          {myBioLoading ? (
+            <div className="p-8 text-center text-xs text-slate-500">Loading your attendance records...</div>
+          ) : myBioRecords.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              No biometric attendance records linked to your account yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3 font-bold">Date</th>
+                    <th className="px-4 py-3 font-bold">Scheduled</th>
+                    <th className="px-4 py-3 font-bold">Check-IN</th>
+                    <th className="px-4 py-3 font-bold">Check-OUT</th>
+                    <th className="px-4 py-3 font-bold">Working Hours</th>
+                    <th className="px-4 py-3 font-bold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {myBioRecords.map((rec) => (
+                    <tr key={rec.id}>
+                      <td className="px-4 py-3 font-semibold">{rec.attendanceDate}</td>
+                      <td className="px-4 py-3 text-slate-600 tabular-nums">{rec.scheduledStart} – {rec.scheduledEnd}</td>
+                      <td className="px-4 py-3 font-bold text-emerald-700 tabular-nums">{rec.checkInTime || '—'}</td>
+                      <td className="px-4 py-3 font-bold text-[#0b245b] tabular-nums">{rec.checkOutTime || '—'}</td>
+                      <td className="px-4 py-3 font-semibold tabular-nums">{rec.workingHours}</td>
+                      <td className="px-4 py-3 font-bold text-slate-800">{rec.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">

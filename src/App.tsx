@@ -229,7 +229,7 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'monthly-tests',
-    label: 'Monthly Test Reports (1st & 15th)',
+    label: 'Monthly Tests & Marks Management',
     icon: FileSpreadsheet,
     canAccess: (u) =>
       isUserSchoolScope(u) &&
