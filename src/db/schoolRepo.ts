@@ -145,6 +145,9 @@ interface DbTeacherRow {
   qualification: string;
   photo_data_url: string;
   status: string;
+  teacher_shift_start?: string;
+  teacher_shift_end?: string;
+  biometric_enroll_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -506,6 +509,9 @@ function mapTeacherRow(row: DbTeacherRow): TeacherRecord {
     email: row.email,
     qualification: row.qualification,
     photoDataUrl: row.photo_data_url,
+    teacherShiftStart: row.teacher_shift_start || undefined,
+    teacherShiftEnd: row.teacher_shift_end || undefined,
+    biometricEnrollId: row.biometric_enroll_id || undefined,
     status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1563,27 +1569,41 @@ export async function upsertTeacher(record: TeacherRecord): Promise<TeacherRecor
     const supabase = getSupabaseClient();
     const createdAt = String(record.createdAt || nowLabel());
     const updatedAt = String(record.updatedAt || nowLabel());
-    const { error } = await supabase.from('teachers').upsert(
-      {
-        id: record.id,
-        owner_id: record.ownerId,
-        name: record.name,
-        designation: record.designation,
-        specialization: record.specialization,
-        assigned_class: record.assignedClass,
-        phone: record.phone,
-        email: record.email,
-        qualification: record.qualification,
-        photo_data_url:
-          record.photoDataUrl && !/^data:image\//i.test(record.photoDataUrl.trim())
-            ? record.photoDataUrl.trim()
-            : '',
-        status: record.status,
-        created_at: createdAt,
-        updated_at: updatedAt,
-      },
-      { onConflict: 'id' }
-    );
+    const basePayload = {
+      id: record.id,
+      owner_id: record.ownerId,
+      name: record.name,
+      designation: record.designation,
+      specialization: record.specialization,
+      assigned_class: record.assignedClass,
+      phone: record.phone,
+      email: record.email,
+      qualification: record.qualification,
+      photo_data_url:
+        record.photoDataUrl && !/^data:image\//i.test(record.photoDataUrl.trim())
+          ? record.photoDataUrl.trim()
+          : '',
+      status: record.status,
+      created_at: createdAt,
+      updated_at: updatedAt,
+    };
+    const extendedPayload = {
+      ...basePayload,
+      ...(record.teacherShiftStart !== undefined
+        ? { teacher_shift_start: record.teacherShiftStart }
+        : {}),
+      ...(record.teacherShiftEnd !== undefined
+        ? { teacher_shift_end: record.teacherShiftEnd }
+        : {}),
+      ...(record.biometricEnrollId !== undefined
+        ? { biometric_enroll_id: record.biometricEnrollId }
+        : {}),
+    };
+    let { error } = await supabase.from('teachers').upsert(extendedPayload, { onConflict: 'id' });
+    if (error && (error.code === '42703' || error.code === 'PGRST204' || /Could not find.*column|does not exist/i.test(error.message || ''))) {
+      const retry = await supabase.from('teachers').upsert(basePayload, { onConflict: 'id' });
+      error = retry.error;
+    }
     if (error) throw error;
     return { ...record, createdAt, updatedAt };
   } catch (err) {

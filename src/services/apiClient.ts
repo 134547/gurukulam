@@ -48,7 +48,7 @@ function buildHttpFallbackError(status: number, url: string, rawText: string): s
   return `Unable to complete the request (HTTP ${status}). Please try again.`;
 }
 
-async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((options.headers as Record<string, string>) || {}),

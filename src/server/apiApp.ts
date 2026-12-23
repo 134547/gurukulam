@@ -182,6 +182,23 @@ import {
   migrateAllImagesToImageKit,
   syncStudentsAndAdmissionsToTurso,
 } from './tursoMigrationService.ts';
+import {
+  attachBiometricMetaToTeachers,
+  getBiometricBootstrap,
+  getMonthlyTestWithMarks,
+  ingestBiometricPunches,
+  overrideDailyStaffAttendance,
+  saveMonthlyTestAndMarks,
+  saveTeacherBiometricMappings,
+  updateBiometricConfig,
+} from '../db/biometricAndTestsRepo.ts';
+import {
+  normalizeHHMM,
+  type MonthlyTestDay,
+  type StaffAttendanceSource,
+  type StaffDailyStatus,
+  type SubjectTestMarkValue,
+} from '../types/biometricAndTests.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -1536,7 +1553,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       getSettings(),
       listClasses(),
       listStudents(),
-      listTeachers(),
+      listTeachers().then(attachBiometricMetaToTeachers),
       listTeacherAttendance(),
       listExams(),
       listResults(),
@@ -2202,6 +2219,16 @@ app.post('/api/teachers', requireAuth, requirePermission('manage_teachers'), asy
       email: sanitizeStr(data.email, 150),
       qualification: sanitizeStr(data.qualification, 100),
       photoDataUrl,
+      teacherShiftStart: data.teacherShiftStart
+        ? normalizeHHMM(String(data.teacherShiftStart), prev?.teacherShiftStart || '08:30')
+        : prev?.teacherShiftStart || '08:30',
+      teacherShiftEnd: data.teacherShiftEnd
+        ? normalizeHHMM(String(data.teacherShiftEnd), prev?.teacherShiftEnd || '15:00')
+        : prev?.teacherShiftEnd || '15:00',
+      biometricEnrollId:
+        data.biometricEnrollId !== undefined
+          ? sanitizeStr(String(data.biometricEnrollId), 40)
+          : prev?.biometricEnrollId || '',
       status: data.status === 'On Leave' || data.status === 'Inactive' ? data.status : 'Active',
       createdAt: prev?.createdAt ?? nowLabel(),
       updatedAt: nowLabel(),
@@ -2213,6 +2240,14 @@ app.post('/api/teachers', requireAuth, requirePermission('manage_teachers'), asy
     }
 
     const saved = await upsertTeacher(record);
+    await saveTeacherBiometricMappings([
+      {
+        teacherId: saved.id,
+        enrollId: record.biometricEnrollId || '',
+        shiftStart: record.teacherShiftStart || '08:30',
+        shiftEnd: record.teacherShiftEnd || '15:00',
+      },
+    ]);
     await appendActivityLog(
       req.authUser!.name,
       existingId ? 'Updated Teacher' : 'Added Teacher',
@@ -4924,6 +4959,280 @@ app.get('/api/media/:id', async (req, res) => {
     if (!res.headersSent) {
       res.status(500).json({ error: 'Failed to load image.' });
     }
+  }
+});
+
+// ---------- BIOMETRIC STAFF ATTENDANCE (ZKTeco LX50) ----------
+
+function canManageBiometric(user: AuthUser): boolean {
+  return (
+    user.role === 'super_admin' ||
+    Boolean(user.isDirectorOrPrincipal) ||
+    hasUserPermission(user, 'mark_attendance') ||
+    hasUserPermission(user, 'manage_teachers') ||
+    hasUserPermission(user, 'manage_staff')
+  );
+}
+
+app.get('/api/biometric/status', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    if (!canManageBiometric(req.authUser!)) {
+      res.status(403).json({ error: 'Staff attendance permission required.' });
+      return;
+    }
+    const dateFilter = req.query?.date ? sanitizeStr(String(req.query.date), 16) : undefined;
+    const payload = await getBiometricBootstrap(dateFilter);
+    res.json(payload);
+  } catch (err) {
+    sendRouteError(res, 'GET /api/biometric/status', err);
+  }
+});
+
+app.put('/api/biometric/config', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    if (!canManageBiometric(req.authUser!)) {
+      res.status(403).json({ error: 'Staff attendance permission required.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const config = await updateBiometricConfig({
+      deviceModel: body.deviceModel,
+      connectionMode: body.connectionMode,
+      graceMinutes: body.graceMinutes,
+      defaultShiftStart: body.defaultShiftStart,
+      defaultShiftEnd: body.defaultShiftEnd,
+    });
+    res.json({ config });
+  } catch (err) {
+    sendRouteError(res, 'PUT /api/biometric/config', err);
+  }
+});
+
+app.put('/api/biometric/mappings', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    if (!canManageBiometric(req.authUser!)) {
+      res.status(403).json({ error: 'Staff attendance permission required.' });
+      return;
+    }
+    const mappings = Array.isArray(req.body?.mappings) ? req.body.mappings : [];
+    if (mappings.length === 0) {
+      res.status(400).json({ error: 'Provide at least one teacher mapping entry.' });
+      return;
+    }
+    await saveTeacherBiometricMappings(mappings);
+    await appendActivityLog(
+      req.authUser!.name,
+      'Updated Biometric Mappings',
+      'Staff Attendance',
+      `Updated biometric enroll ID & shift timings for ${mappings.length} staff profile(s).`
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    sendRouteError(res, 'PUT /api/biometric/mappings', err);
+  }
+});
+
+// Accepts EITHER authenticated portal session OR X-Biometric-Sync-Key matching BIOMETRIC_SYNC_SECRET
+app.post('/api/biometric/sync', async (req: AuthedRequest, res) => {
+  try {
+    let syncedBy = '';
+    const bridgeKey = String(req.headers['x-biometric-sync-key'] || '').trim();
+    const expectedSecret = String(process.env.BIOMETRIC_SYNC_SECRET || '').trim();
+
+    if (bridgeKey && expectedSecret && constantTimeCompareStr(bridgeKey, expectedSecret)) {
+      syncedBy = 'ZKTeco LX50 Local Bridge';
+    } else {
+      const authHeader = String(req.headers.authorization || '');
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const payload = token ? verifyToken(token) : null;
+      if (!payload) {
+        res.status(401).json({
+          error:
+            'Unauthorized. Sign in to the portal or pass a valid X-Biometric-Sync-Key matching BIOMETRIC_SYNC_SECRET.',
+        });
+        return;
+      }
+      const user = await resolveUserFromToken(payload);
+      if (!user || !canManageBiometric(user)) {
+        res.status(403).json({ error: 'Staff attendance permission required for biometric sync.' });
+        return;
+      }
+      syncedBy = user.name;
+    }
+
+    const body = req.body ?? {};
+    const rawText = typeof body.rawText === 'string' ? body.rawText.slice(0, 2_000_000) : '';
+    const punches = Array.isArray(body.punches) ? body.punches.slice(0, 5000) : [];
+    const fileName = sanitizeStr(String(body.fileName || ''), 120);
+    const syncMode: 'USB Upload' | 'API Bridge' | 'Manual Sync' =
+      body.syncMode === 'API Bridge' || syncedBy === 'ZKTeco LX50 Local Bridge'
+        ? 'API Bridge'
+        : body.syncMode === 'Manual Sync'
+          ? 'Manual Sync'
+          : 'USB Upload';
+
+    if (!rawText.trim() && punches.length === 0) {
+      res.status(400).json({ error: 'No biometric attendance log text or punches provided.' });
+      return;
+    }
+
+    const result = await ingestBiometricPunches({
+      syncMode,
+      fileName,
+      rawText,
+      structuredPunches: punches,
+      deviceModel: sanitizeStr(String(body.deviceModel || 'ZKTeco LX50'), 80),
+      syncedBy,
+    });
+
+    await appendActivityLog(
+      syncedBy,
+      'Biometric Attendance Sync',
+      'Staff Attendance',
+      `${syncMode}: ${result.historyEntry.parsedPunches} punch(es) parsed, ${result.historyEntry.matchedPunches} matched (${result.historyEntry.status}).`
+    );
+
+    res.json(result);
+  } catch (err) {
+    sendRouteError(res, 'POST /api/biometric/sync', err);
+  }
+});
+
+app.post('/api/biometric/override', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    if (!canManageBiometric(req.authUser!)) {
+      res.status(403).json({ error: 'Staff attendance permission required.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const attendanceDate = sanitizeStr(String(body.attendanceDate || ''), 16);
+    const teacherId = sanitizeStr(String(body.teacherId || ''), 80);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(attendanceDate) || !teacherId) {
+      res.status(400).json({ error: 'Valid attendanceDate (YYYY-MM-DD) and teacherId are required.' });
+      return;
+    }
+    const record = await overrideDailyStaffAttendance({
+      attendanceDate,
+      teacherId,
+      checkInTime: String(body.checkInTime || ''),
+      checkOutTime: String(body.checkOutTime || ''),
+      status: body.status as StaffDailyStatus | undefined,
+      source: (body.source as StaffAttendanceSource | undefined) || 'Manual',
+      overrideReason: sanitizeStr(String(body.overrideReason || 'Admin manual adjustment'), 240),
+      actorName: req.authUser!.name,
+    });
+    await appendActivityLog(
+      req.authUser!.name,
+      'Overrode Biometric Record',
+      'Staff Attendance',
+      `${record.teacherName} on ${record.attendanceDate}: ${record.checkInTime || '—'} - ${record.checkOutTime || '—'} (${record.status}).`
+    );
+    res.json({ record });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/biometric/override', err);
+  }
+});
+
+// ---------- BI-MONTHLY STUDENT TEST REPORTS (1st & 15th, MAX 20 MARKS) ----------
+
+function canEditMonthlyTests(user: AuthUser, targetClassName: string): boolean {
+  if (
+    user.role === 'super_admin' ||
+    Boolean(user.isDirectorOrPrincipal) ||
+    hasUserPermission(user, 'manage_exams') ||
+    hasUserPermission(user, 'manage_school')
+  ) {
+    return true;
+  }
+  if (user.role === 'class_admin') {
+    const normTarget = normalizeClassName(targetClassName);
+    const assigned = (user.assignedClasses || []).map(normalizeClassName);
+    return (
+      normalizeClassName(user.assignedClass) === normTarget ||
+      assigned.includes(normTarget)
+    );
+  }
+  return false;
+}
+
+app.get('/api/monthly-tests', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const session = sanitizeStr(String(req.query?.session || '2026-27'), 20);
+    const monthKey = sanitizeStr(String(req.query?.monthKey || todayIsoDate().slice(0, 7)), 10);
+    const testDay: MonthlyTestDay = String(req.query?.testDay) === '15' ? '15' : '1';
+    const className = sanitizeStr(String(req.query?.className || ''), 60);
+    const section = sanitizeStr(String(req.query?.section || 'A'), 10).toUpperCase();
+
+    if (!/^\d{4}-\d{2}$/.test(monthKey) || !className) {
+      res.status(400).json({ error: 'Valid monthKey (YYYY-MM) and className are required.' });
+      return;
+    }
+
+    const payload = await getMonthlyTestWithMarks({
+      session,
+      monthKey,
+      testDay,
+      className,
+      section,
+    });
+    res.json(payload);
+  } catch (err) {
+    sendRouteError(res, 'GET /api/monthly-tests', err);
+  }
+});
+
+app.post('/api/monthly-tests/save', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    const className = sanitizeStr(String(body.className || ''), 60);
+    if (!className) {
+      res.status(400).json({ error: 'Class name is required.' });
+      return;
+    }
+    if (!canEditMonthlyTests(req.authUser!, className)) {
+      res.status(403).json({ error: 'You do not have permission to edit monthly test marks for this class.' });
+      return;
+    }
+
+    const session = sanitizeStr(String(body.session || '2026-27'), 20);
+    const monthKey = sanitizeStr(String(body.monthKey || ''), 10);
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      res.status(400).json({ error: 'Valid monthKey (YYYY-MM) is required.' });
+      return;
+    }
+    const testDay: MonthlyTestDay = String(body.testDay) === '15' ? '15' : '1';
+    const section = sanitizeStr(String(body.section || 'A'), 10).toUpperCase();
+    const subjects = Array.isArray(body.subjects) ? body.subjects.map((s: unknown) => String(s)) : [];
+    const rows = Array.isArray(body.rows)
+      ? (body.rows as Array<{
+          studentId: string;
+          studentName: string;
+          rollNo: string;
+          subjectMarks: Record<string, SubjectTestMarkValue>;
+        }>)
+      : [];
+
+    const saved = await saveMonthlyTestAndMarks({
+      session,
+      monthKey,
+      testDay,
+      className,
+      section,
+      subjects,
+      rows,
+      actorName: req.authUser!.name,
+    });
+
+    await appendActivityLog(
+      req.authUser!.name,
+      'Saved Monthly Test Marks',
+      'Examinations',
+      `${className}-${section} · ${monthKey} (${testDay === '1' ? '1 Tarik' : '15 Tarik'}): ${saved.marks.length} student(s) saved.`
+    );
+
+    res.json(saved);
+  } catch (err) {
+    sendRouteError(res, 'POST /api/monthly-tests/save', err);
   }
 });
 

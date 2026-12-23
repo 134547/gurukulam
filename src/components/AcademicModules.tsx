@@ -1885,6 +1885,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     email: '',
     qualification: '',
     photoDataUrl: '',
+    teacherShiftStart: '08:30',
+    teacherShiftEnd: '15:00',
+    biometricEnrollId: '',
     status: 'Active' as 'Active' | 'On Leave' | 'Inactive',
   });
 
@@ -1904,6 +1907,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       email: t.email,
       qualification: t.qualification,
       photoDataUrl: t.photoDataUrl || '',
+      teacherShiftStart: t.teacherShiftStart || '08:30',
+      teacherShiftEnd: t.teacherShiftEnd || '15:00',
+      biometricEnrollId: t.biometricEnrollId || '',
       status: t.status,
     });
     setShowForm(true);
@@ -1994,6 +2000,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   email: '',
                   qualification: '',
                   photoDataUrl: '',
+                  teacherShiftStart: '08:30',
+                  teacherShiftEnd: '15:00',
+                  biometricEnrollId: '',
                   status: 'Active',
                 });
                 setShowForm(true);
@@ -2068,6 +2077,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   email: '',
                   qualification: '',
                   photoDataUrl: '',
+                  teacherShiftStart: '08:30',
+                  teacherShiftEnd: '15:00',
+                  biometricEnrollId: '',
                   status: 'Active',
                 });
                 setShowForm(true);
@@ -2274,6 +2286,41 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     <option value="On Leave">On Leave</option>
                     <option value="Inactive">Inactive</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Shift Start (In Time)
+                  </label>
+                  <input
+                    type="time"
+                    value={form.teacherShiftStart}
+                    onChange={(e) => setForm({ ...form, teacherShiftStart: e.target.value })}
+                    className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Shift End (Out Time)
+                  </label>
+                  <input
+                    type="time"
+                    value={form.teacherShiftEnd}
+                    onChange={(e) => setForm({ ...form, teacherShiftEnd: e.target.value })}
+                    className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Biometric Enroll ID (ZKTeco)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    placeholder="e.g. 101"
+                    value={form.biometricEnrollId}
+                    onChange={(e) => setForm({ ...form, biometricEnrollId: e.target.value })}
+                    className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg font-mono"
+                  />
                 </div>
               </div>
               <div className="flex justify-end gap-2">

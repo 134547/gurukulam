@@ -96,6 +96,7 @@ import { ApprovalsCenterView } from './components/ApprovalsCenterView';
 import { HostelManagementView } from './components/HostelManagementView';
 import { HomeworkView, TimetableView } from './components/AcademicsExtraView';
 import { StaffAttendancePageView } from './components/StaffAttendancePageView';
+import { MonthlyTestReportsView } from './components/MonthlyTestReportsView';
 import { FeePortalWorkspace } from './components/FeePortalWorkspace';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { PublicOnlineAdmissionView } from './components/admission/PublicOnlineAdmissionView';
@@ -225,6 +226,14 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     icon: ClipboardList,
     canAccess: (u) =>
       isUserSchoolScope(u) && (isUserSuper(u) || hasAnyPermission(u, ['manage_exams', 'manage_school'])),
+  },
+  {
+    id: 'monthly-tests',
+    label: 'Monthly Test Reports (1st & 15th)',
+    icon: FileSpreadsheet,
+    canAccess: (u) =>
+      isUserSchoolScope(u) &&
+      (isUserSuper(u) || u.role === 'class_admin' || hasAnyPermission(u, ['manage_exams', 'manage_school', 'download_reports'])),
   },
   {
     id: 'academic-calendar',
@@ -1248,6 +1257,15 @@ function SchoolPortalApp() {
                 await deleteExamApi(id);
                 await refreshData();
               }}
+            />
+          )}
+
+          {activeTab === 'monthly-tests' && (
+            <MonthlyTestReportsView
+              authUser={authUser}
+              settings={settings}
+              classes={classes}
+              students={students}
             />
           )}
 

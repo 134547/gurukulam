@@ -15,6 +15,7 @@ export type NavTab =
   | 'homework'
   | 'attendance'
   | 'examinations'
+  | 'monthly-tests'
   | 'results'
   | 'result-view'
   | 'grade'
@@ -170,6 +171,9 @@ export interface TeacherRecord {
   email: string;
   qualification: string;
   photoDataUrl?: string;
+  teacherShiftStart?: string;
+  teacherShiftEnd?: string;
+  biometricEnrollId?: string;
   status: 'Active' | 'On Leave' | 'Inactive';
   createdAt?: unknown;
   updatedAt?: unknown;

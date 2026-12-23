@@ -3,6 +3,7 @@ import {
   BarChart3,
   CalendarCheck,
   FileEdit,
+  Fingerprint,
   X,
 } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import {
 } from '../types/school';
 import { AttendanceCorrectionRequest } from '../types/erp';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
+import { BiometricDeviceSyncTab } from './BiometricDeviceSyncTab';
 import { createAttendanceCorrectionApi } from '../services/erpApiClient';
 
 interface StaffAttendancePageViewProps {
@@ -33,7 +35,7 @@ export const StaffAttendancePageView: React.FC<StaffAttendancePageViewProps> = (
   settings,
   onRefreshData,
 }) => {
-  const [subTab, setSubTab] = useState<'daily' | 'monthly'>('daily');
+  const [subTab, setSubTab] = useState<'daily' | 'monthly' | 'biometric'>('daily');
   const [monthFilter, setMonthFilter] = useState<string>(todayIsoDate().slice(0, 7));
   const [corrModalOpen, setCorrModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -133,6 +135,18 @@ export const StaffAttendancePageView: React.FC<StaffAttendancePageViewProps> = (
           </button>
           <button
             type="button"
+            onClick={() => setSubTab('biometric')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+              subTab === 'biometric'
+                ? 'bg-[#0b245b] text-white'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Fingerprint className="w-3.5 h-3.5" />
+            Biometric Device Sync
+          </button>
+          <button
+            type="button"
             onClick={() => setCorrModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer"
           >
@@ -156,6 +170,11 @@ export const StaffAttendancePageView: React.FC<StaffAttendancePageViewProps> = (
           teacherAttendance={teacherAttendance}
           settings={settings}
           onUpdated={onRefreshData}
+        />
+      ) : subTab === 'biometric' ? (
+        <BiometricDeviceSyncTab
+          teachers={teachers}
+          onRefreshData={onRefreshData}
         />
       ) : (
         <div className="space-y-4">
