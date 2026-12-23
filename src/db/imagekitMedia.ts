@@ -79,7 +79,35 @@ function buildBasicAuthHeader(privateKey: string): string {
   return `Basic ${Buffer.from(`${privateKey}:`, 'utf8').toString('base64')}`;
 }
 
-export async function uploadImageToImageKit(
+export interface ImageKitUploadMetadata {
+  url: string;
+  fileId: string;
+  fileName: string;
+  originalFileName: string;
+  fileSize: number;
+  mimeType: string;
+  fileFormat: string;
+  width: number;
+  height: number;
+  thumbnailUrl: string;
+  storageProvider: 'imagekit';
+}
+
+export function buildImageKitThumbnailUrl(url: string, width = 320, height = 240): string {
+  const trimmed = String(url || '').trim();
+  if (!isImageKitUrl(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const w = Math.max(64, Math.min(1200, Math.round(width)));
+    const h = Math.max(64, Math.min(1200, Math.round(height)));
+    parsed.searchParams.set('tr', `w-${w},h-${h},c-maintain_ratio,fo-auto`);
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+export async function uploadImageToImageKitWithMetadata(
   rawDataUrl: string,
   options: {
     category: MediaCategory;
@@ -87,7 +115,7 @@ export async function uploadImageToImageKit(
     fileName?: string;
     isPrivate?: boolean;
   }
-): Promise<string> {
+): Promise<ImageKitUploadMetadata> {
   const cfg = getImageKitConfig();
   if (!cfg.configured) {
     throw new Error(
@@ -102,10 +130,13 @@ export async function uploadImageToImageKit(
 
   const safeCat = options.category.replace(/[^a-z0-9_-]/gi, '_').slice(0, 40) || 'other';
   const randId = crypto.randomBytes(12).toString('hex');
-  const safeBase = (options.fileName || safeCat)
-    .replace(/[^a-zA-Z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 40) || safeCat;
+  const originalFileName = (options.fileName || `${safeCat}.${parsed.ext}`).slice(0, 180);
+  const safeBase =
+    (options.fileName || safeCat)
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40) || safeCat;
   const finalName = `${safeBase}_${randId}.${parsed.ext}`;
 
   const form = new FormData();
@@ -131,11 +162,47 @@ export async function uploadImageToImageKit(
     throw new Error(`ImageKit upload failed (HTTP ${response.status}): ${errText.slice(0, 200)}`);
   }
 
-  const data = (await response.json()) as { url?: string };
+  const data = (await response.json()) as {
+    url?: string;
+    fileId?: string;
+    name?: string;
+    size?: number;
+    width?: number;
+    height?: number;
+    thumbnailUrl?: string;
+  };
   if (!data?.url || !isImageKitUrl(data.url)) {
     throw new Error('ImageKit upload succeeded but returned an unexpected URL.');
   }
-  return data.url;
+
+  return {
+    url: data.url,
+    fileId: String(data.fileId || ''),
+    fileName: String(data.name || finalName),
+    originalFileName,
+    fileSize: Number(data.size || parsed.sizeBytes || 0),
+    mimeType: parsed.mimeType,
+    fileFormat: parsed.ext,
+    width: Math.max(0, Math.round(Number(data.width || 0))),
+    height: Math.max(0, Math.round(Number(data.height || 0))),
+    thumbnailUrl: data.thumbnailUrl && isImageKitUrl(data.thumbnailUrl)
+      ? data.thumbnailUrl
+      : buildImageKitThumbnailUrl(data.url, 320, 240),
+    storageProvider: 'imagekit',
+  };
+}
+
+export async function uploadImageToImageKit(
+  rawDataUrl: string,
+  options: {
+    category: MediaCategory;
+    ownerRef?: string;
+    fileName?: string;
+    isPrivate?: boolean;
+  }
+): Promise<string> {
+  const uploaded = await uploadImageToImageKitWithMetadata(rawDataUrl, options);
+  return uploaded.url;
 }
 
 /**

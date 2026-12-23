@@ -203,6 +203,7 @@ import {
   type StaffDailyStatus,
   type SubjectTestMarkValue,
 } from '../types/biometricAndTests.ts';
+import { registerImageManagementRoutes } from './imageManagementRoutes.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -4838,6 +4839,12 @@ registerErpRoutes(app, {
   requireAuth,
   requireSuperAdmin,
   requirePermission,
+  sendRouteError,
+});
+
+registerImageManagementRoutes(app, {
+  requireAuth,
+  appendActivityLog,
   sendRouteError,
 });
 

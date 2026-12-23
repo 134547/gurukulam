@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 import { createClient, type Client } from '@libsql/client';
-import { isImageKitConfigured, isImageKitUrl, uploadImageToImageKit } from './imagekitMedia.ts';
+import {
+  isImageKitConfigured,
+  isImageKitUrl,
+  uploadImageToImageKitWithMetadata,
+} from './imagekitMedia.ts';
 
 export type MediaCategory =
   | 'profile'
@@ -213,19 +217,49 @@ export async function persistImageToTurso(
     );
   }
 
-  const imagekitUrl = await uploadImageToImageKit(`data:${parsed.mimeType};base64,${parsed.base64}`, options);
+  const uploaded = await uploadImageToImageKitWithMetadata(`data:${parsed.mimeType};base64,${parsed.base64}`, options);
+  const imagekitUrl = uploaded.url;
   if (isTursoConfigured()) {
     try {
       const m = await import('./tursoTables.ts');
       await m.recordMediaAssetInTurso({
         category: options.category,
         ownerRef: options.ownerRef,
-        fileName: options.fileName,
+        fileName: options.fileName || uploaded.originalFileName,
         imagekitUrl,
         isPrivate: options.isPrivate,
       });
     } catch (err) {
       console.warn('Turso media_assets record warning:', err instanceof Error ? err.message : err);
+    }
+    try {
+      const [im, types] = await Promise.all([
+        import('./tursoImageManager.ts'),
+        import('../types/imageManagement.ts'),
+      ]);
+      await im.registerImageAssetInTurso({
+        imageUrl: uploaded.url,
+        fileName: uploaded.fileName,
+        originalFileName: uploaded.originalFileName,
+        fileSize: uploaded.fileSize,
+        mimeType: uploaded.mimeType,
+        fileFormat: uploaded.fileFormat,
+        width: uploaded.width,
+        height: uploaded.height,
+        storageProvider: uploaded.storageProvider,
+        storageFileId: uploaded.fileId,
+        thumbnailUrl: uploaded.thumbnailUrl,
+        uploadedBy: options.ownerRef || 'Portal User',
+        uploadedByRole: 'portal',
+        categoryId: types.mapLegacyMediaCategoryToCategoryId(options.category),
+        description: `Uploaded from ${options.category}`,
+        altText: uploaded.originalFileName,
+        usage: options.ownerRef
+          ? { moduleName: options.category, recordId: options.ownerRef, usageType: 'primary' }
+          : undefined,
+      });
+    } catch (err) {
+      console.warn('Turso image_assets record warning:', err instanceof Error ? err.message : err);
     }
   }
   return imagekitUrl;

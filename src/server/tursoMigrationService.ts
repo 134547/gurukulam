@@ -225,6 +225,26 @@ async function runImageKitMigrationInternal(actorName: string): Promise<ImageKit
           imagekitUrl: ikUrl,
           isPrivate,
         }).catch(() => {});
+        try {
+          const [im, types] = await Promise.all([
+            import('../db/tursoImageManager.ts'),
+            import('../types/imageManagement.ts'),
+          ]);
+          await im.registerImageAssetInTurso({
+            imageUrl: ikUrl,
+            fileName,
+            originalFileName: fileName,
+            storageProvider: 'imagekit',
+            uploadedBy: actorName || 'Migration',
+            uploadedByRole: 'migration',
+            categoryId: types.mapLegacyMediaCategoryToCategoryId(category),
+            description: `Migrated (${category})`,
+            altText: fileName,
+            usage: ownerRef ? { moduleName: category, recordId: ownerRef, usageType: 'migrated' } : undefined,
+          });
+        } catch {
+          // non-blocking metadata mirror
+        }
       }
       convertedCache.set(trimmed, ikUrl);
       migratedCount += 1;

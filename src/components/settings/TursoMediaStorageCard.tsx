@@ -15,6 +15,7 @@ import {
   type CombinedStorageStatus,
 } from '../../services/erpApiClient';
 import { SettingsCard } from './SettingsPrimitives';
+import { TursoImageManagerPanel } from './TursoImageManagerPanel';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 KB';
@@ -271,6 +272,8 @@ export const TursoMediaStorageCard: React.FC = () => {
           </button>
         </div>
       </SettingsCard>
+
+      <TursoImageManagerPanel />
 
       {status?.secrets && (
         <SettingsCard
