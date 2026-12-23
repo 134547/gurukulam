@@ -93,7 +93,10 @@ export const ReportCardPreview: React.FC<ReportCardPreviewProps> = ({
           : 'report-card-surface mx-auto w-full max-w-[660px] select-none overflow-hidden shadow-lg'
       }
       style={{
-        backgroundColor: '#fffdf7',
+        backgroundColor: '#fdfcf8',
+        backgroundImage: "url('/assets/svn-fingerprint-paper.svg')",
+        backgroundRepeat: 'repeat',
+        backgroundSize: '420px 420px',
         fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
         color: '#0b2577',
         ...(a4Mode

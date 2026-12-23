@@ -1421,9 +1421,9 @@ function SchoolPortalApp() {
           )}
         </main>
 
-        {/* Sibaq Rounded Midnight Navy Institutional Footer (Desktop) */}
+        {/* Fingerprint Security-Paper Institutional Footer (Desktop) */}
         <footer className="no-print hidden lg:block px-6 pb-5 mt-auto">
-          <div className="max-w-[1280px] mx-auto rounded-[22px] bg-[#071940] text-blue-100/80 px-6 py-4 flex items-center justify-between gap-4">
+          <div className="max-w-[1280px] mx-auto rounded-[22px] svn-security-paper border-2 border-[#0b245b]/15 shadow-xs text-[#0f1b33] px-6 py-4 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-8 h-8 rounded-full bg-white p-0.5 border-2 border-[#e5a91f] flex items-center justify-center shrink-0 overflow-hidden">
                 {!logoErr ? (
@@ -1438,33 +1438,33 @@ function SchoolPortalApp() {
                 )}
               </div>
               <div className="min-w-0">
-                <div className="font-display text-sm font-bold text-white truncate">
+                <div className="font-display text-sm font-black text-[#0b245b] truncate">
                   {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
                 </div>
-                <div className="text-[11px] text-blue-200/70 truncate">
+                <div className="text-[11px] text-slate-600 font-medium truncate">
                   {settings.address} · Session {settings.defaultSession || '2026-27'}
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-4 text-xs font-semibold shrink-0">
+            <div className="flex items-center gap-4 text-xs font-semibold text-slate-700 shrink-0">
               <button
                 type="button"
                 onClick={() => handleSelectTab('dashboard')}
-                className="hover:text-white transition-colors cursor-pointer"
+                className="hover:text-[#0b245b] transition-colors cursor-pointer"
               >
                 Dashboard
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectTab('result-view')}
-                className="hover:text-white transition-colors cursor-pointer"
+                className="hover:text-[#0b245b] transition-colors cursor-pointer"
               >
                 Result View
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectTab('profile')}
-                className="hover:text-white transition-colors cursor-pointer"
+                className="hover:text-[#0b245b] transition-colors cursor-pointer"
               >
                 My Profile
               </button>
@@ -1472,7 +1472,7 @@ function SchoolPortalApp() {
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="text-[#e5a91f] font-bold hover:text-amber-200 transition-colors cursor-pointer"
+                className="text-[#0b245b] bg-[#e5a91f]/25 hover:bg-[#e5a91f]/40 px-3 py-1 rounded-full font-extrabold transition-colors cursor-pointer"
               >
                 Sign Out
               </button>

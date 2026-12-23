@@ -37,7 +37,7 @@ export const WhatsAppActionLink: React.FC<WhatsAppActionLinkProps> = ({
     sidebar:
       'w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-3 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white transition-colors whitespace-nowrap',
     footer:
-      'inline-flex items-center gap-1.5 text-emerald-400 font-bold hover:text-emerald-300 transition-colors whitespace-nowrap',
+      'inline-flex items-center gap-1.5 text-emerald-700 font-bold hover:text-emerald-800 transition-colors whitespace-nowrap',
     menu:
       'inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors whitespace-nowrap',
     inline:

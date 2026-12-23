@@ -252,7 +252,7 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
 
   return (
     <div
-      className="relative bg-white text-[#0f1b33] select-none overflow-hidden"
+      className="relative svn-security-paper-print text-[#0f1b33] select-none overflow-hidden"
       style={{
         width: '1123px',
         height: '794px',
@@ -266,7 +266,7 @@ export const CertificatePreview: React.FC<CertificatePreviewProps> = ({
         preserveAspectRatio="none"
         aria-hidden="true"
       >
-        <rect x="0" y="0" width="1123" height="794" fill="#ffffff" />
+        <rect x="0" y="0" width="1123" height="794" fill="#fdfcf8" fillOpacity="0.18" />
 
         {/* Thin sky-blue outer rectangular frame */}
         <rect

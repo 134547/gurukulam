@@ -746,11 +746,11 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
         </div>
       </section>
 
-      {/* Quiet Institutional Footer in Sibaq Charcoal + Gold */}
+      {/* Quiet Institutional Footer on Fingerprint Security Paper */}
       <footer id="contact" className="mt-auto px-3.5 sm:px-6 lg:px-8 pb-6 pt-4 pb-safe">
-        <div className="max-w-[1200px] mx-auto rounded-[24px] sm:rounded-[28px] bg-[#0f1b33] text-stone-300 px-5 sm:px-10 py-7 sm:py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 sm:gap-6">
+        <div className="max-w-[1200px] mx-auto rounded-[24px] sm:rounded-[28px] svn-security-paper border-2 border-[#0b245b]/15 shadow-sm text-[#0f1b33] px-5 sm:px-10 py-7 sm:py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 sm:gap-6">
           <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-full overflow-hidden bg-white p-0.5 border-2 border-[#e5a91f] shrink-0">
+            <div className="w-11 h-11 rounded-full overflow-hidden bg-white p-0.5 border-2 border-[#e5a91f] shrink-0 shadow-xs">
               {!logoErr ? (
                 <img
                   src={SCHOOL_EMBLEM_URL}
@@ -763,24 +763,24 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
               )}
             </div>
             <div>
-              <div className="font-display text-sm font-bold text-white">{schoolName}</div>
-              <div className="text-xs text-stone-400 mt-0.5">
+              <div className="font-display text-sm font-black text-[#0b245b]">{schoolName}</div>
+              <div className="text-xs text-slate-600 font-medium mt-0.5">
                 {address} · Affiliation No. {affiliationNo} · Helpline: 6299345370 / 8409503992
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 sm:gap-5 text-xs font-semibold text-stone-400">
-            <a href="#campus" className="hover:text-white transition-colors">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 sm:gap-5 text-xs font-semibold text-slate-700">
+            <a href="#campus" className="hover:text-[#0b245b] transition-colors">
               Campus
             </a>
-            <a href="#highlights" className="hover:text-white transition-colors">
+            <a href="#highlights" className="hover:text-[#0b245b] transition-colors">
               Highlights
             </a>
-            <a href="#about" className="hover:text-white transition-colors">
+            <a href="#about" className="hover:text-[#0b245b] transition-colors">
               About
             </a>
-            <a href="#examinations" className="hover:text-white transition-colors">
+            <a href="#examinations" className="hover:text-[#0b245b] transition-colors">
               Examinations
             </a>
             {onOpenLegal && (
@@ -788,14 +788,14 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLegal('terms')}
-                  className="hover:text-white transition-colors cursor-pointer"
+                  className="hover:text-[#0b245b] transition-colors cursor-pointer"
                 >
                   Terms
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenLegal('privacy')}
-                  className="hover:text-white transition-colors cursor-pointer"
+                  className="hover:text-[#0b245b] transition-colors cursor-pointer"
                 >
                   Privacy Policy
                 </button>
@@ -805,14 +805,14 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
             <button
               type="button"
               onClick={() => onOpenLogin('fee')}
-              className="text-emerald-400 font-bold hover:text-emerald-300 transition-colors cursor-pointer"
+              className="text-emerald-700 font-bold hover:text-emerald-800 transition-colors cursor-pointer"
             >
               Fee Dashboard
             </button>
             <button
               type="button"
               onClick={() => onOpenLogin('school')}
-              className="text-[#e5a91f] font-bold hover:text-amber-200 transition-colors cursor-pointer"
+              className="text-[#0b245b] bg-[#e5a91f]/25 hover:bg-[#e5a91f]/40 px-3 py-1 rounded-full font-extrabold transition-colors cursor-pointer"
             >
               Portal Login
             </button>

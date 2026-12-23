@@ -574,7 +574,7 @@ export const MonthlyTestReportsView: React.FC<MonthlyTestReportsViewProps> = ({
   const renderSingleReportCard = (row: (typeof computedRows)[number], isBulk: boolean) => (
     <div
       key={row.student.id}
-      className={`bg-white border-2 border-[#0b245b] rounded-2xl p-6 max-w-3xl mx-auto shadow-sm print:shadow-none print:rounded-none print:max-w-none print:border-[#0b245b] ${
+      className={`svn-security-paper-print border-2 border-[#0b245b] rounded-2xl p-6 max-w-3xl mx-auto shadow-sm print:shadow-none print:rounded-none print:max-w-none print:border-[#0b245b] ${
         isBulk ? 'mb-6 print:mb-0 print:break-after-page' : ''
       }`}
     >
