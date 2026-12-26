@@ -7,8 +7,11 @@ import {
   FileText,
   GraduationCap,
   IdCard,
+  IndianRupee,
   Link2,
   Lock,
+  Pencil,
+  Plus,
   Power,
   RefreshCw,
   Save,
@@ -21,9 +24,13 @@ import {
 } from 'lucide-react';
 import type { AuthUser } from '../../types/school';
 import {
+  computeAdmissionFeeBreakdown,
   DEFAULT_ONLINE_ADMISSION_CONFIG,
+  type AdmissionCustomFeeItem,
   type OnlineAdmissionConfig,
   type OnlineAdmissionRecord,
+  type OnlineAdmissionType,
+  type PublicAdmissionFeeCatalog,
 } from '../../types/onlineAdmission';
 import {
   deleteOnlineAdmissionApi,
@@ -36,6 +43,7 @@ import {
   AdmissionDocumentsModal,
   type AdmissionDocumentTab,
 } from './AdmissionDocumentsModal';
+import { AdmissionFeeEditorModal } from './AdmissionFeeEditorModal';
 
 interface OnlineAdmissionsAdminViewProps {
   authUser: AuthUser;
@@ -48,12 +56,18 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
   onRefreshData,
 }) => {
   const [config, setConfig] = useState<OnlineAdmissionConfig>(DEFAULT_ONLINE_ADMISSION_CONFIG);
+  const [feeCatalog, setFeeCatalog] = useState<PublicAdmissionFeeCatalog | null>(null);
   const [applications, setApplications] = useState<OnlineAdmissionRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
   const [showCfgEditor, setShowCfgEditor] = useState(false);
   const [cfgDraft, setCfgDraft] = useState<OnlineAdmissionConfig>(DEFAULT_ONLINE_ADMISSION_CONFIG);
+
+  // Settings live fee preview selector
+  const [previewClass, setPreviewClass] = useState('');
+  const [previewType, setPreviewType] = useState<OnlineAdmissionType>('School Only');
+  const [previewTransport, setPreviewTransport] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Approved' | 'Rejected'>(
     'All'
@@ -67,6 +81,8 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
     app: OnlineAdmissionRecord | null;
     tab: AdmissionDocumentTab;
   } | null>(null);
+
+  const [feeTarget, setFeeTarget] = useState<OnlineAdmissionRecord | null>(null);
 
   const [reviewTarget, setReviewTarget] = useState<{
     app: OnlineAdmissionRecord;
@@ -86,6 +102,10 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
       setConfig(res.config);
       setCfgDraft(res.config);
       setApplications(res.applications || []);
+      if (res.feeCatalog) {
+        setFeeCatalog(res.feeCatalog);
+        setPreviewClass((prev) => prev || res.feeCatalog?.classFees?.[0]?.className || 'Class 1');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load online admissions.');
     } finally {
@@ -129,13 +149,47 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
       const res = await saveOnlineAdmissionConfigApi(cfgDraft);
       setConfig(res.config);
       setCfgDraft(res.config);
+      if (res.feeCatalog) setFeeCatalog(res.feeCatalog);
       setShowCfgEditor(false);
-      setNotice('Online admission form & Parent ID Card settings saved.');
+      setNotice('Online admission form & fee structure settings saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save settings.');
     } finally {
       setSavingCfg(false);
     }
+  };
+
+  const addDraftCustomItem = () => {
+    const next: AdmissionCustomFeeItem[] = [
+      ...(cfgDraft.customAdmissionItems || []),
+      { label: '', amount: 0, frequency: 'One-Time', applyTo: 'All', note: '' },
+    ];
+    setCfgDraft({ ...cfgDraft, customAdmissionItems: next });
+  };
+
+  const updateDraftCustomItem = (idx: number, patch: Partial<AdmissionCustomFeeItem>) => {
+    const next = (cfgDraft.customAdmissionItems || []).map((item, i) =>
+      i === idx ? { ...item, ...patch } : item
+    );
+    setCfgDraft({ ...cfgDraft, customAdmissionItems: next });
+  };
+
+  const removeDraftCustomItem = (idx: number) => {
+    const next = (cfgDraft.customAdmissionItems || []).filter((_, i) => i !== idx);
+    setCfgDraft({ ...cfgDraft, customAdmissionItems: next });
+  };
+
+  const handleFeeSaved = (updated: OnlineAdmissionRecord) => {
+    setApplications((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    setDocModal((prev) => (prev && prev.app?.id === updated.id ? { ...prev, app: updated } : prev));
+    setFeeTarget(null);
+    setNotice(
+      `Saved admission fee for ${updated.studentName} (${updated.regNo}) — Payable: ₹${(
+        updated.feeSnapshot?.totalPayableAtAdmission ?? 0
+      ).toLocaleString('en-IN')}, Paid: ₹${(
+        updated.feeSnapshot?.paidAtAdmission ?? 0
+      ).toLocaleString('en-IN')}.`
+    );
   };
 
   const handleCopyPublicLink = async () => {
@@ -216,15 +270,41 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
     });
   }, [applications, statusFilter, search]);
 
-  const counts = useMemo(
-    () => ({
+  const counts = useMemo(() => {
+    let totalCollected = 0;
+    let totalExpected = 0;
+    for (const a of applications) {
+      if (a.status === 'Rejected' || !a.feeSnapshot) continue;
+      totalExpected += Number(a.feeSnapshot.totalPayableAtAdmission) || 0;
+      totalCollected += Number(a.feeSnapshot.paidAtAdmission) || 0;
+    }
+    return {
       total: applications.length,
       pending: applications.filter((a) => a.status === 'Pending').length,
       approved: applications.filter((a) => a.status === 'Approved').length,
       rejected: applications.filter((a) => a.status === 'Rejected').length,
-    }),
-    [applications]
-  );
+      totalExpected,
+      totalCollected,
+    };
+  }, [applications]);
+
+  const settingsPreviewBreakdown = useMemo(() => {
+    if (!feeCatalog) return null;
+    const previewCatalog: PublicAdmissionFeeCatalog = {
+      ...feeCatalog,
+      schoolAdmissionFee: Math.max(0, Number(cfgDraft.schoolAdmissionFee ?? 0) || 0),
+      hostelAdmissionFee: Math.max(0, Number(cfgDraft.hostelAdmissionFee ?? 0) || 0),
+      transportMonthlyFee: Math.max(0, Number(cfgDraft.transportMonthlyFee ?? 0) || 0),
+      customAdmissionItems: cfgDraft.customAdmissionItems || [],
+      feeNote: cfgDraft.feeNote || feeCatalog.feeNote,
+    };
+    return computeAdmissionFeeBreakdown(
+      previewCatalog,
+      previewClass || feeCatalog.classFees[0]?.className || 'Class 1',
+      previewType,
+      previewTransport
+    );
+  }, [feeCatalog, cfgDraft, previewClass, previewType, previewTransport]);
 
   return (
     <div className="space-y-5">
@@ -397,60 +477,212 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
               />
             </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                School Admission Charge (₹ One-Time)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={cfgDraft.schoolAdmissionFee ?? 0}
-                onChange={(e) =>
-                  setCfgDraft({ ...cfgDraft, schoolAdmissionFee: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num"
-              />
+            {/* Dedicated Default Admission Fee Structure Editor */}
+            <div className="md:col-span-2 rounded-2xl border-2 border-[#0b245b]/15 bg-white overflow-hidden">
+              <div className="bg-gradient-to-r from-[#0b245b] to-[#173982] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-black uppercase tracking-wide flex items-center gap-1.5">
+                    <IndianRupee className="w-3.5 h-3.5 text-[#e5a91f]" />
+                    Default Admission Fee Structure (Public Form)
+                  </div>
+                  <div className="text-[10px] text-white/80">
+                    Naye admission forms par dikhne wali default fees aur extra charges yahan edit karein
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={addDraftCustomItem}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#e5a91f] text-[#0b245b] px-2.5 py-1 text-[11px] font-black hover:bg-[#f0b936] cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> Add Default Charge
+                </button>
+              </div>
+
+              <div className="p-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      School Admission Charge (₹ One-Time)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={cfgDraft.schoolAdmissionFee ?? 0}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          schoolAdmissionFee: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num font-bold text-[#0b245b]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Hostel Admission Charge (₹ One-Time)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={cfgDraft.hostelAdmissionFee ?? 4850}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          hostelAdmissionFee: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num font-bold text-purple-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Transport / Bus Fee (₹ Monthly)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={cfgDraft.transportMonthlyFee ?? 0}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          transportMonthlyFee: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num font-bold text-emerald-800"
+                    />
+                  </div>
+                </div>
+
+                {/* Extra Global Charges */}
+                {(cfgDraft.customAdmissionItems || []).length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-black text-slate-700 uppercase tracking-wide">
+                      Extra Default Charges at Admission
+                    </div>
+                    {(cfgDraft.customAdmissionItems || []).map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-12 gap-2 items-center rounded-xl bg-slate-50 border border-slate-200 p-2"
+                      >
+                        <input
+                          type="text"
+                          value={item.label}
+                          onChange={(e) => updateDraftCustomItem(idx, { label: e.target.value })}
+                          placeholder="e.g. ID Card & Diary / Form Fee"
+                          className="col-span-12 sm:col-span-4 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                        />
+                        <select
+                          value={item.frequency}
+                          onChange={(e) =>
+                            updateDraftCustomItem(idx, {
+                              frequency: e.target.value as 'One-Time' | 'Monthly' | 'Annual',
+                            })
+                          }
+                          className="col-span-4 sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-bold"
+                        >
+                          <option value="One-Time">One-Time</option>
+                          <option value="Monthly">Monthly</option>
+                          <option value="Annual">Annual</option>
+                        </select>
+                        <select
+                          value={item.applyTo || 'All'}
+                          onChange={(e) =>
+                            updateDraftCustomItem(idx, {
+                              applyTo: e.target.value as 'All' | OnlineAdmissionType,
+                            })
+                          }
+                          className="col-span-4 sm:col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-bold"
+                        >
+                          <option value="All">All Students</option>
+                          <option value="School Only">School Only</option>
+                          <option value="Hostel + School">Hostel + School</option>
+                        </select>
+                        <input
+                          type="number"
+                          min={0}
+                          value={item.amount}
+                          onChange={(e) =>
+                            updateDraftCustomItem(idx, {
+                              amount: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="col-span-3 sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-mono-num font-black text-right"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeDraftCustomItem(idx)}
+                          className="col-span-1 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer flex justify-center"
+                          title="Remove"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Fee Note (Shown on Public Form &amp; Receipt)
+                  </label>
+                  <input
+                    type="text"
+                    value={cfgDraft.feeNote ?? ''}
+                    onChange={(e) => setCfgDraft({ ...cfgDraft, feeNote: e.target.value })}
+                    placeholder="Fee verification note for parents"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                  />
+                </div>
+
+                {/* Live Total Preview */}
+                {settingsPreviewBreakdown && (
+                  <div className="rounded-xl bg-gradient-to-r from-[#0b245b] to-[#133883] text-white p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="font-black text-[#fff1b8] uppercase">Live Preview:</span>
+                      <select
+                        value={previewClass}
+                        onChange={(e) => setPreviewClass(e.target.value)}
+                        className="rounded-lg bg-white/15 border border-white/25 text-white px-2 py-1 font-bold [&>option]:text-slate-900"
+                      >
+                        {(feeCatalog?.classFees || []).map((cf) => (
+                          <option key={cf.className} value={cf.className}>
+                            {cf.className}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={previewType}
+                        onChange={(e) => setPreviewType(e.target.value as OnlineAdmissionType)}
+                        className="rounded-lg bg-white/15 border border-white/25 text-white px-2 py-1 font-bold [&>option]:text-slate-900"
+                      >
+                        <option value="School Only">School Only</option>
+                        <option value="Hostel + School">Hostel + School</option>
+                      </select>
+                      <label className="inline-flex items-center gap-1 rounded-lg bg-white/10 border border-white/20 px-2 py-1 font-bold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={previewTransport}
+                          onChange={(e) => setPreviewTransport(e.target.checked)}
+                        />
+                        Bus
+                      </label>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[10px] font-bold uppercase text-[#fff1b8]">
+                        Total Payable at Admission
+                      </div>
+                      <div className="font-mono-num text-xl font-black text-[#e5a91f] leading-tight">
+                        ₹{settingsPreviewBreakdown.totalPayableAtAdmission.toLocaleString('en-IN')}
+                      </div>
+                      <div className="text-[10px] text-white/75 font-mono-num">
+                        Next Monthly: ₹{settingsPreviewBreakdown.recurringMonthlyTotal.toLocaleString('en-IN')}/mo
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Hostel Admission Charge (₹ One-Time)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={cfgDraft.hostelAdmissionFee ?? 4850}
-                onChange={(e) =>
-                  setCfgDraft({ ...cfgDraft, hostelAdmissionFee: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Transport / Bus Fee (₹ Monthly)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={cfgDraft.transportMonthlyFee ?? 0}
-                onChange={(e) =>
-                  setCfgDraft({ ...cfgDraft, transportMonthlyFee: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Fee Note (Shown on Form)
-              </label>
-              <input
-                type="text"
-                value={cfgDraft.feeNote ?? ''}
-                onChange={(e) => setCfgDraft({ ...cfgDraft, feeNote: e.target.value })}
-                placeholder="Fee verification note for parents"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
-              />
-            </div>
+
             <div className="md:col-span-2 flex justify-end gap-2">
               <button
                 type="button"
@@ -498,7 +730,7 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
         )}
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
             <div className="text-[11px] font-bold text-slate-500 uppercase">Total Applications</div>
             <div className="text-2xl font-black text-[#0b245b] mt-0.5">{counts.total}</div>
@@ -514,6 +746,15 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
           <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3">
             <div className="text-[11px] font-bold text-rose-700 uppercase">Rejected</div>
             <div className="text-2xl font-black text-rose-800 mt-0.5">{counts.rejected}</div>
+          </div>
+          <div className="col-span-2 lg:col-span-1 rounded-xl bg-gradient-to-br from-[#0b245b] to-[#163a84] border border-[#0b245b] p-3 text-white">
+            <div className="text-[10px] font-bold text-[#fff1b8] uppercase">Admission Fee Paid</div>
+            <div className="text-xl font-black font-mono-num text-[#e5a91f] mt-0.5 leading-tight">
+              ₹{counts.totalCollected.toLocaleString('en-IN')}
+            </div>
+            <div className="text-[10px] text-white/75 font-mono-num mt-0.5">
+              of ₹{counts.totalExpected.toLocaleString('en-IN')} expected
+            </div>
           </div>
         </div>
 
@@ -608,10 +849,39 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
                       >
                         {app.admissionType}
                       </span>
-                      {app.feeSnapshot && (
-                        <div className="text-[10px] font-mono-num font-bold text-emerald-700 mt-0.5">
-                          Fee: ₹{app.feeSnapshot.totalPayableAtAdmission.toLocaleString('en-IN')}
-                        </div>
+                      {app.feeSnapshot ? (
+                        <button
+                          type="button"
+                          onClick={() => setFeeTarget(app)}
+                          className="group mt-1 inline-flex flex-wrap items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-mono-num font-bold text-emerald-800 cursor-pointer transition-colors"
+                          title="Click to edit admission fee, discount & payment"
+                        >
+                          <span>₹{app.feeSnapshot.totalPayableAtAdmission.toLocaleString('en-IN')}</span>
+                          {(app.feeSnapshot.discountAmount || 0) > 0 && (
+                            <span className="text-[9px] text-amber-800 bg-amber-100 px-1 rounded">
+                              -₹{app.feeSnapshot.discountAmount?.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                          {(app.feeSnapshot.paidAtAdmission || 0) > 0 &&
+                          (app.feeSnapshot.balanceDue ?? 0) === 0 ? (
+                            <span className="text-[9px] bg-emerald-600 text-white px-1 rounded font-black">
+                              PAID
+                            </span>
+                          ) : (app.feeSnapshot.paidAtAdmission || 0) > 0 ? (
+                            <span className="text-[9px] bg-amber-500 text-white px-1 rounded font-black">
+                              PART
+                            </span>
+                          ) : null}
+                          <Pencil className="w-2.5 h-2.5 opacity-60 group-hover:opacity-100" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setFeeTarget(app)}
+                          className="mt-1 inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-[#0b245b] cursor-pointer"
+                        >
+                          <IndianRupee className="w-2.5 h-2.5" /> Set Fee
+                        </button>
                       )}
                       {(() => {
                         const aadhaarCount = [
@@ -654,6 +924,15 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setFeeTarget(app)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                          title="Edit Admission Fee, Discount & Payment"
+                        >
+                          <IndianRupee className="w-3 h-3" />
+                          Fee
+                        </button>
                         <button
                           type="button"
                           onClick={() => setDocModal({ app, tab: 'form' })}
@@ -720,6 +999,17 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
           application={docModal.app}
           initialTab={docModal.tab}
           onClose={() => setDocModal(null)}
+          onEditFee={docModal.app ? (targetApp) => setFeeTarget(targetApp) : undefined}
+        />
+      )}
+
+      {/* Per-Student Admission Fee Editor Modal */}
+      {feeTarget && (
+        <AdmissionFeeEditorModal
+          application={feeTarget}
+          feeCatalog={feeCatalog}
+          onClose={() => setFeeTarget(null)}
+          onSaved={handleFeeSaved}
         />
       )}
 

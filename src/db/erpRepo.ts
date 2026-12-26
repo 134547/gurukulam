@@ -9,6 +9,7 @@ import {
 import {
   readOnlineAdmissionStateFromTurso,
   syncOnlineAdmissionStateToTurso,
+  updateSingleOnlineAdmissionRowInTurso,
   upsertSingleOnlineAdmissionToTurso,
 } from './tursoTables.ts';
 import { isTursoConfigured } from './tursoMedia.ts';
@@ -1314,6 +1315,32 @@ export async function appendOnlineAdmissionRecord(
     });
     await writeJsonToStorage(PATHS.onlineAdmissions, normalized);
     return { config: normalized.config, application: record };
+  });
+}
+
+export async function updateSingleOnlineAdmissionRecord(
+  id: string,
+  updater: (prev: OnlineAdmissionRecord, cur: OnlineAdmissionModuleData) => OnlineAdmissionRecord
+): Promise<OnlineAdmissionRecord> {
+  return enqueueWrite('onlineAdmissions', async () => {
+    const current = await getOnlineAdmissionData();
+    const idx = current.applications.findIndex((a) => a.id === id);
+    if (idx === -1) {
+      throw new Error('NOT_FOUND');
+    }
+    const nextRec = updater(current.applications[idx], current);
+    if (isTursoConfigured()) {
+      await updateSingleOnlineAdmissionRowInTurso(nextRec);
+      return nextRec;
+    }
+    const nextApps = [...current.applications];
+    nextApps[idx] = nextRec;
+    const normalized = normalizeOnlineAdmissionData({
+      ...current,
+      applications: nextApps,
+    });
+    await writeJsonToStorage(PATHS.onlineAdmissions, normalized);
+    return nextRec;
   });
 }
 

@@ -765,22 +765,38 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
             </div>
 
             {submittedApp.feeSnapshot && (
-              <div className="max-w-lg mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-left space-y-2 text-xs">
-                <div className="flex items-center justify-between font-black text-emerald-900">
-                  <span>Fee Payable at Admission ({submittedApp.feeSnapshot.className})</span>
-                  <span className="font-mono-num text-base">
+              <div className="max-w-lg mx-auto rounded-2xl border-2 border-[#0b245b]/20 bg-white overflow-hidden shadow-sm text-left text-xs">
+                <div className="bg-gradient-to-r from-[#0b245b] to-[#173982] text-white px-4 py-3 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#fff1b8]">
+                      Fee Payable at Admission
+                    </div>
+                    <div className="text-xs font-extrabold">
+                      {submittedApp.feeSnapshot.className} • {submittedApp.feeSnapshot.admissionType}
+                    </div>
+                  </div>
+                  <div className="font-mono-num text-xl font-black text-[#e5a91f]">
                     ₹{submittedApp.feeSnapshot.totalPayableAtAdmission.toLocaleString('en-IN')}
-                  </span>
+                  </div>
                 </div>
-                <div className="text-[11px] text-emerald-800 space-y-0.5">
+                <div className="p-3.5 space-y-1.5 text-[11px] bg-slate-50/60">
                   {submittedApp.feeSnapshot.mandatoryItems.map((item, idx) => (
-                    <div key={`${item.label}-${idx}`} className="flex justify-between gap-2">
-                      <span>{item.label} ({item.frequency})</span>
-                      <span className="font-mono-num font-bold">
+                    <div key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2">
+                      <span className="text-slate-800 font-medium">
+                        {item.label}{' '}
+                        <span className="text-[10px] text-slate-500">({item.frequency})</span>
+                      </span>
+                      <span className="font-mono-num font-bold text-slate-900 shrink-0">
                         {item.amount > 0 ? `₹${item.amount.toLocaleString('en-IN')}` : 'At Office'}
                       </span>
                     </div>
                   ))}
+                  <div className="pt-1.5 mt-1 border-t border-slate-200 flex justify-between text-[10px] text-slate-600">
+                    <span>Next Monthly Fee (approx.)</span>
+                    <span className="font-mono-num font-bold text-[#0b245b]">
+                      ₹{submittedApp.feeSnapshot.recurringMonthlyTotal.toLocaleString('en-IN')}/mo
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
@@ -1004,110 +1020,158 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
             </section>
 
             {/* LIVE FEE DETAILS & BREAKDOWN (Shows exact fee to pay at admission time) */}
-            <section className="rounded-2xl border-2 border-emerald-300 bg-emerald-50/40 p-4 sm:p-5 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2.5">
+            <section className="rounded-2xl border-2 border-[#0b245b]/20 bg-white overflow-hidden shadow-sm">
+              <div className="bg-gradient-to-r from-[#081b45] via-[#0b245b] to-[#173982] text-white px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#e5a91f]">
                 <div>
-                  <h2 className="text-sm font-black text-emerald-950">
+                  <div className="text-[10px] font-black uppercase tracking-widest text-[#fff1b8]">
+                    Transparent Fee Structure
+                  </div>
+                  <h2 className="text-sm sm:text-base font-black text-white">
                     Applicable Fee Details — {classApplying} ({admissionType})
                   </h2>
-                  <p className="text-[11px] text-emerald-800">
+                  <p className="text-[11px] text-white/80">
                     Admission ke waqt kitna fee dena hai aur kya-kya lagega — niche live breakup dekhein.
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-2 rounded-xl bg-white border border-emerald-300 px-3 py-1.5 text-xs font-bold text-emerald-950 cursor-pointer">
+                <label className="inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/20 border border-white/25 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition-colors">
                   <input
                     type="checkbox"
                     checked={transportRequired}
                     onChange={(e) => setTransportRequired(e.target.checked)}
-                    className="rounded border-emerald-400"
+                    className="rounded border-white/50 accent-[#e5a91f]"
                   />
                   Transport / Bus Needed
                 </label>
               </div>
 
-              {transportRequired && (
-                <div>
-                  <label className="block font-bold text-emerald-950 mb-1">
-                    Bus Pickup Point / Stop Name
-                  </label>
-                  <input
-                    type="text"
-                    value={transportPickupPoint}
-                    onChange={(e) => setTransportPickupPoint(e.target.value)}
-                    placeholder="e.g. Chainpur Chowk / Village Name"
-                    className="w-full sm:max-w-md rounded-xl border border-emerald-300 bg-white px-3 py-2"
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-                <div className="lg:col-span-7 rounded-xl bg-white border border-emerald-200 overflow-hidden">
-                  <div className="bg-emerald-700 text-white px-3 py-1.5 text-[11px] font-extrabold">
-                    Admission &amp; Monthly Fee Breakup (Mandatory)
+              <div className="p-4 sm:p-5 space-y-4 svn-security-paper-card">
+                {transportRequired && (
+                  <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-3">
+                    <label className="block text-xs font-bold text-emerald-950 mb-1">
+                      Bus Pickup Point / Stop Name
+                    </label>
+                    <input
+                      type="text"
+                      value={transportPickupPoint}
+                      onChange={(e) => setTransportPickupPoint(e.target.value)}
+                      placeholder="e.g. Chainpur Chowk / Village Name"
+                      className="w-full sm:max-w-md rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs"
+                    />
                   </div>
-                  <table className="w-full text-xs border-collapse">
-                    <tbody className="divide-y divide-slate-100">
-                      {liveFeeBreakdown.mandatoryItems.map((item, idx) => (
-                        <tr key={`${item.label}-${idx}`}>
-                          <td className="py-2 px-3">
-                            <div className="font-bold text-slate-900">{item.label}</div>
-                            {item.note && (
-                              <div className="text-[10px] text-slate-500">{item.note}</div>
-                            )}
-                          </td>
-                          <td className="py-2 px-2 text-[10px] font-bold text-emerald-800 whitespace-nowrap">
-                            {item.frequency}
-                          </td>
-                          <td className="py-2 px-3 text-right font-mono-num font-black text-slate-900 whitespace-nowrap">
-                            {item.amount > 0 ? `₹${item.amount.toLocaleString('en-IN')}` : 'At Office'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                )}
 
-                <div className="lg:col-span-5 flex flex-col justify-between gap-3">
-                  <div className="rounded-xl bg-[#0b245b] text-white p-4 space-y-2">
-                    <div className="text-[11px] font-bold text-[#fff1b8] uppercase">
-                      Total Payable at Admission
-                    </div>
-                    <div className="font-display text-3xl font-black text-[#e5a91f] font-mono-num leading-none">
-                      ₹{liveFeeBreakdown.totalPayableAtAdmission.toLocaleString('en-IN')}
-                    </div>
-                    <div className="text-[11px] text-white/85 pt-1 border-t border-white/15 flex justify-between gap-2">
-                      <span>Next Monthly Fee (approx):</span>
-                      <span className="font-mono-num font-bold text-white">
-                        ₹{liveFeeBreakdown.recurringMonthlyTotal.toLocaleString('en-IN')}/mo
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                  <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-2xs flex flex-col">
+                    <div className="bg-slate-50 border-b border-slate-200 px-3.5 py-2 flex items-center justify-between text-[11px] font-black text-[#0b245b] uppercase tracking-wide">
+                      <span>Admission &amp; Monthly Fee Breakup</span>
+                      <span className="text-[10px] text-slate-500 font-bold">
+                        {liveFeeBreakdown.mandatoryItems.length} Heads
                       </span>
                     </div>
+                    <table className="w-full text-xs border-collapse flex-1">
+                      <tbody className="divide-y divide-slate-100">
+                        {liveFeeBreakdown.mandatoryItems.map((item, idx) => (
+                          <tr key={`${item.label}-${idx}`} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3.5">
+                              <div className="font-bold text-slate-900">{item.label}</div>
+                              {item.note && (
+                                <div className="text-[10px] text-slate-500 mt-0.5">{item.note}</div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-2 whitespace-nowrap">
+                              <span
+                                className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold border ${
+                                  item.frequency === 'Monthly'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : item.frequency === 'Annual'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-[#0b245b]/5 text-[#0b245b] border-[#0b245b]/20'
+                                }`}
+                              >
+                                {item.frequency}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right font-mono-num font-black text-[#0b245b] whitespace-nowrap">
+                              {item.amount > 0 ? `₹${item.amount.toLocaleString('en-IN')}` : 'At Office'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
 
-                  {liveFeeBreakdown.optionalItems.length > 0 && (
-                    <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-1.5">
-                      <div className="text-[11px] font-black text-slate-800">
-                        Optional / External Items (As per need)
+                  <div className="lg:col-span-5 flex flex-col justify-between gap-3">
+                    <div className="rounded-2xl bg-gradient-to-br from-[#071940] via-[#0b245b] to-[#133883] text-white p-5 space-y-3 border border-[#e5a91f]/40 shadow-md">
+                      <div>
+                        <div className="text-[10px] font-black text-[#fff1b8] uppercase tracking-widest">
+                          Total Payable at Admission
+                        </div>
+                        <div className="font-display text-3xl sm:text-4xl font-black text-[#e5a91f] font-mono-num leading-tight mt-1">
+                          ₹{liveFeeBreakdown.totalPayableAtAdmission.toLocaleString('en-IN')}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600">
-                        {liveFeeBreakdown.optionalItems.map((opt) => (
-                          <div key={opt.label} className="flex justify-between gap-1">
-                            <span className="truncate">{opt.label}</span>
-                            <span className="font-mono-num font-bold text-slate-900 shrink-0">
-                              ₹{opt.amount.toLocaleString('en-IN')}
-                            </span>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/15">
+                        <div className="rounded-xl bg-white/10 px-3 py-2">
+                          <div className="text-[9.5px] font-bold text-white/70 uppercase">
+                            One-Time / Annual
                           </div>
-                        ))}
+                          <div className="font-mono-num text-sm font-black text-white mt-0.5">
+                            ₹
+                            {liveFeeBreakdown.mandatoryItems
+                              .filter((i) => i.frequency === 'One-Time' || i.frequency === 'Annual')
+                              .reduce((s, i) => s + i.amount, 0)
+                              .toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-white/10 px-3 py-2">
+                          <div className="text-[9.5px] font-bold text-white/70 uppercase">
+                            Next Monthly Fee
+                          </div>
+                          <div className="font-mono-num text-sm font-black text-emerald-300 mt-0.5">
+                            ₹{liveFeeBreakdown.recurringMonthlyTotal.toLocaleString('en-IN')}/mo
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-[10px] text-white/75">
+                        Final payable amount office me verification ke baad receipt ke sath confirm
+                        hoga.
                       </div>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              {liveFeeBreakdown.feeNote && (
-                <p className="text-[11px] text-emerald-900/80 italic">
-                  Note: {liveFeeBreakdown.feeNote}
-                </p>
-              )}
+                    {liveFeeBreakdown.optionalItems.length > 0 && (
+                      <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-black text-[#0b245b]">
+                          <span>Optional / External Items</span>
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            As per need
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-slate-700">
+                          {liveFeeBreakdown.optionalItems.map((opt) => (
+                            <div
+                              key={opt.label}
+                              className="flex justify-between gap-2 border-b border-dashed border-slate-200 pb-0.5"
+                            >
+                              <span className="truncate">{opt.label}</span>
+                              <span className="font-mono-num font-bold text-slate-900 shrink-0">
+                                ₹{opt.amount.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {liveFeeBreakdown.feeNote && (
+                  <p className="text-[11px] text-slate-600 italic bg-slate-50 rounded-xl px-3.5 py-2 border border-slate-200/80">
+                    Note: {liveFeeBreakdown.feeNote}
+                  </p>
+                )}
+              </div>
             </section>
 
             {/* Section 2: Student Details */}

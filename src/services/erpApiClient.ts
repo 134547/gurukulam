@@ -1058,16 +1058,30 @@ export function trackOnlineAdmissionApi(
 export function fetchOnlineAdmissionsAdminApi(): Promise<{
   config: OnlineAdmissionConfig;
   applications: OnlineAdmissionRecord[];
+  feeCatalog?: import('../types/onlineAdmission').PublicAdmissionFeeCatalog;
 }> {
   return erpRequest('/api/online-admission/admin/list');
 }
 
 export function saveOnlineAdmissionConfigApi(
   config: Partial<OnlineAdmissionConfig>
-): Promise<{ config: OnlineAdmissionConfig }> {
+): Promise<{
+  config: OnlineAdmissionConfig;
+  feeCatalog?: import('../types/onlineAdmission').PublicAdmissionFeeCatalog;
+}> {
   return erpRequest('/api/online-admission/admin/config', {
     method: 'PUT',
     body: JSON.stringify(config),
+  });
+}
+
+export function updateOnlineAdmissionFeeApi(
+  id: string,
+  payload: Record<string, unknown>
+): Promise<{ application: OnlineAdmissionRecord }> {
+  return erpRequest(`/api/online-admission/admin/${encodeURIComponent(id)}/fee`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
   });
 }
 

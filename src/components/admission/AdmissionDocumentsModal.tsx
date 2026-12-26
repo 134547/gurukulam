@@ -6,6 +6,7 @@ import {
   FileText,
   IdCard,
   Image as ImageIcon,
+  IndianRupee,
   Printer,
   X,
   XCircle,
@@ -27,6 +28,7 @@ interface AdmissionDocumentsModalProps {
   application: OnlineAdmissionRecord | null; // null => Blank Parent's Identity Card
   initialTab?: AdmissionDocumentTab;
   onClose: () => void;
+  onEditFee?: (app: OnlineAdmissionRecord) => void;
 }
 
 export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = ({
@@ -34,6 +36,7 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
   application,
   initialTab = 'form',
   onClose,
+  onEditFee,
 }) => {
   const [activeDoc, setActiveDoc] = useState<AdmissionDocumentTab>(
     application ? initialTab : 'parent-id'
@@ -673,61 +676,165 @@ export const AdmissionDocumentsModal: React.FC<AdmissionDocumentsModalProps> = (
               </div>
 
               {/* Fee Summary Snapshot */}
-              {application.feeSnapshot && (
-                <div className="border border-emerald-300 rounded-xl overflow-hidden">
-                  <div className="bg-emerald-700 text-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide flex items-center justify-between gap-2">
-                    <span>4. Applicable Fee Summary at Admission</span>
-                    <span className="font-mono-num">
-                      {application.feeSnapshot.className} • {application.feeSnapshot.admissionType}
-                    </span>
-                  </div>
-                  <div className="p-3 space-y-2 bg-emerald-50/40">
-                    <table className="w-full text-[11px] border-collapse">
-                      <thead>
-                        <tr className="border-b border-emerald-200 text-emerald-900 text-left">
-                          <th className="py-1 font-bold">Fee Head</th>
-                          <th className="py-1 font-bold">Type</th>
-                          <th className="py-1 text-right font-bold">Amount (₹)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-emerald-100">
-                        {application.feeSnapshot.mandatoryItems.map((item, idx) => (
-                          <tr key={`${item.label}-${idx}`}>
-                            <td className="py-1 font-semibold text-slate-800">{item.label}</td>
-                            <td className="py-1 text-slate-600">{item.frequency}</td>
-                            <td className="py-1 text-right font-mono-num font-bold text-slate-900">
-                              {item.amount > 0 ? `₹${item.amount.toLocaleString('en-IN')}` : 'At Office'}
+              {application.feeSnapshot && (() => {
+                const snap = application.feeSnapshot;
+                const subtotal =
+                  snap.subtotalAtAdmission ??
+                  snap.mandatoryItems.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+                const discount = Math.max(0, Number(snap.discountAmount) || 0);
+                const paid = Math.max(0, Number(snap.paidAtAdmission) || 0);
+                const balance = Math.max(
+                  0,
+                  snap.balanceDue ?? snap.totalPayableAtAdmission - paid
+                );
+                const isPaidFull = snap.totalPayableAtAdmission > 0 && balance === 0;
+                return (
+                  <div className="border-2 border-[#0b245b]/25 rounded-xl overflow-hidden bg-white">
+                    <div className="bg-gradient-to-r from-[#0b245b] to-[#173982] text-white px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wide flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5">
+                        <IndianRupee className="w-3.5 h-3.5 text-[#e5a91f]" />
+                        4. Applicable Fee Summary at Admission
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-num text-[#fff1b8]">
+                          {snap.className} • {snap.admissionType}
+                        </span>
+                        {onEditFee && (
+                          <button
+                            type="button"
+                            onClick={() => onEditFee(application)}
+                            className="print:hidden inline-flex items-center gap-1 rounded-md bg-[#e5a91f] text-[#0b245b] px-2 py-0.5 text-[10px] font-black hover:bg-[#f0b936] cursor-pointer"
+                          >
+                            Edit Fee
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="p-3.5 space-y-2.5">
+                      <table className="w-full text-[11px] border-collapse">
+                        <thead>
+                          <tr className="border-b-2 border-[#0b245b]/15 text-[#0b245b] text-left">
+                            <th className="py-1.5 font-black">Fee Head</th>
+                            <th className="py-1.5 font-black">Type</th>
+                            <th className="py-1.5 text-right font-black">Amount (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {snap.mandatoryItems.map((item, idx) => (
+                            <tr key={`${item.label}-${idx}`}>
+                              <td className="py-1.5 pr-2">
+                                <div className="font-bold text-slate-900">{item.label}</div>
+                                {item.note && (
+                                  <div className="text-[9.5px] text-slate-500">{item.note}</div>
+                                )}
+                              </td>
+                              <td className="py-1.5 whitespace-nowrap">
+                                <span
+                                  className={`inline-block rounded px-1.5 py-0.5 text-[9.5px] font-bold border ${
+                                    item.frequency === 'Monthly'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : item.frequency === 'Annual'
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-[#0b245b]/5 text-[#0b245b] border-[#0b245b]/15'
+                                  }`}
+                                >
+                                  {item.frequency}
+                                </span>
+                              </td>
+                              <td className="py-1.5 text-right font-mono-num font-bold text-slate-900 whitespace-nowrap">
+                                {item.amount > 0 ? `₹${item.amount.toLocaleString('en-IN')}` : 'At Office'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="border-t-2 border-[#0b245b]/20">
+                          {discount > 0 && (
+                            <>
+                              <tr className="text-slate-600">
+                                <td colSpan={2} className="pt-1.5 font-semibold">
+                                  Gross Subtotal
+                                </td>
+                                <td className="pt-1.5 text-right font-mono-num font-bold">
+                                  ₹{subtotal.toLocaleString('en-IN')}
+                                </td>
+                              </tr>
+                              <tr className="text-emerald-700">
+                                <td colSpan={2} className="py-0.5 font-bold">
+                                  Concession / Discount
+                                  {snap.discountReason ? ` (${snap.discountReason})` : ''}
+                                </td>
+                                <td className="py-0.5 text-right font-mono-num font-black">
+                                  - ₹{discount.toLocaleString('en-IN')}
+                                </td>
+                              </tr>
+                            </>
+                          )}
+                          <tr className="bg-[#0b245b]/5 text-[#0b245b]">
+                            <td colSpan={2} className="py-2 px-2 font-black text-xs rounded-l">
+                              Total Payable at Admission
+                            </td>
+                            <td className="py-2 px-2 text-right font-mono-num text-sm font-black rounded-r">
+                              ₹{snap.totalPayableAtAdmission.toLocaleString('en-IN')}
                             </td>
                           </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t-2 border-emerald-300 text-emerald-950">
-                          <td colSpan={2} className="py-1.5 font-black">
-                            Estimated Total Payable at Admission
-                          </td>
-                          <td className="py-1.5 text-right font-mono-num text-sm font-black">
-                            ₹{application.feeSnapshot.totalPayableAtAdmission.toLocaleString('en-IN')}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                    {application.feeSnapshot.optionalItems.length > 0 && (
-                      <div className="text-[10px] text-slate-600 pt-1 border-t border-emerald-200">
-                        <strong>Optional / Extra Items (As per requirement):</strong>{' '}
-                        {application.feeSnapshot.optionalItems
-                          .map((i) => `${i.label} ₹${i.amount.toLocaleString('en-IN')}`)
-                          .join(' • ')}
+                          {paid > 0 && (
+                            <>
+                              <tr className="text-emerald-800">
+                                <td colSpan={2} className="pt-1.5 px-2 font-bold">
+                                  Paid at Admission
+                                  {snap.paymentMode ? ` • ${snap.paymentMode}` : ''}
+                                  {snap.paymentDate ? ` • ${fmtDateShortOrDash(snap.paymentDate)}` : ''}
+                                  {snap.receiptNo ? ` • Receipt #${snap.receiptNo}` : ''}
+                                </td>
+                                <td className="pt-1.5 px-2 text-right font-mono-num font-black">
+                                  ₹{paid.toLocaleString('en-IN')}
+                                </td>
+                              </tr>
+                              <tr className={isPaidFull ? 'text-emerald-700' : 'text-rose-700'}>
+                                <td colSpan={2} className="py-1 px-2 font-black">
+                                  {isPaidFull ? 'Balance Status' : 'Balance Due'}
+                                </td>
+                                <td className="py-1 px-2 text-right font-mono-num font-black">
+                                  {isPaidFull ? 'FULLY PAID' : `₹${balance.toLocaleString('en-IN')}`}
+                                </td>
+                              </tr>
+                            </>
+                          )}
+                        </tfoot>
+                      </table>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600 pt-1.5 border-t border-slate-100">
+                        <span>
+                          <strong>Next Recurring Monthly Fee:</strong>{' '}
+                          <span className="font-mono-num font-bold text-[#0b245b]">
+                            ₹{snap.recurringMonthlyTotal.toLocaleString('en-IN')}/month
+                          </span>
+                        </span>
+                        {snap.isCustomEdited && snap.editedBy && (
+                          <span className="text-slate-400">
+                            Updated by {snap.editedBy}
+                            {snap.editedAt ? ` • ${snap.editedAt}` : ''}
+                          </span>
+                        )}
                       </div>
-                    )}
-                    {application.feeSnapshot.feeNote && (
-                      <div className="text-[10px] text-slate-500 italic">
-                        {application.feeSnapshot.feeNote}
-                      </div>
-                    )}
+
+                      {snap.optionalItems.length > 0 && (
+                        <div className="text-[10px] text-slate-600 pt-1.5 border-t border-slate-100">
+                          <strong>Optional / Extra Items (As per requirement):</strong>{' '}
+                          {snap.optionalItems
+                            .map((i) => `${i.label} ₹${i.amount.toLocaleString('en-IN')}`)
+                            .join(' • ')}
+                        </div>
+                      )}
+                      {snap.feeNote && (
+                        <div className="text-[10px] text-slate-500 italic bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                          Note: {snap.feeNote}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Uploaded Aadhaar Card Copies */}
               {(application.studentAadhaarCardDataUrl ||

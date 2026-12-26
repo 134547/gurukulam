@@ -2,6 +2,22 @@ export type OnlineAdmissionStatus = 'Pending' | 'Approved' | 'Rejected';
 
 export type OnlineAdmissionType = 'School Only' | 'Hostel + School';
 
+export type AdmissionPaymentMode =
+  | 'Cash'
+  | 'UPI'
+  | 'Bank Transfer'
+  | 'Cheque'
+  | 'Card'
+  | 'Other';
+
+export interface AdmissionCustomFeeItem {
+  label: string;
+  amount: number;
+  frequency: 'One-Time' | 'Monthly' | 'Annual';
+  applyTo?: 'All' | OnlineAdmissionType;
+  note?: string;
+}
+
 export interface AdmissionFeeLineItem {
   label: string;
   amount: number;
@@ -21,10 +37,21 @@ export interface AdmissionFeeBreakdown {
   transportMonthlyFee: number;
   mandatoryItems: AdmissionFeeLineItem[];
   optionalItems: AdmissionFeeLineItem[];
+  subtotalAtAdmission?: number;
+  discountAmount?: number;
+  discountReason?: string;
   totalPayableAtAdmission: number;
+  paidAtAdmission?: number;
+  balanceDue?: number;
+  paymentMode?: AdmissionPaymentMode;
+  paymentDate?: string;
+  receiptNo?: string;
   totalOptionalEstimate: number;
   recurringMonthlyTotal: number;
   feeNote?: string;
+  isCustomEdited?: boolean;
+  editedBy?: string;
+  editedAt?: string;
 }
 
 export interface PublicAdmissionFeeCatalog {
@@ -33,6 +60,7 @@ export interface PublicAdmissionFeeCatalog {
   hostelMonthlyFee: number;
   transportMonthlyFee: number;
   feeNote: string;
+  customAdmissionItems?: AdmissionCustomFeeItem[];
   classFees: Array<{
     className: string;
     monthlyFee: number;
@@ -68,6 +96,7 @@ export interface OnlineAdmissionConfig {
   schoolAdmissionFee?: number;
   hostelAdmissionFee?: number;
   transportMonthlyFee?: number;
+  customAdmissionItems?: AdmissionCustomFeeItem[];
   feeNote?: string;
   updatedAt?: string;
   updatedBy?: string;
@@ -290,6 +319,26 @@ export function computeAdmissionFeeBreakdown(
     });
   }
 
+  const customItems = (catalog.customAdmissionItems || []).filter((item) => {
+    if (!item || !item.label?.trim()) return false;
+    if (!item.applyTo || item.applyTo === 'All') return true;
+    return item.applyTo === admissionType;
+  });
+  for (const cItem of customItems) {
+    const amt = Math.max(0, Number(cItem.amount) || 0);
+    mandatoryItems.push({
+      label: cItem.label.trim(),
+      amount: amt,
+      frequency:
+        cItem.frequency === 'Monthly'
+          ? 'Monthly'
+          : cItem.frequency === 'Annual'
+            ? 'Annual'
+            : 'One-Time',
+      note: cItem.note?.trim() || undefined,
+    });
+  }
+
   const optionalItems: AdmissionFeeLineItem[] = (catalog.externalItems || [])
     .filter((item) => item && item.name)
     .map((item) => ({
@@ -299,15 +348,22 @@ export function computeAdmissionFeeBreakdown(
       note: 'As per requirement',
     }));
 
+  const customTotal = customItems.reduce((sum, item) => sum + Math.max(0, Number(item.amount) || 0), 0);
+  const customMonthlyTotal = customItems
+    .filter((item) => item.frequency === 'Monthly')
+    .reduce((sum, item) => sum + Math.max(0, Number(item.amount) || 0), 0);
+
   const totalPayableAtAdmission =
     schoolAdmissionFee +
     schoolMonthlyFee +
     schoolAnnualFee +
     hostelAdmissionFee +
     hostelMonthlyFee +
-    transportMonthlyFee;
+    transportMonthlyFee +
+    customTotal;
   const totalOptionalEstimate = optionalItems.reduce((sum, item) => sum + item.amount, 0);
-  const recurringMonthlyTotal = schoolMonthlyFee + hostelMonthlyFee + transportMonthlyFee;
+  const recurringMonthlyTotal =
+    schoolMonthlyFee + hostelMonthlyFee + transportMonthlyFee + customMonthlyTotal;
 
   return {
     className: classApplying,
@@ -321,10 +377,72 @@ export function computeAdmissionFeeBreakdown(
     transportMonthlyFee,
     mandatoryItems,
     optionalItems,
+    subtotalAtAdmission: totalPayableAtAdmission,
+    discountAmount: 0,
     totalPayableAtAdmission,
+    paidAtAdmission: 0,
+    balanceDue: totalPayableAtAdmission,
     totalOptionalEstimate,
     recurringMonthlyTotal,
     feeNote: catalog.feeNote,
+  };
+}
+
+export function recalcAdmissionFeeBreakdown(
+  input: Omit<
+    AdmissionFeeBreakdown,
+    'subtotalAtAdmission' | 'totalPayableAtAdmission' | 'balanceDue' | 'totalOptionalEstimate' | 'recurringMonthlyTotal'
+  > & {
+    subtotalAtAdmission?: number;
+    totalPayableAtAdmission?: number;
+    balanceDue?: number;
+    totalOptionalEstimate?: number;
+    recurringMonthlyTotal?: number;
+  }
+): AdmissionFeeBreakdown {
+  const mandatoryItems: AdmissionFeeLineItem[] = (input.mandatoryItems || [])
+    .filter((item) => item && item.label && item.label.trim())
+    .map((item) => ({
+      label: item.label.trim(),
+      amount: Math.max(0, Math.round(Number(item.amount) || 0)),
+      frequency:
+        item.frequency === 'Monthly' || item.frequency === 'Annual' || item.frequency === 'Optional'
+          ? item.frequency
+          : 'One-Time',
+      note: item.note?.trim() || undefined,
+    }));
+
+  const optionalItems: AdmissionFeeLineItem[] = (input.optionalItems || [])
+    .filter((item) => item && item.label && item.label.trim())
+    .map((item) => ({
+      label: item.label.trim(),
+      amount: Math.max(0, Math.round(Number(item.amount) || 0)),
+      frequency: 'Optional',
+      note: item.note?.trim() || undefined,
+    }));
+
+  const subtotalAtAdmission = mandatoryItems.reduce((sum, item) => sum + item.amount, 0);
+  const rawDiscount = Math.max(0, Math.round(Number(input.discountAmount) || 0));
+  const discountAmount = Math.min(rawDiscount, subtotalAtAdmission);
+  const totalPayableAtAdmission = Math.max(0, subtotalAtAdmission - discountAmount);
+  const paidAtAdmission = Math.max(0, Math.round(Number(input.paidAtAdmission) || 0));
+  const balanceDue = Math.max(0, totalPayableAtAdmission - paidAtAdmission);
+  const totalOptionalEstimate = optionalItems.reduce((sum, item) => sum + item.amount, 0);
+  const recurringMonthlyTotal = mandatoryItems
+    .filter((item) => item.frequency === 'Monthly')
+    .reduce((sum, item) => sum + item.amount, 0);
+
+  return {
+    ...input,
+    mandatoryItems,
+    optionalItems,
+    subtotalAtAdmission,
+    discountAmount,
+    totalPayableAtAdmission,
+    paidAtAdmission,
+    balanceDue,
+    totalOptionalEstimate,
+    recurringMonthlyTotal,
   };
 }
 

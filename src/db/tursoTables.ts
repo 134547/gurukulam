@@ -679,6 +679,16 @@ export async function upsertSingleOnlineAdmissionToTurso(
   );
 }
 
+export async function updateSingleOnlineAdmissionRowInTurso(
+  record: OnlineAdmissionRecord
+): Promise<void> {
+  const client = getTursoClient();
+  if (!client) return;
+  await ensureTursoDataTables();
+  const now = new Date().toISOString();
+  await client.execute(buildOnlineAdmissionUpsertStatement(record, now));
+}
+
 export async function getTursoDataTablesStatus(): Promise<{
   configured: boolean;
   tablesReady: boolean;

@@ -116,6 +116,7 @@ import {
   mirrorHostelAllocationToSql,
   getOnlineAdmissionData,
   appendOnlineAdmissionRecord,
+  updateSingleOnlineAdmissionRecord,
   mutateHostelData,
   mutateIdCardData,
   mutateOnlineAdmissionData,
@@ -159,6 +160,10 @@ import {
   extractAdmissionYear,
   formatYearlyAdmissionNo,
   parseAdmissionSeqForYear,
+  recalcAdmissionFeeBreakdown,
+  type AdmissionCustomFeeItem,
+  type AdmissionFeeLineItem,
+  type AdmissionPaymentMode,
   type OnlineAdmissionConfig,
   type OnlineAdmissionRecord,
   type OnlineAdmissionStatus,
@@ -5031,6 +5036,27 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       defaultAmount: Math.max(0, Number(item.defaultAmount) || 0),
     }));
 
+    const customAdmissionItems: AdmissionCustomFeeItem[] = Array.isArray(config.customAdmissionItems)
+      ? config.customAdmissionItems
+          .filter((item) => item && typeof item === 'object' && String(item.label || '').trim())
+          .slice(0, 20)
+          .map((item) => ({
+            label: sanitizeStr(String(item.label || ''), 80).trim(),
+            amount: Math.max(0, Math.min(500000, Math.round(Number(item.amount) || 0))),
+            frequency:
+              item.frequency === 'Monthly'
+                ? 'Monthly'
+                : item.frequency === 'Annual'
+                  ? 'Annual'
+                  : 'One-Time',
+            applyTo:
+              item.applyTo === 'School Only' || item.applyTo === 'Hostel + School'
+                ? item.applyTo
+                : 'All',
+            note: sanitizeStr(String(item.note || ''), 120).trim() || undefined,
+          }))
+      : [];
+
     return {
       schoolAdmissionFee: Math.max(0, Number(config.schoolAdmissionFee ?? 0) || 0),
       hostelAdmissionFee: Math.max(
@@ -5043,6 +5069,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         config.feeNote?.trim() ||
         DEFAULT_ONLINE_ADMISSION_CONFIG.feeNote ||
         '',
+      customAdmissionItems,
       classFees: classFeesRaw.map((cf) => ({
         className: cf.className,
         monthlyFee: Math.max(0, Number(cf.monthlyFee) || 0),
@@ -5411,7 +5438,8 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         return;
       }
       const data = await getOnlineAdmissionData();
-      res.json({ config: data.config, applications: data.applications });
+      const feeCatalog = await buildPublicAdmissionFeeCatalog(data.config);
+      res.json({ config: data.config, applications: data.applications, feeCatalog });
     } catch (err) {
       sendRouteError(res, 'GET /api/online-admission/admin/list', err);
     }
@@ -5463,6 +5491,28 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
             b.transportMonthlyFee !== undefined
               ? Math.max(0, Math.min(50000, Number(b.transportMonthlyFee) || 0))
               : cur.config.transportMonthlyFee ?? DEFAULT_ONLINE_ADMISSION_CONFIG.transportMonthlyFee ?? 0,
+          customAdmissionItems:
+            b.customAdmissionItems !== undefined && Array.isArray(b.customAdmissionItems)
+              ? b.customAdmissionItems
+                  .filter((item: unknown) => item && typeof item === 'object')
+                  .slice(0, 20)
+                  .map((rawItem: Record<string, unknown>) => ({
+                    label: sanitizeStr(String(rawItem.label || ''), 80).trim(),
+                    amount: Math.max(0, Math.min(500000, Math.round(Number(rawItem.amount) || 0))),
+                    frequency:
+                      rawItem.frequency === 'Monthly'
+                        ? ('Monthly' as const)
+                        : rawItem.frequency === 'Annual'
+                          ? ('Annual' as const)
+                          : ('One-Time' as const),
+                    applyTo:
+                      rawItem.applyTo === 'School Only' || rawItem.applyTo === 'Hostel + School'
+                        ? rawItem.applyTo
+                        : ('All' as const),
+                    note: sanitizeStr(String(rawItem.note || ''), 120).trim() || undefined,
+                  }))
+                  .filter((item: AdmissionCustomFeeItem) => item.label.length > 0)
+              : cur.config.customAdmissionItems ?? [],
           feeNote:
             b.feeNote !== undefined
               ? sanitizeStr(String(b.feeNote || ''), 300)
@@ -5482,9 +5532,156 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         'Online Admissions',
         `Online admission status set to ${updated.isOpen ? 'OPEN' : 'CLOSED'} (Session ${updated.sessionLabel}).`
       );
-      res.json({ config: updated });
+      const feeCatalog = await buildPublicAdmissionFeeCatalog(updated);
+      res.json({ config: updated, feeCatalog });
     } catch (err) {
       sendRouteError(res, 'PUT /api/online-admission/admin/config', err);
+    }
+  });
+
+  app.put('/api/online-admission/admin/:id/fee', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageAdmissions(actor)) {
+        res.status(403).json({ error: 'Student or School management permission is required.' });
+        return;
+      }
+      const id = sanitizeStr(String(req.params.id || ''), 120);
+      const b = req.body ?? {};
+      const allowedModes = new Set<AdmissionPaymentMode>([
+        'Cash',
+        'UPI',
+        'Bank Transfer',
+        'Cheque',
+        'Card',
+        'Other',
+      ]);
+
+      const rawMandatory = Array.isArray(b.mandatoryItems) ? b.mandatoryItems : null;
+      if (!rawMandatory || rawMandatory.length === 0) {
+        res.status(400).json({ error: 'At least one admission fee item is required.' });
+        return;
+      }
+
+      const mandatoryItems: AdmissionFeeLineItem[] = rawMandatory
+        .slice(0, 30)
+        .filter((item: unknown) => item && typeof item === 'object')
+        .map((item: Record<string, unknown>) => ({
+          label: sanitizeStr(String(item.label || ''), 100).trim(),
+          amount: Math.max(0, Math.min(500000, Math.round(Number(item.amount) || 0))),
+          frequency:
+            item.frequency === 'Monthly'
+              ? ('Monthly' as const)
+              : item.frequency === 'Annual'
+                ? ('Annual' as const)
+                : ('One-Time' as const),
+          note: sanitizeStr(String(item.note || ''), 140).trim() || undefined,
+        }))
+        .filter((item: AdmissionFeeLineItem) => item.label.length > 0);
+
+      if (mandatoryItems.length === 0) {
+        res.status(400).json({ error: 'Please provide valid fee item labels.' });
+        return;
+      }
+
+      const optionalItems: AdmissionFeeLineItem[] = Array.isArray(b.optionalItems)
+        ? b.optionalItems
+            .slice(0, 30)
+            .filter((item: unknown) => item && typeof item === 'object')
+            .map((item: Record<string, unknown>) => ({
+              label: sanitizeStr(String(item.label || ''), 100).trim(),
+              amount: Math.max(0, Math.min(500000, Math.round(Number(item.amount) || 0))),
+              frequency: 'Optional' as const,
+              note: sanitizeStr(String(item.note || ''), 140).trim() || undefined,
+            }))
+            .filter((item: AdmissionFeeLineItem) => item.label.length > 0)
+        : [];
+
+      const discountAmount = Math.max(0, Math.min(500000, Math.round(Number(b.discountAmount) || 0)));
+      const discountReason = sanitizeStr(String(b.discountReason || ''), 160).trim() || undefined;
+      const paidAtAdmission = Math.max(0, Math.min(500000, Math.round(Number(b.paidAtAdmission) || 0)));
+      const rawMode = sanitizeStr(String(b.paymentMode || ''), 30) as AdmissionPaymentMode;
+      const paymentMode = allowedModes.has(rawMode) ? rawMode : undefined;
+      const rawPayDate = sanitizeStr(String(b.paymentDate || ''), 20).trim();
+      const paymentDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPayDate) ? rawPayDate : undefined;
+      const receiptNo = sanitizeStr(String(b.receiptNo || ''), 60).trim() || undefined;
+      const feeNote = sanitizeStr(String(b.feeNote || ''), 400).trim() || undefined;
+
+      const updatedRecord = await updateSingleOnlineAdmissionRecord(id, (prev) => {
+        const base = prev.feeSnapshot;
+        const transportRequired =
+          b.transportRequired !== undefined
+            ? Boolean(b.transportRequired)
+            : Boolean(base?.transportRequired ?? prev.transportRequired);
+        const admissionType: OnlineAdmissionType =
+          b.admissionType === 'Hostel + School' || b.admissionType === 'School Only'
+            ? b.admissionType
+            : base?.admissionType || prev.admissionType;
+
+        const nextSnapshot = recalcAdmissionFeeBreakdown({
+          className: base?.className || prev.classApplying,
+          admissionType,
+          transportRequired,
+          schoolAdmissionFee: Math.max(
+            0,
+            Math.min(500000, Math.round(Number(b.schoolAdmissionFee ?? base?.schoolAdmissionFee ?? 0) || 0))
+          ),
+          schoolMonthlyFee: Math.max(
+            0,
+            Math.min(500000, Math.round(Number(b.schoolMonthlyFee ?? base?.schoolMonthlyFee ?? 0) || 0))
+          ),
+          schoolAnnualFee: Math.max(
+            0,
+            Math.min(500000, Math.round(Number(b.schoolAnnualFee ?? base?.schoolAnnualFee ?? 0) || 0))
+          ),
+          hostelAdmissionFee: Math.max(
+            0,
+            Math.min(500000, Math.round(Number(b.hostelAdmissionFee ?? base?.hostelAdmissionFee ?? 0) || 0))
+          ),
+          hostelMonthlyFee: Math.max(
+            0,
+            Math.min(500000, Math.round(Number(b.hostelMonthlyFee ?? base?.hostelMonthlyFee ?? 0) || 0))
+          ),
+          transportMonthlyFee: Math.max(
+            0,
+            Math.min(500000, Math.round(Number(b.transportMonthlyFee ?? base?.transportMonthlyFee ?? 0) || 0))
+          ),
+          mandatoryItems,
+          optionalItems,
+          discountAmount,
+          discountReason,
+          paidAtAdmission,
+          paymentMode,
+          paymentDate,
+          receiptNo,
+          feeNote,
+          isCustomEdited: true,
+          editedBy: actor.name,
+          editedAt: nowLabel(),
+        });
+
+        return {
+          ...prev,
+          admissionType,
+          transportRequired,
+          feeSnapshot: nextSnapshot,
+        };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        'Updated Admission Fee',
+        'Online Admissions',
+        `${updatedRecord.studentName} (${updatedRecord.regNo}) — Payable: ₹${updatedRecord.feeSnapshot?.totalPayableAtAdmission ?? 0}, Paid: ₹${updatedRecord.feeSnapshot?.paidAtAdmission ?? 0}, Due: ₹${updatedRecord.feeSnapshot?.balanceDue ?? 0}`
+      );
+
+      res.json({ application: updatedRecord });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'NOT_FOUND') {
+        res.status(404).json({ error: 'Admission application not found.' });
+        return;
+      }
+      sendRouteError(res, 'PUT /api/online-admission/admin/:id/fee', err);
     }
   });
 
