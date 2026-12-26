@@ -41,9 +41,26 @@ interface PublicOnlineAdmissionViewProps {
   onBackHome: () => void;
 }
 
-async function compressImageFile(file: File, maxDim = 480, quality = 0.78): Promise<string> {
-  if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
-    throw new Error('Please upload a JPG, PNG, or WebP photo.');
+function isSupportedImageFile(file: File): boolean {
+  if (/^image\/(jpeg|jpg|png|webp|gif|bmp)$/i.test(file.type)) return true;
+  // Many Android/iOS camera pickers leave file.type empty
+  if (!file.type) {
+    return /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name || '');
+  }
+  return false;
+}
+
+async function compressImageFile(
+  file: File,
+  maxDim = 480,
+  quality = 0.78,
+  targetMaxChars = 220_000
+): Promise<string> {
+  if (!isSupportedImageFile(file)) {
+    throw new Error('Please upload a JPG, PNG, or WebP photo (HEIC/PDF is not supported here).');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('Selected photo is larger than 12 MB. Please choose a smaller image.');
   }
   const reader = new FileReader();
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
@@ -54,19 +71,35 @@ async function compressImageFile(file: File, maxDim = 480, quality = 0.78): Prom
   const img = new Image();
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
-    img.onerror = () => reject(new Error('Invalid image file.'));
+    img.onerror = () => reject(new Error('Could not decode this image file. Please try another JPG/PNG photo.'));
     img.src = rawDataUrl;
   });
-  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return rawDataUrl;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', quality);
+
+  const renderAt = (dim: number, q: number): string => {
+    const scale = Math.min(1, dim / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return rawDataUrl;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', q);
+  };
+
+  let curDim = maxDim;
+  let curQ = quality;
+  let out = renderAt(curDim, curQ);
+  // Adaptively shrink so combined payload (up to 6 photos) stays well under Vercel's 4.5 MB limit
+  for (let attempt = 0; attempt < 4 && out.length > targetMaxChars; attempt += 1) {
+    curQ = Math.max(0.45, curQ - 0.12);
+    curDim = Math.max(280, Math.round(curDim * 0.8));
+    out = renderAt(curDim, curQ);
+  }
+  return out;
 }
 
 export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps> = ({
@@ -167,6 +200,8 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitWarning, setSubmitWarning] = useState<string | null>(null);
+  const [cfgError, setCfgError] = useState<string | null>(null);
   const [submittedApp, setSubmittedApp] = useState<OnlineAdmissionRecord | null>(null);
   const [copiedReg, setCopiedReg] = useState(false);
 
@@ -183,28 +218,34 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
     tab: AdmissionDocumentTab;
   } | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    fetchPublicAdmissionConfigApi()
+  const loadPublicConfig = () => {
+    setLoadingCfg(true);
+    setCfgError(null);
+    return fetchPublicAdmissionConfigApi()
       .then((res) => {
-        if (!active) return;
         setConfig(res.config);
         if (res.feeCatalog) setFeeCatalog(res.feeCatalog);
         if (res.nextAdmissionNoPreview) setNextAdmissionNoPreview(res.nextAdmissionNoPreview);
         if (Array.isArray(res.classes) && res.classes.length > 0) {
           setClasses(res.classes);
-          setClassApplying(res.classes[0]);
+          setClassApplying((prev) => (res.classes.includes(prev) ? prev : res.classes[0]));
         }
       })
-      .catch(() => {
-        // Keep safe defaults
+      .catch((err) => {
+        setCfgError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load latest admission configuration from server.'
+        );
       })
       .finally(() => {
-        if (active) setLoadingCfg(false);
+        setLoadingCfg(false);
       });
-    return () => {
-      active = false;
-    };
+  };
+
+  useEffect(() => {
+    void loadPublicConfig();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const liveFeeBreakdown = computeAdmissionFeeBreakdown(
@@ -223,7 +264,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
   const handlePhotoUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     setter: (val: string) => void,
-    options?: { maxDim?: number; quality?: number; autoCheckDoc?: string }
+    options?: { maxDim?: number; quality?: number; targetMaxChars?: number; autoCheckDoc?: string }
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -231,8 +272,9 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
     try {
       const compressed = await compressImageFile(
         file,
-        options?.maxDim ?? 480,
-        options?.quality ?? 0.78
+        options?.maxDim ?? 420,
+        options?.quality ?? 0.76,
+        options?.targetMaxChars ?? 160_000
       );
       setter(compressed);
       if (options?.autoCheckDoc) {
@@ -246,9 +288,71 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
     }
   };
 
+  const validateAdmissionForm = (): { message: string; fieldId?: string } | null => {
+    if (!classApplying.trim()) {
+      return { message: 'Please select the class you are applying for.', fieldId: 'oa-class' };
+    }
+    if (!studentName.trim() || studentName.trim().length < 2) {
+      return { message: 'Please enter the Student Full Name (at least 2 letters).', fieldId: 'oa-student-name' };
+    }
+    if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+      return { message: 'Please select a valid Date of Birth.', fieldId: 'oa-dob' };
+    }
+    if (!fatherName.trim() || fatherName.trim().length < 2) {
+      return { message: "Please enter Father's Name.", fieldId: 'oa-father-name' };
+    }
+    if (!motherName.trim() || motherName.trim().length < 2) {
+      return { message: "Please enter Mother's Name.", fieldId: 'oa-mother-name' };
+    }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (
+      !phone.trim() ||
+      /[A-Za-z]/.test(phone) ||
+      phoneDigits.length < 10 ||
+      /^(\d)\1{9}$/.test(phoneDigits.slice(-10))
+    ) {
+      return {
+        message: 'Please enter a valid 10-digit Primary Mobile Number (e.g. 9876543210).',
+        fieldId: 'oa-phone',
+      };
+    }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return { message: 'Please enter a valid Email address or leave it blank.', fieldId: 'oa-email' };
+    }
+    if (!permanentAddress.trim() || permanentAddress.trim().length < 4) {
+      return {
+        message: 'Please enter the Permanent Address (House / Street / Village / Ward).',
+        fieldId: 'oa-address',
+      };
+    }
+    if (!declaration) {
+      return {
+        message: 'Please tick the Declaration checkbox below before submitting the form.',
+        fieldId: 'oa-declaration',
+      };
+    }
+    return null;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setSubmitWarning(null);
+    const validationErr = validateAdmissionForm();
+    if (validationErr) {
+      setFormError(validationErr.message);
+      if (validationErr.fieldId) {
+        const el = document.getElementById(validationErr.fieldId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (typeof (el as HTMLInputElement).focus === 'function') {
+            window.setTimeout(() => (el as HTMLInputElement).focus(), 250);
+          }
+        }
+      }
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await submitOnlineAdmissionApi({
@@ -262,7 +366,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
         tcNo,
         penNo,
         birthCertNo,
-        studentName,
+        studentName: studentName.trim(),
         dob,
         gender,
         bloodGroup,
@@ -274,11 +378,11 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
         nationality,
         identificationMark,
         medicalConditions,
-        fatherName,
+        fatherName: fatherName.trim(),
         fatherOccupation,
         fatherEducation,
         fatherAadhaar,
-        motherName,
+        motherName: motherName.trim(),
         motherOccupation,
         motherEducation,
         motherAadhaar,
@@ -286,15 +390,15 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
         guardianName,
         guardianRelation,
         siblingInfo,
-        phone,
-        altPhone,
+        phone: phone.trim(),
+        altPhone: altPhone.trim(),
         emergencyContactName,
-        emergencyContactPhone,
-        email,
+        emergencyContactPhone: emergencyContactPhone.trim(),
+        email: email.trim(),
         transportRequired,
         transportPickupPoint,
         documentsChecklist,
-        permanentAddress,
+        permanentAddress: permanentAddress.trim(),
         villageCity,
         postOffice,
         district,
@@ -311,6 +415,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
       });
       setSubmittedApp(res.application);
       setConfig(res.config);
+      if (res.warning) setSubmitWarning(res.warning);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to submit admission form.');
@@ -628,6 +733,11 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                 online admission form save ho gaya hai. Niche se apna <strong>Filled Form</strong>{' '}
                 aur <strong>Parent&apos;s Identity Card</strong> print ya download kar lein.
               </p>
+              {submitWarning && (
+                <div className="max-w-xl mx-auto mt-3 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs font-semibold text-amber-900">
+                  {submitWarning}
+                </div>
+              )}
             </div>
 
             <div className="inline-flex items-center gap-3 rounded-2xl bg-slate-50 border border-slate-200 px-5 py-3">
@@ -735,9 +845,25 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
         ) : (
           /* Complete Public Online Admission Form */
           <form
+            noValidate
             onSubmit={handleSubmit}
             className="rounded-3xl bg-white border border-slate-200 shadow-sm p-5 sm:p-8 space-y-6 text-xs"
           >
+            {cfgError && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{cfgError}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void loadPublicConfig()}
+                  className="px-2.5 py-1 rounded-lg bg-amber-200/70 hover:bg-amber-200 font-bold text-amber-950 cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             {formError && (
               <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-bold text-rose-800 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -756,6 +882,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                     Class Applying For *
                   </label>
                   <select
+                    id="oa-class"
                     value={classApplying}
                     onChange={(e) => setClassApplying(e.target.value)}
                     required
@@ -994,6 +1121,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                     Student Full Name *
                   </label>
                   <input
+                    id="oa-student-name"
                     type="text"
                     required
                     value={studentName}
@@ -1005,6 +1133,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Date of Birth *</label>
                   <input
+                    id="oa-dob"
                     type="date"
                     required
                     value={dob}
@@ -1152,6 +1281,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Father&apos;s Name *</label>
                   <input
+                    id="oa-father-name"
                     type="text"
                     required
                     value={fatherName}
@@ -1176,6 +1306,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                     Primary Mobile Number *
                   </label>
                   <input
+                    id="oa-phone"
                     type="tel"
                     required
                     value={phone}
@@ -1187,6 +1318,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Mother&apos;s Name *</label>
                   <input
+                    id="oa-mother-name"
                     type="text"
                     required
                     value={motherName}
@@ -1243,6 +1375,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Email (Optional)</label>
                   <input
+                    id="oa-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -1364,6 +1497,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                     Permanent Address (House / Street / Ward) *
                   </label>
                   <input
+                    id="oa-address"
                     type="text"
                     required
                     value={permanentAddress}
@@ -1574,8 +1708,9 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                         accept="image/jpeg,image/png,image/webp"
                         onChange={(e) =>
                           void handlePhotoUpload(e, slot.setter, {
-                            maxDim: 960,
-                            quality: 0.78,
+                            maxDim: 880,
+                            quality: 0.72,
+                            targetMaxChars: 240_000,
                             autoCheckDoc: slot.docKey,
                           })
                         }
@@ -1627,10 +1762,15 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
             <section className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
+                  id="oa-declaration"
                   type="checkbox"
                   checked={declaration}
-                  onChange={(e) => setDeclaration(e.target.checked)}
-                  required
+                  onChange={(e) => {
+                    setDeclaration(e.target.checked);
+                    if (e.target.checked && formError?.includes('Declaration')) {
+                      setFormError(null);
+                    }
+                  }}
                   className="mt-0.5 rounded border-slate-400"
                 />
                 <span className="text-slate-700 leading-relaxed">
@@ -1639,6 +1779,13 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                   to document verification by {config.schoolTitle}.
                 </span>
               </label>
+
+              {formError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-bold text-rose-800 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
@@ -1651,7 +1798,7 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !declaration}
+                  disabled={submitting}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#0b245b] text-white px-6 py-3 text-sm font-extrabold hover:bg-[#081b45] disabled:opacity-50 cursor-pointer shadow-xs"
                 >
                   <CheckCircle2 className="w-4 h-4 text-[#e5a91f]" />

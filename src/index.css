@@ -70,43 +70,41 @@
   }
 }
 
-/* Seamless organic fingerprint-contour guilloche security-paper canvas */
+/* Seamless organic fingerprint-contour guilloche security-paper canvas (deep & crisp) */
 .sibaq-page-canvas {
-  background-color: #fafaf7;
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(250, 250, 247, 0.12) 45%, rgba(255, 255, 255, 0.22) 100%),
-    url('/assets/svn-fingerprint-paper.svg');
-  background-repeat: no-repeat, repeat;
-  background-size: 100% 100%, 480px 480px;
-}
-
-/* Reusable subtle security-paper surface for footers, cards, and modals */
-.svn-security-paper {
-  background-color: #fafaf7;
-  background-image: url('/assets/svn-fingerprint-paper.svg');
+  background-color: #f7f6f1;
+  background-image: url('/assets/svn-fingerprint-paper.svg?v=2');
   background-repeat: repeat;
   background-size: 460px 460px;
 }
 
-/* Print-exact institutional security paper for certificates and report cards */
-.svn-security-paper-print {
-  background-color: #fdfcf8;
-  background-image: url('/assets/svn-fingerprint-paper.svg');
+/* Reusable subtle security-paper surface for footers, cards, and modals */
+.svn-security-paper {
+  background-color: #f7f6f1;
+  background-image: url('/assets/svn-fingerprint-paper.svg?v=2');
   background-repeat: repeat;
   background-size: 440px 440px;
+}
+
+/* Print-exact institutional security paper for certificates and report cards */
+.svn-security-paper-print {
+  background-color: #faf8f2;
+  background-image: url('/assets/svn-fingerprint-paper.svg?v=2');
+  background-repeat: repeat;
+  background-size: 420px 420px;
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
 
-/* Signature Sibaq hero rendered in Royal Navy + Flame Gold with organic contour ridges */
+/* Signature Sibaq hero rendered in Royal Navy + Flame Gold with deep organic contour ridges */
 .sibaq-hero-pattern {
   background-color: #0b245b;
   background-image:
-    radial-gradient(circle at 12% 18%, rgba(229, 169, 31, 0.22) 0%, transparent 44%),
-    radial-gradient(circle at 88% 82%, rgba(255, 255, 255, 0.08) 0%, transparent 48%),
-    url('/assets/svn-fingerprint-navy.svg');
+    radial-gradient(circle at 12% 18%, rgba(229, 169, 31, 0.24) 0%, transparent 44%),
+    radial-gradient(circle at 88% 82%, rgba(255, 255, 255, 0.1) 0%, transparent 48%),
+    url('/assets/svn-fingerprint-navy.svg?v=2');
   background-repeat: no-repeat, no-repeat, repeat;
-  background-size: auto, auto, 480px 480px;
+  background-size: auto, auto, 460px 460px;
 }
 
 /* Signature Sibaq top-center white concave notch cut into the Royal Navy header */
@@ -228,10 +226,10 @@
   }
 
   body {
-    background-color: #fdfcf8 !important;
-    background-image: url('/assets/svn-fingerprint-paper.svg') !important;
+    background-color: #faf8f2 !important;
+    background-image: url('/assets/svn-fingerprint-paper.svg?v=2') !important;
     background-repeat: repeat !important;
-    background-size: 440px 440px !important;
+    background-size: 420px 420px !important;
     print-color-adjust: exact !important;
     -webkit-print-color-adjust: exact !important;
   }

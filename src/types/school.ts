@@ -148,6 +148,10 @@ export interface StudentRecord {
   session: string;
   status: 'Active' | 'Inactive';
   admissionDate?: string; // YYYY-MM-DD
+  photoDataUrl?: string;
+  dob?: string; // YYYY-MM-DD
+  bloodGroup?: string;
+  address?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

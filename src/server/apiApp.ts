@@ -145,6 +145,7 @@ import {
   getStaffByUsername,
   getStudentAdmissionDateMap,
   loadErpBootstrap,
+  mutateIdCardData,
   resolveEffectivePermissionsForStaff,
   setBulkStudentAdmissionDates,
   setStudentAdmissionDate,
@@ -152,6 +153,7 @@ import {
   updateStaffPasswordHash,
   updateStaffProfilePhoto,
 } from '../db/erpRepo.ts';
+import { sanitizeIdCardData } from '../types/idCard.ts';
 import { registerErpRoutes } from './erpRoutes.ts';
 import { isEncryptionConfigured } from './cryptoUtil.ts';
 import {
@@ -177,7 +179,7 @@ import {
   isImageKitConfigured,
   isImageKitUrl,
 } from '../db/imagekitMedia.ts';
-import { getTursoDataTablesStatus } from '../db/tursoTables.ts';
+import { getTursoDataTablesStatus, setStudentPhotoUrlInTurso } from '../db/tursoTables.ts';
 import {
   migrateAllImagesToImageKit,
   syncStudentsAndAdmissionsToTurso,
@@ -1599,19 +1601,37 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
     };
 
     const hostelProfileDates = new Map<string, string>();
+    const hostelProfilePhotos = new Map<string, string>();
     for (const prof of erpPayload.hostel?.profiles || []) {
-      if (prof.studentId && prof.admissionDate && /^\d{4}-\d{2}-\d{2}$/.test(prof.admissionDate)) {
+      if (!prof.studentId) continue;
+      if (prof.admissionDate && /^\d{4}-\d{2}-\d{2}$/.test(prof.admissionDate)) {
         hostelProfileDates.set(prof.studentId, prof.admissionDate);
       }
+      if (prof.photoDataUrl && prof.photoDataUrl.trim()) {
+        hostelProfilePhotos.set(prof.studentId, prof.photoDataUrl.trim());
+      }
     }
-    const hydratedStudents = allStudents.map((s) => ({
-      ...s,
-      admissionDate:
-        admissionDateMap[s.id] ||
-        hostelProfileDates.get(s.id) ||
-        parseDateLikeToIso(s.createdAt) ||
-        undefined,
-    }));
+    const idCardProfiles = erpPayload.idCards?.profiles || {};
+    const hydratedStudents = allStudents.map((s) => {
+      const cardProf = idCardProfiles[`student:${s.id}`];
+      const resolvedPhoto =
+        (s.photoDataUrl && s.photoDataUrl.trim()) ||
+        (cardProf?.photoDataUrl && cardProf.photoDataUrl.trim()) ||
+        hostelProfilePhotos.get(s.id) ||
+        undefined;
+      return {
+        ...s,
+        photoDataUrl: resolvedPhoto,
+        dob: cardProf?.dob || s.dob || undefined,
+        bloodGroup: cardProf?.bloodGroup || s.bloodGroup || undefined,
+        address: cardProf?.address || s.address || undefined,
+        admissionDate:
+          admissionDateMap[s.id] ||
+          hostelProfileDates.get(s.id) ||
+          parseDateLikeToIso(s.createdAt) ||
+          undefined,
+      };
+    });
 
     const scopedStudents = canSeeAllStudents
       ? hydratedStudents
@@ -1964,6 +1984,38 @@ app.post('/api/students', requireAuth, async (req: AuthedRequest, res) => {
 
     const settings = await getSettings();
     const id = existingId || makeSafeId('stu');
+
+    let photoDataUrl = prev?.photoDataUrl ?? '';
+    let photoExplicitlyCleared = false;
+    if (typeof data.photoDataUrl === 'string') {
+      if (data.photoDataUrl === '') {
+        photoDataUrl = '';
+        photoExplicitlyCleared = true;
+      } else if (isAllowedMediaUrl(data.photoDataUrl)) {
+        photoDataUrl = data.photoDataUrl.trim();
+      } else {
+        const parsed = parseImageDataUrl(data.photoDataUrl);
+        if (!parsed || data.photoDataUrl.length > 2_500_000) {
+          res
+            .status(400)
+            .json({ error: 'Student photo must be a valid JPEG, PNG, or WebP image under 2MB.' });
+          return;
+        }
+        photoDataUrl = await persistImageToTurso(data.photoDataUrl, {
+          category: 'student',
+          ownerRef: id,
+          fileName: sanitizeStr(data.name || 'student', 60),
+          isPrivate: false,
+        });
+      }
+    }
+
+    const dobRaw = data.dob !== undefined ? sanitizeStr(String(data.dob || ''), 20) : undefined;
+    const bloodGroupRaw =
+      data.bloodGroup !== undefined ? sanitizeStr(String(data.bloodGroup || ''), 12) : undefined;
+    const addressRaw =
+      data.address !== undefined ? sanitizeStr(String(data.address || ''), 260) : undefined;
+
     const record: StudentRecord = {
       id,
       ownerId: user.id,
@@ -1978,6 +2030,10 @@ app.post('/api/students', requireAuth, async (req: AuthedRequest, res) => {
       gender: data.gender === 'Female' || data.gender === 'Other' ? data.gender : 'Male',
       session: sanitizeStr(data.session, 30) || settings.defaultSession || '2026-27',
       status: data.status === 'Inactive' ? 'Inactive' : 'Active',
+      photoDataUrl,
+      dob: dobRaw && /^\d{4}-\d{2}-\d{2}$/.test(dobRaw) ? dobRaw : undefined,
+      bloodGroup: bloodGroupRaw || undefined,
+      address: addressRaw || undefined,
       createdAt: prev?.createdAt ?? nowLabel(),
       updatedAt: nowLabel(),
     };
@@ -1995,16 +2051,127 @@ app.post('/api/students', requireAuth, async (req: AuthedRequest, res) => {
         : getIstTodayIso();
 
     const saved = await upsertStudent(record);
+    if (photoExplicitlyCleared && isTursoConfigured()) {
+      await setStudentPhotoUrlInTurso(saved.id, '');
+    }
     await setStudentAdmissionDate(saved.id, resolvedAdmissionDate);
+
+    // Sync profile photo & extra fields with ID Cards profile store (non-destructive)
+    if (
+      typeof data.photoDataUrl === 'string' ||
+      dobRaw !== undefined ||
+      bloodGroupRaw !== undefined ||
+      addressRaw !== undefined
+    ) {
+      await mutateIdCardData((curCards) => {
+        const profileKey = `student:${saved.id}`;
+        const prevProf = curCards.profiles[profileKey] || { key: profileKey };
+        const nextProf = {
+          ...prevProf,
+          key: profileKey,
+          photoDataUrl: photoExplicitlyCleared
+            ? ''
+            : photoDataUrl || prevProf.photoDataUrl || '',
+          dob: dobRaw !== undefined ? (dobRaw && /^\d{4}-\d{2}-\d{2}$/.test(dobRaw) ? dobRaw : '') : prevProf.dob,
+          bloodGroup: bloodGroupRaw !== undefined ? bloodGroupRaw : prevProf.bloodGroup,
+          address: addressRaw !== undefined ? addressRaw : prevProf.address,
+          updatedAt: nowLabel(),
+        };
+        const next = sanitizeIdCardData({
+          config: curCards.config,
+          profiles: { ...curCards.profiles, [profileKey]: nextProf },
+        });
+        return { next, result: next };
+      }).catch(() => {});
+    }
+
     await appendActivityLog(
       user.name,
       existingId ? 'Updated Student' : 'Added Student',
       'Students',
       `${existingId ? 'Updated' : 'Enrolled'} ${saved.name} (${saved.className})`
     );
-    res.json({ student: { ...saved, admissionDate: resolvedAdmissionDate } });
+    res.json({
+      student: {
+        ...saved,
+        photoDataUrl: photoExplicitlyCleared ? '' : photoDataUrl,
+        dob: record.dob,
+        bloodGroup: record.bloodGroup,
+        address: record.address,
+        admissionDate: resolvedAdmissionDate,
+      },
+    });
   } catch (err) {
     sendRouteError(res, 'POST /api/students', err);
+  }
+});
+
+app.post('/api/students/:id/photo', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const user = req.authUser!;
+    const id = String(req.params.id || '').trim();
+    const target = await getStudentById(id);
+    if (!target) {
+      res.status(404).json({ error: 'Student not found.' });
+      return;
+    }
+    if (!isClassAllowedForUser(user, target.className)) {
+      res.status(403).json({ error: 'Cannot update photo for a student from another class.' });
+      return;
+    }
+
+    const rawPhoto = typeof req.body?.photoDataUrl === 'string' ? req.body.photoDataUrl.trim() : '';
+    let photoUrl = '';
+    if (rawPhoto !== '') {
+      if (isAllowedMediaUrl(rawPhoto)) {
+        photoUrl = rawPhoto;
+      } else {
+        const parsed = parseImageDataUrl(rawPhoto);
+        if (!parsed || rawPhoto.length > 2_500_000) {
+          res
+            .status(400)
+            .json({ error: 'Student photo must be a valid JPEG, PNG, or WebP image under 2MB.' });
+          return;
+        }
+        photoUrl = await persistImageToTurso(rawPhoto, {
+          category: 'student',
+          ownerRef: id,
+          fileName: sanitizeStr(target.name || 'student', 60),
+          isPrivate: false,
+        });
+      }
+    }
+
+    if (isTursoConfigured()) {
+      await setStudentPhotoUrlInTurso(id, photoUrl);
+    }
+    await mutateIdCardData((curCards) => {
+      const profileKey = `student:${id}`;
+      const prevProf = curCards.profiles[profileKey] || { key: profileKey };
+      const next = sanitizeIdCardData({
+        config: curCards.config,
+        profiles: {
+          ...curCards.profiles,
+          [profileKey]: {
+            ...prevProf,
+            key: profileKey,
+            photoDataUrl: photoUrl,
+            updatedAt: nowLabel(),
+          },
+        },
+      });
+      return { next, result: next };
+    }).catch(() => {});
+
+    await appendActivityLog(
+      user.name,
+      photoUrl ? 'Updated Student Photo' : 'Removed Student Photo',
+      'Students',
+      `Updated profile photo for ${target.name} (${target.className})`
+    );
+    res.json({ ok: true, photoDataUrl: photoUrl });
+  } catch (err) {
+    sendRouteError(res, 'POST /api/students/:id/photo', err);
   }
 });
 

@@ -9,6 +9,7 @@ import {
 import {
   readOnlineAdmissionStateFromTurso,
   syncOnlineAdmissionStateToTurso,
+  upsertSingleOnlineAdmissionToTurso,
 } from './tursoTables.ts';
 import { isTursoConfigured } from './tursoMedia.ts';
 import type {
@@ -67,6 +68,7 @@ import {
   createDefaultOnlineAdmissionData,
   DEFAULT_ONLINE_ADMISSION_CONFIG,
   type OnlineAdmissionModuleData,
+  type OnlineAdmissionRecord,
 } from '../types/onlineAdmission.ts';
 import { decryptJsonAtRest, encryptJsonAtRest } from '../server/cryptoUtil.ts';
 
@@ -1286,6 +1288,32 @@ export async function mutateOnlineAdmissionData<T>(
     }
     await writeJsonToStorage(PATHS.onlineAdmissions, normalized);
     return result;
+  });
+}
+
+export async function appendOnlineAdmissionRecord(
+  buildRecord: (
+    current: OnlineAdmissionModuleData
+  ) => { record: OnlineAdmissionRecord; nextSeq: number } | Promise<{ record: OnlineAdmissionRecord; nextSeq: number }>
+): Promise<{ config: OnlineAdmissionModuleData['config']; application: OnlineAdmissionRecord }> {
+  return enqueueWrite('onlineAdmissions', async () => {
+    const current = await getOnlineAdmissionData();
+    if (!current.config.isOpen) {
+      throw new Error('ADMISSION_CLOSED');
+    }
+    const { record, nextSeq } = await buildRecord(current);
+    if (isTursoConfigured()) {
+      await upsertSingleOnlineAdmissionToTurso(record, current.config, nextSeq);
+      return { config: current.config, application: record };
+    }
+    const nextApps = [record, ...current.applications].slice(0, 2000);
+    const normalized = normalizeOnlineAdmissionData({
+      config: current.config,
+      applications: nextApps,
+      nextSeq,
+    });
+    await writeJsonToStorage(PATHS.onlineAdmissions, normalized);
+    return { config: normalized.config, application: record };
   });
 }
 

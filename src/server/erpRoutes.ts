@@ -115,6 +115,7 @@ import {
   listTimetableSlots,
   mirrorHostelAllocationToSql,
   getOnlineAdmissionData,
+  appendOnlineAdmissionRecord,
   mutateHostelData,
   mutateIdCardData,
   mutateOnlineAdmissionData,
@@ -205,9 +206,12 @@ function sanitizeImageDataUrl(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim() : '';
   if (!s) return '';
   if (isAllowedMediaUrl(s)) return s;
-  if (s.length > 900_000) return '';
-  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return '';
-  return s;
+  if (s.length > 1_200_000) return '';
+  const match = s.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([\s\S]+)$/i);
+  if (!match) return '';
+  const cleanB64 = match[2].replace(/\s+/g, '');
+  if (!cleanB64 || !/^[A-Za-z0-9+/=]+$/.test(cleanB64)) return '';
+  return `data:${match[1].toLowerCase()};base64,${cleanB64}`;
 }
 
 function sanitizeHostelDocumentDataUrl(raw: unknown): { dataUrl: string; mimeType: string } | null {
@@ -5051,7 +5055,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
 
   function sanitizeAdmissionPhoto(raw: unknown): string {
     const s = sanitizeImageDataUrl(raw);
-    if (!s || s.length > 550_000) return '';
+    if (!s || s.length > 900_000) return '';
     return s;
   }
 
@@ -5204,6 +5208,31 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       );
 
       const preAdmId = makeSafeId('oadm');
+      const photoWarnings: string[] = [];
+      const safeUploadPhoto = async (
+        raw: unknown,
+        category: 'admission_photo' | 'admission_aadhaar',
+        ownerSuffix: string,
+        fileName: string,
+        label: string,
+        isPrivate: boolean
+      ): Promise<string> => {
+        const cleaned = sanitizeAdmissionPhoto(raw);
+        if (!cleaned) return '';
+        try {
+          return await persistImageToTurso(cleaned, {
+            category,
+            ownerRef: `${preAdmId}:${ownerSuffix}`,
+            fileName,
+            isPrivate,
+          });
+        } catch (uploadErr) {
+          console.warn(`Online admission photo upload warning (${label}):`, uploadErr);
+          photoWarnings.push(label);
+          return '';
+        }
+      };
+
       const [
         studentPhotoUrl,
         fatherPhotoUrl,
@@ -5212,48 +5241,15 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         fatherAadhaarUrl,
         motherAadhaarUrl,
       ] = await Promise.all([
-        persistImageToTurso(sanitizeAdmissionPhoto(b.studentPhotoDataUrl), {
-          category: 'admission_photo',
-          ownerRef: `${preAdmId}:student`,
-          fileName: 'student-photo',
-          isPrivate: false,
-        }),
-        persistImageToTurso(sanitizeAdmissionPhoto(b.fatherPhotoDataUrl), {
-          category: 'admission_photo',
-          ownerRef: `${preAdmId}:father`,
-          fileName: 'father-photo',
-          isPrivate: false,
-        }),
-        persistImageToTurso(sanitizeAdmissionPhoto(b.motherPhotoDataUrl), {
-          category: 'admission_photo',
-          ownerRef: `${preAdmId}:mother`,
-          fileName: 'mother-photo',
-          isPrivate: false,
-        }),
-        persistImageToTurso(sanitizeAdmissionPhoto(b.studentAadhaarCardDataUrl), {
-          category: 'admission_aadhaar',
-          ownerRef: `${preAdmId}:student-aadhaar`,
-          fileName: 'student-aadhaar',
-          isPrivate: true,
-        }),
-        persistImageToTurso(sanitizeAdmissionPhoto(b.fatherAadhaarCardDataUrl), {
-          category: 'admission_aadhaar',
-          ownerRef: `${preAdmId}:father-aadhaar`,
-          fileName: 'father-aadhaar',
-          isPrivate: true,
-        }),
-        persistImageToTurso(sanitizeAdmissionPhoto(b.motherAadhaarCardDataUrl), {
-          category: 'admission_aadhaar',
-          ownerRef: `${preAdmId}:mother-aadhaar`,
-          fileName: 'mother-aadhaar',
-          isPrivate: true,
-        }),
+        safeUploadPhoto(b.studentPhotoDataUrl, 'admission_photo', 'student', 'student-photo', 'Student Photo', false),
+        safeUploadPhoto(b.fatherPhotoDataUrl, 'admission_photo', 'father', 'father-photo', "Father's Photo", false),
+        safeUploadPhoto(b.motherPhotoDataUrl, 'admission_photo', 'mother', 'mother-photo', "Mother's Photo", false),
+        safeUploadPhoto(b.studentAadhaarCardDataUrl, 'admission_aadhaar', 'student-aadhaar', 'student-aadhaar', 'Student Aadhaar', true),
+        safeUploadPhoto(b.fatherAadhaarCardDataUrl, 'admission_aadhaar', 'father-aadhaar', 'father-aadhaar', "Father's Aadhaar", true),
+        safeUploadPhoto(b.motherAadhaarCardDataUrl, 'admission_aadhaar', 'mother-aadhaar', 'mother-aadhaar', "Mother's Aadhaar", true),
       ]);
 
-      const saved = await mutateOnlineAdmissionData((cur) => {
-        if (!cur.config.isOpen) {
-          throw new Error('ADMISSION_CLOSED');
-        }
+      const saved = await appendOnlineAdmissionRecord((cur) => {
         const serialNo = computeNextSerialForYear(admissionYear, cur.applications, studentsList);
         const regNo = formatRegNo(admissionYear, serialNo);
         const record: OnlineAdmissionRecord = {
@@ -5337,25 +5333,26 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           submittedAtIso: new Date().toISOString(),
         };
 
-        const nextApps = [record, ...cur.applications].slice(0, 2000);
-        return {
-          next: {
-            config: cur.config,
-            applications: nextApps,
-            nextSeq: serialNo + 1,
-          },
-          result: { config: cur.config, application: record },
-        };
+        return { record, nextSeq: serialNo + 1 };
       });
 
       await appendActivityLog(
         studentName,
         'Submitted Online Admission Form',
         'Online Admissions',
-        `Reg No: ${saved.application.regNo} • Class: ${saved.application.classApplying} (${saved.application.admissionType})`
+        `Reg No: ${saved.application.regNo} • Class: ${saved.application.classApplying} (${saved.application.admissionType})${
+          photoWarnings.length ? ` • Pending photo upload: ${photoWarnings.join(', ')}` : ''
+        }`
       ).catch(() => {});
 
-      res.status(201).json(saved);
+      res.status(201).json({
+        ...saved,
+        ...(photoWarnings.length > 0
+          ? {
+              warning: `Form submitted successfully! Note: ${photoWarnings.join(', ')} could not be uploaded right now — please bring copies during verification.`,
+            }
+          : {}),
+      });
     } catch (err) {
       if (err instanceof Error && err.message === 'ADMISSION_CLOSED') {
         res.status(403).json({
@@ -5552,6 +5549,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           session: target.session || admData.config.sessionLabel || '2026-27',
           status: 'Active',
           admissionDate: resolvedAdmDate,
+          photoDataUrl: target.studentPhotoDataUrl || '',
           createdAt: nowLabel(),
           updatedAt: nowLabel(),
         };

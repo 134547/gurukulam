@@ -1136,6 +1136,7 @@ function SchoolPortalApp() {
               authUser={authUser}
               students={students}
               results={results}
+              attendance={attendance}
               classes={classes}
               settings={settings}
               onSaveStudent={async (id, form) => {

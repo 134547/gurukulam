@@ -295,6 +295,17 @@ export async function upsertStudentInTurso(record: StudentRecord): Promise<void>
   });
 }
 
+export async function setStudentPhotoUrlInTurso(id: string, photoUrl: string): Promise<void> {
+  const client = getTursoClient();
+  if (!client || !id) return;
+  await ensureTursoDataTables();
+  const safePhotoUrl = /^data:image\//i.test(photoUrl) ? '' : String(photoUrl || '').trim();
+  await client.execute({
+    sql: `UPDATE students SET photo_url = ?, updated_at = ? WHERE id = ?`,
+    args: [safePhotoUrl, new Date().toISOString(), String(id)],
+  });
+}
+
 export async function upsertStudentsBulkInTurso(records: StudentRecord[]): Promise<number> {
   const client = getTursoClient();
   if (!client || records.length === 0) return 0;
@@ -630,6 +641,42 @@ export async function syncOnlineAdmissionStateToTurso(
   }
 
   return { syncedApplications: apps.length };
+}
+
+export async function upsertSingleOnlineAdmissionToTurso(
+  record: OnlineAdmissionRecord,
+  config: OnlineAdmissionModuleData['config'],
+  nextSeq: number
+): Promise<void> {
+  const client = getTursoClient();
+  if (!client) return;
+  await ensureTursoDataTables();
+  const now = new Date().toISOString();
+  await client.batch(
+    [
+      {
+        sql: `
+          INSERT INTO online_admission_config (id, is_open, session_label, config_json, next_seq, updated_at)
+          VALUES ('default', ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            is_open = excluded.is_open,
+            session_label = excluded.session_label,
+            config_json = excluded.config_json,
+            next_seq = CASE WHEN excluded.next_seq > online_admission_config.next_seq THEN excluded.next_seq ELSE online_admission_config.next_seq END,
+            updated_at = excluded.updated_at
+        `,
+        args: [
+          config.isOpen ? 1 : 0,
+          String(config.sessionLabel || ''),
+          JSON.stringify(config),
+          Number(nextSeq || 1),
+          now,
+        ],
+      },
+      buildOnlineAdmissionUpsertStatement(record, now),
+    ],
+    'write'
+  );
 }
 
 export async function getTursoDataTablesStatus(): Promise<{

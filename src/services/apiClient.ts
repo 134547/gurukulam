@@ -295,6 +295,19 @@ export function saveStudentApi(
   });
 }
 
+export function updateStudentPhotoApi(
+  id: string,
+  photoDataUrl: string
+): Promise<{ ok: boolean; photoDataUrl: string }> {
+  return apiRequest<{ ok: boolean; photoDataUrl: string }>(
+    `/api/students/${encodeURIComponent(id)}/photo`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ photoDataUrl }),
+    }
+  );
+}
+
 export function bulkImportStudentsApi(
   students: ExtractedStudentDraft[]
 ): Promise<{ importedCount: number; skippedOtherClass: number; students: StudentRecord[] }> {

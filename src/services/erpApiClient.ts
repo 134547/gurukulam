@@ -975,13 +975,31 @@ export function saveIdCardProfileApi(
 // ---------- ONLINE ADMISSION PORTAL & PARENT'S IDENTITY CARD ----------
 
 async function publicAdmissionRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers || {}),
-    },
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      signal: init?.signal || controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        'Server response timed out. Please check your internet connection and try submitting again (or upload smaller photo files).'
+      );
+    }
+    throw new Error(
+      'Unable to reach the school server. Please check your internet connection and try again.'
+    );
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
   const text = await res.text();
   let json: Record<string, unknown> = {};
   try {
@@ -990,7 +1008,23 @@ async function publicAdmissionRequest<T>(path: string, init?: RequestInit): Prom
     json = {};
   }
   if (!res.ok) {
-    throw new Error(String(json.error || `Request failed (${res.status})`));
+    if (json.error) {
+      throw new Error(String(json.error));
+    }
+    if (res.status === 413) {
+      throw new Error(
+        'Uploaded photos/Aadhaar images are too large. Please upload smaller JPG/PNG photos (or remove optional images) and submit again.'
+      );
+    }
+    if (res.status === 429) {
+      throw new Error('Too many attempts from this device. Please wait 2 minutes and try again.');
+    }
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new Error(
+        'Server is temporarily busy or timed out. Please try again in a few seconds.'
+      );
+    }
+    throw new Error(`Request failed (HTTP ${res.status}). Please try again.`);
   }
   return json as T;
 }
@@ -1006,7 +1040,7 @@ export function fetchPublicAdmissionConfigApi(): Promise<{
 
 export function submitOnlineAdmissionApi(
   payload: Record<string, unknown>
-): Promise<{ config: OnlineAdmissionConfig; application: OnlineAdmissionRecord }> {
+): Promise<{ config: OnlineAdmissionConfig; application: OnlineAdmissionRecord; warning?: string }> {
   return publicAdmissionRequest('/api/online-admission/submit', {
     method: 'POST',
     body: JSON.stringify(payload),
