@@ -33,6 +33,7 @@ import {
   UserCircle2,
   UserCog,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -104,6 +105,8 @@ import { OnlineAdmissionsAdminView } from './components/admission/OnlineAdmissio
 import { LegalPolicyView, type LegalTab } from './components/LegalPolicyView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { WhatsAppActionLink } from './components/WhatsAppActionLink';
+import { SchoolVideosView } from './components/videos/SchoolVideosView';
+import { ProfilesDirectoryView } from './components/profiles/ProfilesDirectoryView';
 import { initGoogleDriveAuth } from './services/googleDriveService';
 import type { SettingsModuleKey } from './types/portalSettings';
 import {
@@ -174,6 +177,22 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
       isUserSuper(u) || hasAnyPermission(u, ['manage_teachers', 'manage_school', 'manage_staff']),
   },
   {
+    id: 'profiles',
+    label: 'Profiles',
+    icon: IdCard,
+    canAccess: (u) =>
+      isUserSuper(u) ||
+      hasAnyPermission(u, [
+        'manage_students',
+        'manage_teachers',
+        'manage_school',
+        'manage_staff',
+        'mark_attendance',
+        'manage_exams',
+        'manage_hostel',
+      ]),
+  },
+  {
     id: 'staff-attendance',
     label: 'Staff Attendance',
     icon: UserCheck,
@@ -219,6 +238,12 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     label: 'Syllabus',
     icon: BookOpen,
     canAccess: (u) => isUserSchoolScope(u),
+  },
+  {
+    id: 'videos',
+    label: 'Videos',
+    icon: Video,
+    canAccess: () => true,
   },
   {
     id: 'examinations',
@@ -1182,6 +1207,56 @@ function SchoolPortalApp() {
               }}
               onRefreshData={refreshData}
             />
+          )}
+
+          {activeTab === 'profiles' && (
+            <ProfilesDirectoryView
+              authUser={authUser}
+              students={students}
+              teachers={teachers}
+              classes={classes}
+              results={results}
+              attendance={attendance}
+              teacherAttendance={teacherAttendance}
+              settings={settings}
+              hostel={erp.hostel}
+              studentFees={studentFees}
+              isSuperAdmin={isSuperAdmin}
+              onRefreshData={refreshData}
+              onSaveTeacher={
+                isSuperAdmin
+                  ? async (id, form) => {
+                      await saveTeacherApi(id, form);
+                      await refreshData();
+                    }
+                  : undefined
+              }
+              onDeleteStudent={async (id) => {
+                await deleteStudentApi(id);
+                await refreshData();
+              }}
+              onDeleteTeacher={
+                isSuperAdmin
+                  ? async (id) => {
+                      await deleteTeacherApi(id);
+                      await refreshData();
+                    }
+                  : undefined
+              }
+              onOpenStudentsModule={() => handleSelectTab('students')}
+              onOpenTeachersModule={() => handleSelectTab('teachers')}
+              onMakeResultForStudent={handleMakeResultForStudent}
+              onEditResult={handleEditResult}
+              onOpenHostel={
+                hasUserPermission(authUser, 'manage_hostel')
+                  ? () => handleSelectTab('hostel')
+                  : undefined
+              }
+            />
+          )}
+
+          {activeTab === 'videos' && (
+            <SchoolVideosView authUser={authUser} classes={classes} />
           )}
 
           {activeTab === 'classes' && (

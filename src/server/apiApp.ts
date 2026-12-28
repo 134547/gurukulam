@@ -206,6 +206,7 @@ import {
   type SubjectTestMarkValue,
 } from '../types/biometricAndTests.ts';
 import { registerImageManagementRoutes } from './imageManagementRoutes.ts';
+import { registerVideoRoutes } from './videoRoutes.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -5010,6 +5011,12 @@ registerErpRoutes(app, {
 });
 
 registerImageManagementRoutes(app, {
+  requireAuth,
+  appendActivityLog,
+  sendRouteError,
+});
+
+registerVideoRoutes(app, {
   requireAuth,
   appendActivityLog,
   sendRouteError,

@@ -22,6 +22,7 @@ import {
 } from '../services/apiClient';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { WhatsAppActionLink } from './WhatsAppActionLink';
+import { PublicSchoolVideosSection } from './videos/PublicSchoolVideosSection';
 
 const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250469.jpg';
 
@@ -745,6 +746,8 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
           </div>
         </div>
       </section>
+
+      <PublicSchoolVideosSection />
 
       {/* Quiet Institutional Footer on Fingerprint Security Paper */}
       <footer id="contact" className="mt-auto px-3.5 sm:px-6 lg:px-8 pb-6 pt-4 pb-safe">

@@ -31,6 +31,8 @@ export type NavTab =
   | 'activity-logs'
   | 'academic-calendar'
   | 'online-admissions'
+  | 'videos'
+  | 'profiles'
   | 'settings'
   | 'profile';
 

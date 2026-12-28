@@ -286,3 +286,73 @@ export async function getImageKitStatus(): Promise<{
     };
   }
 }
+
+export const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB direct-to-ImageKit upload cap
+
+/**
+ * Generates short-lived HMAC-SHA1 authentication parameters so the browser can
+ * upload video files directly to ImageKit (bypassing serverless body size limits)
+ * without ever exposing IMAGEKIT_PRIVATE_KEY.
+ */
+export function createImageKitClientUploadAuth(folder = '/svn-gurukulam/videos'): {
+  token: string;
+  expire: number;
+  signature: string;
+  publicKey: string;
+  urlEndpoint: string;
+  folder: string;
+  maxBytes: number;
+} {
+  const cfg = getImageKitConfig();
+  if (!cfg.configured || !cfg.publicKey) {
+    throw new Error(
+      'ImageKit client upload requires IMAGEKIT_PUBLIC_KEY, IMAGEKIT_PRIVATE_KEY, and IMAGEKIT_URL_ENDPOINT.'
+    );
+  }
+  const token = crypto.randomBytes(18).toString('hex');
+  const expire = Math.floor(Date.now() / 1000) + 15 * 60; // 15 minutes
+  const signature = crypto
+    .createHmac('sha1', cfg.privateKey)
+    .update(`${token}${expire}`)
+    .digest('hex');
+
+  return {
+    token,
+    expire,
+    signature,
+    publicKey: cfg.publicKey,
+    urlEndpoint: cfg.urlEndpoint,
+    folder,
+    maxBytes: MAX_VIDEO_BYTES,
+  };
+}
+
+export function buildImageKitVideoThumbnailUrl(url: string): string {
+  const trimmed = String(url || '').trim();
+  if (!isImageKitUrl(trimmed)) return '';
+  try {
+    const clean = trimmed.split('?')[0];
+    return `${clean}/ik-thumbnail.jpg?tr=w-480,h-270`;
+  } catch {
+    return '';
+  }
+}
+
+export async function deleteImageKitFileBestEffort(fileId?: string): Promise<void> {
+  const id = String(fileId || '').trim();
+  if (!id || !/^[A-Za-z0-9_-]{8,80}$/.test(id)) return;
+  const cfg = getImageKitConfig();
+  if (!cfg.configured) return;
+  try {
+    await fetch(`https://api.imagekit.io/v1/files/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: buildBasicAuthHeader(cfg.privateKey),
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    // Best-effort cleanup only
+  }
+}
+
