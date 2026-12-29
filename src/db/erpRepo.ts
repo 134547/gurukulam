@@ -1010,6 +1010,10 @@ export async function getSchoolFeeData(): Promise<SchoolFeeModuleData> {
           ? raw.settings.studentReminderSettings
           : {},
       globalMonthlyReminderDay,
+      autoMonthlyBillingEnabled:
+        typeof raw.settings?.autoMonthlyBillingEnabled === 'boolean'
+          ? raw.settings.autoMonthlyBillingEnabled
+          : true,
     },
   };
   return recalcSchoolFeeModule(hydrated);

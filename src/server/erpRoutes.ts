@@ -187,6 +187,10 @@ import {
   verifyOptionalAccountSid,
   verifyTwilioWebhookRequest,
 } from './twilioWebhook.ts';
+import {
+  computeAdmissionBillingOverview,
+  runAdmissionDateAutoBilling,
+} from './schoolAutoBillingEngine.ts';
 import { isSupabaseConfigured } from '../db/supabaseClient.ts';
 import {
   isAllowedMediaUrl,
@@ -3864,6 +3868,10 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           studentMonthlyOverrides: nextOverrides,
           studentReminderSettings: nextReminders,
           globalMonthlyReminderDay: nextGlobalDay,
+          autoMonthlyBillingEnabled:
+            typeof body.autoMonthlyBillingEnabled === 'boolean'
+              ? body.autoMonthlyBillingEnabled
+              : (cur.settings.autoMonthlyBillingEnabled ?? true),
           updatedBy: actor.name,
           updatedAt: nowLabel(),
         };
@@ -3965,6 +3973,78 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json(outcome);
     } catch (err) {
       sendRouteError(res, 'PUT /api/school-fees/student-monthly-fee/:studentId', err);
+    }
+  });
+
+  app.get('/api/school-fees/auto-billing/overview', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const overview = await computeAdmissionBillingOverview(getIstTodayIso());
+      res.json(overview);
+    } catch (err) {
+      sendRouteError(res, 'GET /api/school-fees/auto-billing/overview', err);
+    }
+  });
+
+  app.post('/api/school-fees/auto-billing/run', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const sendSms = req.body?.sendSms !== false;
+      const runResult = await runAdmissionDateAutoBilling({
+        asOfIso: getIstTodayIso(),
+        triggerLabel: `${actor.name} (Manual Sync)`,
+        forceRun: true,
+        sendSms,
+      });
+      const overview = await computeAdmissionBillingOverview(getIstTodayIso());
+      res.json({
+        createdCount: runResult.createdCount,
+        smsSummary: runResult.smsSummary,
+        schoolFees: runResult.schoolFees,
+        overview,
+      });
+    } catch (err) {
+      sendRouteError(res, 'POST /api/school-fees/auto-billing/run', err);
+    }
+  });
+
+  app.put('/api/school-fees/student-admission-date/:studentId', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+      const admissionDate = sanitizeStr(String(req.body?.admissionDate || ''), 20);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(admissionDate)) {
+        res.status(400).json({ error: 'Please select a valid admission date (YYYY-MM-DD).' });
+        return;
+      }
+      const student = await getStudentById(studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+      await setStudentAdmissionDate(studentId, admissionDate);
+      await appendActivityLog(
+        actor.name,
+        'Updated Student Admission Date',
+        'Fees',
+        `${student.name}: Billing cycle date set to ${admissionDate} (Day ${Number(admissionDate.slice(8, 10))} every month)`
+      );
+      const overview = await computeAdmissionBillingOverview(getIstTodayIso());
+      res.json({ ok: true, overview });
+    } catch (err) {
+      sendRouteError(res, 'PUT /api/school-fees/student-admission-date/:studentId', err);
     }
   });
 

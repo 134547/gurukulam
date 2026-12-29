@@ -1,0 +1,744 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Bell,
+  BellOff,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  Edit3,
+  Loader2,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  fetchAdmissionBillingOverviewApi,
+  runAdmissionBillingNowApi,
+  saveSchoolFeeSettingsApi,
+  saveStudentAdmissionDateApi,
+  saveStudentMonthlyFeeOverrideApi,
+  type AdmissionBillingOverview,
+  type AdmissionBillingStudentSchedule,
+} from '../../services/erpApiClient';
+import { buildWhatsAppUrl, fmtDateShortOrDash } from '../../utils/smsUiHelpers';
+
+interface AdmissionAutoBillingCardProps {
+  schoolName?: string;
+  onDataUpdated?: () => Promise<void> | void;
+  onOpenStudentLedger?: (studentId: string) => void;
+}
+
+type ScheduleFilter = 'all' | 'due' | 'upcoming' | 'missing';
+
+function fmtInr(val: number): string {
+  const safe = Number.isFinite(val) ? val : 0;
+  return `₹${Math.round(safe).toLocaleString('en-IN')}`;
+}
+
+export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> = ({
+  schoolName = 'S.V.N. Gurukulam Residential School',
+  onDataUpdated,
+  onOpenStudentLedger,
+}) => {
+  const [overview, setOverview] = useState<AdmissionBillingOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [togglingGlobal, setTogglingGlobal] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [filter, setFilter] = useState<ScheduleFilter>('all');
+  const [search, setSearch] = useState('');
+  const [showAllRows, setShowAllRows] = useState(false);
+
+  // Inline editors
+  const [editingDateId, setEditingDateId] = useState<string | null>(null);
+  const [dateDraft, setDateDraft] = useState('');
+  const [editingRateId, setEditingRateId] = useState<string | null>(null);
+  const [rateDraft, setRateDraft] = useState('');
+  const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchAdmissionBillingOverviewApi();
+      setOverview(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load admission-date auto billing schedule.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
+
+  const handleToggleAutoBilling = async () => {
+    if (!overview || togglingGlobal) return;
+    setTogglingGlobal(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextVal = !overview.autoMonthlyBillingEnabled;
+      await saveSchoolFeeSettingsApi({ autoMonthlyBillingEnabled: nextVal });
+      await loadOverview();
+      if (onDataUpdated) await onDataUpdated();
+      setNotice(
+        nextVal
+          ? 'Admission-date auto monthly fee add turned ON. Every student will be billed on their exact admission day each month.'
+          : 'Admission-date auto monthly fee add paused.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update auto-billing toggle.');
+    } finally {
+      setTogglingGlobal(false);
+    }
+  };
+
+  const handleRunNow = async () => {
+    if (running) return;
+    setRunning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await runAdmissionBillingNowApi(true);
+      setOverview(res.overview);
+      if (onDataUpdated) await onDataUpdated();
+      const smsMsg = res.smsSummary
+        ? res.smsSummary.sentCount > 0
+          ? ` · ${res.smsSummary.sentCount} SMS sent to fathers`
+          : res.smsSummary.failedCount > 0
+            ? ` · ${res.smsSummary.failedCount} SMS failed (check SMS Gateway)`
+            : res.smsSummary.queuedCount > 0
+              ? ` · ${res.smsSummary.queuedCount} SMS queued`
+              : ''
+        : '';
+      setNotice(
+        res.createdCount > 0
+          ? `${res.createdCount} admission-date monthly bill(s) added automatically${smsMsg}.`
+          : `All admission-date monthly fees are already up to date${smsMsg}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to run admission-date auto billing.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleSaveAdmissionDate = async (studentId: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateDraft)) {
+      setError('Please pick a valid admission date.');
+      return;
+    }
+    setSavingStudentId(studentId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await saveStudentAdmissionDateApi(studentId, dateDraft);
+      setOverview(res.overview);
+      setEditingDateId(null);
+      if (onDataUpdated) await onDataUpdated();
+      const day = Number(dateDraft.slice(8, 10));
+      setNotice(`Admission date updated. Monthly fee will auto-add on day ${day} every month.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save admission date.');
+    } finally {
+      setSavingStudentId(null);
+    }
+  };
+
+  const handleSaveMonthlyRate = async (studentId: string) => {
+    setSavingStudentId(studentId);
+    setError(null);
+    setNotice(null);
+    try {
+      const trimmed = rateDraft.trim();
+      const nextVal = trimmed === '' ? null : Math.max(0, Math.round(Number(trimmed) || 0));
+      await saveStudentMonthlyFeeOverrideApi(studentId, nextVal);
+      await loadOverview();
+      setEditingRateId(null);
+      if (onDataUpdated) await onDataUpdated();
+      setNotice(
+        nextVal === null
+          ? 'Monthly fee reset to class default.'
+          : `Monthly fee saved as ₹${nextVal}/month (used automatically every month).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save student monthly fee.');
+    } finally {
+      setSavingStudentId(null);
+    }
+  };
+
+  const handleToggleStudentReminder = async (row: AdmissionBillingStudentSchedule) => {
+    setSavingStudentId(row.studentId);
+    setError(null);
+    try {
+      await saveStudentMonthlyFeeOverrideApi(row.studentId, undefined, {
+        enabled: !row.reminderEnabled,
+      });
+      await loadOverview();
+      if (onDataUpdated) await onDataUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update reminder preference.');
+    } finally {
+      setSavingStudentId(null);
+    }
+  };
+
+  const filteredRows = useMemo(() => {
+    const list = overview?.schedules || [];
+    const q = search.trim().toLowerCase();
+    return list.filter((s) => {
+      if (filter === 'due' && s.dueCyclesCount <= 0) return false;
+      if (filter === 'upcoming' && !s.isUpcoming7Days) return false;
+      if (filter === 'missing' && s.admissionDate) return false;
+      if (!q) return true;
+      return `${s.studentName} ${s.className} ${s.admissionNo} ${s.fatherName} ${s.phone}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [overview, filter, search]);
+
+  const displayedRows = showAllRows ? filteredRows : filteredRows.slice(0, 12);
+
+  const buildFatherWhatsApp = (row: AdmissionBillingStudentSchedule) => {
+    if (!row.phone) return '';
+    const father = row.fatherName || 'Parent';
+    const dayTxt = row.billingDayOfMonth ? `${row.billingDayOfMonth} tarikh` : 'monthly date';
+    const amt = row.totalPendingBalance > 0 ? row.totalPendingBalance : row.monthlyRate;
+    const msg = `Namaste ${father}, ${row.studentName} (${row.className}) ki monthly fee ${fmtInr(row.monthlyRate)} har mahine ${dayTxt} ko add hoti hai.${amt > 0 ? ` Pending/Due amount: ${fmtInr(amt)}.` : ''} Kripya samay par jama kar dein. - ${schoolName}`;
+    return buildWhatsAppUrl(row.phone, msg);
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden">
+      {/* Header */}
+      <div className="px-4 sm:px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-[#0b245b] via-[#0e2d70] to-[#133889] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-[#e5a91f] shrink-0" />
+            <h3 className="font-display text-sm sm:text-base font-black">
+              Admission-Date Auto Monthly Fee &amp; Father SMS
+            </h3>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                overview?.autoMonthlyBillingEnabled !== false
+                  ? 'bg-emerald-400/20 text-emerald-100 border border-emerald-300/40'
+                  : 'bg-slate-400/20 text-slate-200 border border-slate-300/30'
+              }`}
+            >
+              {overview?.autoMonthlyBillingEnabled !== false ? 'Auto ON' : 'Paused'}
+            </span>
+          </div>
+          <p className="text-[11px] text-blue-100/90 mt-1">
+            Jis tarikh ko student ka admission hua (jaise 25 tarikh), har mahine usi tarikh ko set ki hui fee automatically add hogi aur father ke mobile par SMS reminder jayega.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={togglingGlobal || !overview}
+            onClick={handleToggleAutoBilling}
+            className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer disabled:opacity-60 ${
+              overview?.autoMonthlyBillingEnabled !== false
+                ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
+                : 'bg-emerald-500 hover:bg-emerald-600 border-emerald-400 text-white'
+            }`}
+          >
+            {overview?.autoMonthlyBillingEnabled !== false ? 'Pause Auto-Add' : 'Enable Auto-Add'}
+          </button>
+          <button
+            type="button"
+            disabled={running}
+            onClick={handleRunNow}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e5a91f] hover:bg-[#d89d18] text-[#0b245b] text-xs font-black shadow-xs cursor-pointer disabled:opacity-60"
+          >
+            {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            {running ? 'Syncing...' : 'Sync Fees & Send SMS Now'}
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void loadOverview()}
+            title="Refresh schedule"
+            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Inline Feedback */}
+      {(error || notice) && (
+        <div
+          className={`px-4 sm:px-5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 border-b ${
+            error
+              ? 'bg-rose-50 text-rose-800 border-rose-200'
+              : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+          }`}
+        >
+          <span className="flex items-center gap-1.5">
+            {!error && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600" />}
+            {error || notice}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setNotice(null);
+            }}
+            className="p-0.5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* KPI Strip */}
+      <div className="p-4 border-b border-slate-100 space-y-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Active Schedules
+            </div>
+            <div className="text-lg font-black text-[#0b245b] tabular-nums mt-0.5">
+              {overview?.stats.scheduledStudents ?? 0}
+              <span className="text-[11px] font-semibold text-slate-500 ml-1">
+                / {overview?.stats.totalActiveStudents ?? 0}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
+              Due To Auto-Add
+            </div>
+            <div className="text-lg font-black text-amber-900 tabular-nums mt-0.5">
+              {overview?.stats.dueNowBillsCount ?? 0}
+              <span className="text-[11px] font-bold text-amber-700 ml-1.5">
+                ({fmtInr(overview?.stats.dueNowAmount ?? 0)})
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-blue-50 border border-blue-200 px-3 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#0b245b]">
+              Upcoming (7 Days)
+            </div>
+            <div className="text-lg font-black text-[#0b245b] tabular-nums mt-0.5">
+              {overview?.stats.upcoming7DaysCount ?? 0}
+              <span className="text-[11px] font-semibold text-slate-500 ml-1">students</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+              Custom Rate Set
+            </div>
+            <div className="text-lg font-black text-emerald-800 tabular-nums mt-0.5">
+              {overview?.stats.customRateStudentsCount ?? 0}
+              <span className="text-[11px] font-semibold text-emerald-700/80 ml-1">students</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Last Run Info + Filter Bar */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: `All (${overview?.stats.totalActiveStudents ?? 0})` },
+                { id: 'due', label: `Due Now (${overview?.stats.dueNowStudentsCount ?? 0})` },
+                { id: 'upcoming', label: `Next 7 Days (${overview?.stats.upcoming7DaysCount ?? 0})` },
+                { id: 'missing', label: `No Date (${overview?.stats.missingAdmissionDateCount ?? 0})` },
+              ] as Array<{ id: ScheduleFilter; label: string }>
+            ).map((btn) => (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() => setFilter(btn.id)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  filter === btn.id
+                    ? 'bg-[#0b245b] text-white border-[#0b245b]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-[#0b245b]'
+                }`}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full md:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search student / father / phone..."
+              className="w-full h-8 pl-8 pr-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#0b245b]"
+            />
+          </div>
+        </div>
+
+        {overview?.lastAutoBillingSummary && (
+          <div className="text-[11px] text-slate-500">
+            Last auto-check: <strong className="text-slate-700">{overview.lastAutoBillingSummary}</strong>
+            {overview.lastAutoBillingRunAt ? ` · ${overview.lastAutoBillingRunAt}` : ''}
+          </div>
+        )}
+      </div>
+
+      {/* Content */}
+      {loading && !overview ? (
+        <div className="p-8 text-center text-xs font-semibold text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0b245b]" />
+          Loading admission-date billing schedule...
+        </div>
+      ) : displayedRows.length === 0 ? (
+        <div className="p-8 text-center text-xs font-semibold text-slate-400">
+          No students match this filter.
+        </div>
+      ) : (
+        <>
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs min-w-[880px]">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-2.5 px-4">Student &amp; Father</th>
+                  <th className="py-2.5 px-3">Admission Date</th>
+                  <th className="py-2.5 px-3 text-center">Har Mahine Date</th>
+                  <th className="py-2.5 px-3 text-right">Monthly Rate</th>
+                  <th className="py-2.5 px-3">Next Auto-Add</th>
+                  <th className="py-2.5 px-3 text-right">Pending Due</th>
+                  <th className="py-2.5 px-4 text-right">Reminder &amp; Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {displayedRows.map((row) => {
+                  const isEditingDate = editingDateId === row.studentId;
+                  const isEditingRate = editingRateId === row.studentId;
+                  const waUrl = buildFatherWhatsApp(row);
+                  return (
+                    <tr key={row.studentId} className="hover:bg-slate-50/80">
+                      <td className="py-2.5 px-4">
+                        <button
+                          type="button"
+                          onClick={() => onOpenStudentLedger?.(row.studentId)}
+                          className="font-black text-[#0b245b] hover:underline uppercase text-left cursor-pointer"
+                        >
+                          {row.studentName}
+                        </button>
+                        <div className="text-[11px] text-slate-500">
+                          {row.className} · {row.fatherName || 'Father'}
+                          {row.phone ? ` · ${row.phone}` : ''}
+                        </div>
+                      </td>
+
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {isEditingDate ? (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="date"
+                              value={dateDraft}
+                              onChange={(e) => setDateDraft(e.target.value)}
+                              className="h-7 px-2 rounded-lg border border-[#0b245b] text-[11px] font-bold"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingStudentId === row.studentId}
+                              onClick={() => void handleSaveAdmissionDate(row.studentId)}
+                              className="p-1 rounded-md bg-[#0b245b] text-white cursor-pointer"
+                              title="Save admission date"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingDateId(null)}
+                              className="p-1 rounded-md bg-slate-100 text-slate-600 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="font-semibold text-slate-800">
+                              {row.admissionDate ? fmtDateShortOrDash(row.admissionDate) : 'Not Set'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingDateId(row.studentId);
+                                setDateDraft(row.admissionDate || overview?.asOfIso || '');
+                              }}
+                              title="Change admission date"
+                              className="text-slate-400 hover:text-[#0b245b] cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        {row.billingDayOfMonth > 0 ? (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[#0b245b] font-extrabold text-[11px]">
+                            Day {row.billingDayOfMonth} / mo
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-rose-500 font-semibold">Set Date</span>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        {isEditingRate ? (
+                          <div className="inline-flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              value={rateDraft}
+                              onChange={(e) => setRateDraft(e.target.value)}
+                              className="w-20 h-7 px-2 rounded-lg border border-[#0b245b] text-right font-bold text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingStudentId === row.studentId}
+                              onClick={() => void handleSaveMonthlyRate(row.studentId)}
+                              className="p-1 rounded-md bg-[#0b245b] text-white cursor-pointer"
+                              title="Save monthly fee"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingRateId(null)}
+                              className="p-1 rounded-md bg-slate-100 text-slate-600 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex flex-col items-end">
+                            <div className="inline-flex items-center gap-1">
+                              <span className="font-extrabold text-[#0b245b] tabular-nums">
+                                {fmtInr(row.monthlyRate)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingRateId(row.studentId);
+                                  setRateDraft(String(row.monthlyRate));
+                                }}
+                                title="Edit student monthly rate"
+                                className="text-slate-400 hover:text-[#0b245b] cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                            </div>
+                            <span className={`text-[10px] font-semibold ${row.isCustomMonthlyRate ? 'text-blue-600' : 'text-slate-400'}`}>
+                              {row.isCustomMonthlyRate ? 'Custom' : 'Class'}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {row.dueCyclesCount > 0 ? (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-200 font-extrabold text-[10px]">
+                            Due Now ({row.dueCyclesCount}) · {fmtInr(row.dueCyclesAmount)}
+                          </span>
+                        ) : row.nextBillingDate ? (
+                          <div>
+                            <div className="font-semibold text-slate-800">
+                              {fmtDateShortOrDash(row.nextBillingDate)}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              in {row.daysUntilNextBilling} day(s)
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 px-3 text-right font-black tabular-nums">
+                        <span className={row.totalPendingBalance > 0 ? 'text-rose-600' : 'text-emerald-700'}>
+                          {fmtInr(row.totalPendingBalance)}
+                        </span>
+                      </td>
+
+                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={savingStudentId === row.studentId}
+                            onClick={() => void handleToggleStudentReminder(row)}
+                            title="Toggle automatic monthly father SMS"
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                              row.reminderEnabled
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : 'bg-slate-100 border-slate-200 text-slate-500'
+                            }`}
+                          >
+                            {row.reminderEnabled ? <Bell className="w-3 h-3" /> : <BellOff className="w-3 h-3" />}
+                            {row.reminderEnabled ? 'SMS ON' : 'OFF'}
+                          </button>
+                          {waUrl && (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Send WhatsApp reminder to father"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              WA
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Card List */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {displayedRows.map((row) => {
+              const waUrl = buildFatherWhatsApp(row);
+              const isEditingDate = editingDateId === row.studentId;
+              return (
+                <div key={row.studentId} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-black text-[#0b245b] uppercase truncate">
+                        {row.studentName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {row.className} · {row.fatherName || 'Father'} {row.phone ? `· ${row.phone}` : ''}
+                      </div>
+                    </div>
+                    {row.billingDayOfMonth > 0 && (
+                      <span className="shrink-0 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[#0b245b] font-extrabold text-[10px]">
+                        Day {row.billingDayOfMonth}/mo
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2 text-center">
+                    <div>
+                      <div className="text-[10px] text-slate-400">Adm Date</div>
+                      <div className="font-bold text-slate-800">
+                        {row.admissionDate ? fmtDateShortOrDash(row.admissionDate) : 'Not Set'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Monthly</div>
+                      <div className="font-extrabold text-[#0b245b]">{fmtInr(row.monthlyRate)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Pending</div>
+                      <div className={`font-black ${row.totalPendingBalance > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                        {fmtInr(row.totalPendingBalance)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isEditingDate && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={dateDraft}
+                        onChange={(e) => setDateDraft(e.target.value)}
+                        className="flex-1 h-8 px-2 rounded-lg border border-[#0b245b] text-xs font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveAdmissionDate(row.studentId)}
+                        className="h-8 px-3 rounded-lg bg-[#0b245b] text-white text-xs font-bold"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDateId(null)}
+                        className="h-8 px-2 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      {row.dueCyclesCount > 0
+                        ? `Due Now: ${row.dueCyclesCount} bill (${fmtInr(row.dueCyclesAmount)})`
+                        : row.nextBillingDate
+                          ? `Next: ${fmtDateShortOrDash(row.nextBillingDate)}`
+                          : 'Set admission date'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingDateId(row.studentId);
+                          setDateDraft(row.admissionDate || overview?.asOfIso || '');
+                        }}
+                        className="px-2 py-1 rounded-lg border border-slate-200 text-[10px] font-bold text-slate-700"
+                      >
+                        Edit Date
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleStudentReminder(row)}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                          row.reminderEnabled
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-slate-100 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {row.reminderEnabled ? 'SMS ON' : 'OFF'}
+                      </button>
+                      {waUrl && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          WA
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {filteredRows.length > 12 && (
+            <div className="px-4 py-2.5 border-t border-slate-100 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAllRows((v) => !v)}
+                className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
+              >
+                {showAllRows ? 'Show Less' : `Show All ${filteredRows.length} Students`}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+};

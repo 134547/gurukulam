@@ -117,6 +117,10 @@ export interface SchoolFeeModuleSettings {
   studentReminderSettings?: Record<string, StudentFeeReminderConfig>;
   /** Optional default fixed day of month (1–28) for monthly parent reminders across all students */
   globalMonthlyReminderDay?: number | null;
+  /** Automatically add each student's monthly fee bill on their admission date anniversary every month */
+  autoMonthlyBillingEnabled?: boolean;
+  lastAutoBillingRunAt?: string;
+  lastAutoBillingSummary?: string;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -147,6 +151,7 @@ export const DEFAULT_SCHOOL_FEE_SETTINGS: SchoolFeeModuleSettings = {
   studentMonthlyOverrides: {},
   studentReminderSettings: {},
   globalMonthlyReminderDay: null,
+  autoMonthlyBillingEnabled: true,
 };
 
 export function roundFeeMoney(value: number): number {

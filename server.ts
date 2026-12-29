@@ -4,6 +4,7 @@ import express from 'express';
 import { apiApp } from './src/server/apiApp.ts';
 import { startHostelBillingScheduler } from './src/db/erpRepo.ts';
 import { startAutoMonthlySmsScheduler } from './src/server/autoSmsEngine.ts';
+import { startSchoolFeeAutoBillingScheduler } from './src/server/schoolAutoBillingEngine.ts';
 import { isTursoConfigured } from './src/db/tursoMedia.ts';
 import { isImageKitConfigured } from './src/db/imagekitMedia.ts';
 import { ensureTursoDataTables } from './src/db/tursoTables.ts';
@@ -89,6 +90,7 @@ export class ErrorOverlay extends HTMLElement {}
   const server = apiApp.listen(PORT, '0.0.0.0', () => {
     console.log(`SV Gurukulam Server running on http://0.0.0.0:${PORT}`);
     startHostelBillingScheduler();
+    startSchoolFeeAutoBillingScheduler();
     startAutoMonthlySmsScheduler();
     if (isImageKitConfigured()) {
       console.log('ImageKit cloud image storage configured and ready.');

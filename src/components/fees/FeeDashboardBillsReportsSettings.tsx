@@ -43,6 +43,7 @@ import {
   fmtInr2,
 } from './schoolFeeUtils';
 import { buildWhatsAppUrl } from '../../utils/smsUiHelpers';
+import { AdmissionAutoBillingCard } from './AdmissionAutoBillingCard';
 
 // =========================================================================
 // 1. FEE DASHBOARD VIEW
@@ -52,6 +53,8 @@ interface FeeDashboardViewProps {
   students: StudentRecord[];
   schoolFees: SchoolFeeModuleData;
   orderedClasses: string[];
+  schoolName?: string;
+  onDataUpdated?: () => Promise<void> | void;
   onGoToTab: (tab: string) => void;
   onOpenClassFeeSettings?: (className: string) => void;
   onOpenStudentLedger: (studentId: string) => void;
@@ -62,6 +65,8 @@ export const FeeDashboardView: React.FC<FeeDashboardViewProps> = ({
   students,
   schoolFees,
   orderedClasses,
+  schoolName,
+  onDataUpdated,
   onGoToTab,
   onOpenClassFeeSettings,
   onOpenStudentLedger,
@@ -217,6 +222,13 @@ export const FeeDashboardView: React.FC<FeeDashboardViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Admission-Date Auto Monthly Fee Add & Father SMS */}
+      <AdmissionAutoBillingCard
+        schoolName={schoolName}
+        onDataUpdated={onDataUpdated}
+        onOpenStudentLedger={onOpenStudentLedger}
+      />
 
       {/* Top 4 Combined KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

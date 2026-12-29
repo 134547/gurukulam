@@ -513,6 +513,11 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
                   students={students}
                   schoolFees={localFeeData}
                   orderedClasses={orderedClasses}
+                  schoolName={settings.schoolName}
+                  onDataUpdated={async () => {
+                    await reloadSchoolFees();
+                    await onRefreshData();
+                  }}
                   onGoToTab={(tab) => setActiveTab(tab as SchoolFeeNavTab)}
                   onOpenClassFeeSettings={(cls) => {
                     setSettingsClassFilter(cls);

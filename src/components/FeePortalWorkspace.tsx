@@ -45,6 +45,7 @@ import { ProfileView } from './ProfileView';
 import { FeeReceiptModal } from './feePortal/FeeReceiptModal';
 import { FeeStructureReportsTab } from './feePortal/FeeStructureReportsTab';
 import { ManageStudentFeesTab } from './feePortal/ManageStudentFeesTab';
+import { AdmissionAutoBillingCard } from './fees/AdmissionAutoBillingCard';
 import { AutoMonthlySmsPanel } from './AutoMonthlySmsPanel';
 import {
   computeStudentFeeRows,
@@ -715,6 +716,12 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Admission-Date Auto Monthly Fee Add & Father SMS */}
+              <AdmissionAutoBillingCard
+                schoolName={settings.schoolName}
+                onDataUpdated={onRefreshData}
+              />
 
               {/* Filter Bar */}
               <div className="rounded-2xl bg-white border border-slate-200/90 p-4 shadow-xs flex flex-col md:flex-row gap-3">

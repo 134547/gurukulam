@@ -806,6 +806,83 @@ export function saveStudentMonthlyFeeOverrideApi(
   });
 }
 
+// ---------- ADMISSION-DATE AUTO MONTHLY BILLING ----------
+
+export interface AdmissionBillingStudentSchedule {
+  studentId: string;
+  studentName: string;
+  className: string;
+  admissionNo: string;
+  fatherName: string;
+  phone: string;
+  admissionDate: string;
+  admissionDateSource: 'explicit' | 'student_record' | 'created_at' | 'missing';
+  billingDayOfMonth: number;
+  monthlyRate: number;
+  isCustomMonthlyRate: boolean;
+  reminderEnabled: boolean;
+  dueCyclesCount: number;
+  dueCyclesAmount: number;
+  dueCycleDates: string[];
+  lastCompletedCycleDate: string | null;
+  nextBillingDate: string | null;
+  daysUntilNextBilling: number | null;
+  isUpcoming7Days: boolean;
+  totalPendingBalance: number;
+  lastBilledDate: string | null;
+  lastBilledMonthLabel: string | null;
+}
+
+export interface AdmissionBillingOverview {
+  asOfIso: string;
+  autoMonthlyBillingEnabled: boolean;
+  lastAutoBillingRunAt: string | null;
+  lastAutoBillingSummary: string | null;
+  stats: {
+    totalActiveStudents: number;
+    scheduledStudents: number;
+    missingAdmissionDateCount: number;
+    dueNowStudentsCount: number;
+    dueNowBillsCount: number;
+    dueNowAmount: number;
+    upcoming7DaysCount: number;
+    customRateStudentsCount: number;
+  };
+  schedules: AdmissionBillingStudentSchedule[];
+}
+
+export function fetchAdmissionBillingOverviewApi(): Promise<AdmissionBillingOverview> {
+  return erpRequest('/api/school-fees/auto-billing/overview');
+}
+
+export function runAdmissionBillingNowApi(sendSms = true): Promise<{
+  createdCount: number;
+  smsSummary?: {
+    processedCount: number;
+    sentCount: number;
+    queuedCount: number;
+    failedCount: number;
+    skippedCount: number;
+  };
+  schoolFees: SchoolFeeModuleData;
+  overview: AdmissionBillingOverview;
+}> {
+  return erpRequest('/api/school-fees/auto-billing/run', {
+    method: 'POST',
+    body: JSON.stringify({ sendSms }),
+  });
+}
+
+export function saveStudentAdmissionDateApi(
+  studentId: string,
+  admissionDate: string
+): Promise<{ ok: boolean; overview: AdmissionBillingOverview }> {
+  return erpRequest(`/api/school-fees/student-admission-date/${encodeURIComponent(studentId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ admissionDate }),
+  });
+}
+
 // ---------- AUTOMATIC 1-MONTH ADMISSION FEE SMS ----------
 
 export interface AutoSmsOverviewResponse {
