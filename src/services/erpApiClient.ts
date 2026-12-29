@@ -785,11 +785,24 @@ export function saveSchoolFeeSettingsApi(
 
 export function saveStudentMonthlyFeeOverrideApi(
   studentId: string,
-  monthlyFee: number | null
+  monthlyFee: number | null | undefined,
+  reminder?: { enabled?: boolean; dayOfMonth?: number | null }
 ): Promise<{ settings: SchoolFeeModuleSettings; schoolFees: SchoolFeeModuleData }> {
+  const body: Record<string, unknown> = {};
+  if (monthlyFee !== undefined) {
+    body.monthlyFee = monthlyFee;
+  }
+  if (reminder) {
+    if (typeof reminder.enabled === 'boolean') {
+      body.reminderEnabled = reminder.enabled;
+    }
+    if (reminder.dayOfMonth !== undefined) {
+      body.reminderDay = reminder.dayOfMonth;
+    }
+  }
   return erpRequest(`/api/school-fees/student-monthly-fee/${encodeURIComponent(studentId)}`, {
     method: 'PUT',
-    body: JSON.stringify({ monthlyFee }),
+    body: JSON.stringify(body),
   });
 }
 

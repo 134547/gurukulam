@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
+  Bell,
+  BellOff,
   BookOpen,
   CheckCircle2,
   Download,
@@ -40,6 +42,7 @@ import {
   fmtFeeDate,
   fmtInr2,
 } from './schoolFeeUtils';
+import { buildWhatsAppUrl } from '../../utils/smsUiHelpers';
 
 // =========================================================================
 // 1. FEE DASHBOARD VIEW
@@ -1466,7 +1469,11 @@ interface FeeSettingsViewProps {
   }) => Promise<void>;
   onSaveClassFees: (items: Array<{ className: string; monthlyFee: number; annualFee: number; totalFee: number; notes?: string }>) => Promise<void>;
   onSaveSchoolFeeSettings: (payload: Partial<SchoolFeeModuleSettings>) => Promise<void>;
-  onSaveStudentMonthlyFee: (studentId: string, monthlyFee: number | null) => Promise<void>;
+  onSaveStudentMonthlyFee: (
+    studentId: string,
+    monthlyFee: number | null | undefined,
+    reminder?: { enabled?: boolean; dayOfMonth?: number | null }
+  ) => Promise<void>;
 }
 
 interface QuickExternalDraftItem {
@@ -1496,6 +1503,9 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
   const [externalBillPrefix, setExternalBillPrefix] = useState(schoolFees.settings.externalBillPrefix);
   const [receiptPrefix, setReceiptPrefix] = useState(schoolFees.settings.receiptPrefix);
   const [carryForward, setCarryForward] = useState(schoolFees.settings.carryForwardPreviousBalance);
+  const [globalReminderDay, setGlobalReminderDay] = useState<string>(
+    schoolFees.settings.globalMonthlyReminderDay ? String(schoolFees.settings.globalMonthlyReminderDay) : ''
+  );
   const [savingRules, setSavingRules] = useState(false);
 
   const classFeeMap = useMemo(() => {
@@ -1706,6 +1716,10 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
         externalBillPrefix: externalBillPrefix.trim().toUpperCase(),
         receiptPrefix: receiptPrefix.trim().toUpperCase(),
         carryForwardPreviousBalance: carryForward,
+        globalMonthlyReminderDay:
+          globalReminderDay.trim() === ''
+            ? null
+            : Math.max(1, Math.min(28, Math.round(Number(globalReminderDay) || 0))),
       });
     } finally {
       setSavingRules(false);
@@ -1953,8 +1967,82 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
                           )}
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5">
-                          Default: {fmtInr2(classDefault)}
+                          Default: {fmtInr2(classDefault)} · Set once for every month
                         </div>
+                        {(() => {
+                          const remCfg = schoolFees.settings.studentReminderSettings?.[s.id];
+                          const remOn = remCfg ? remCfg.enabled !== false : true;
+                          const remDay = remCfg?.dayOfMonth ?? '';
+                          const effectiveMonthly = savedCustom !== undefined ? savedCustom : classDefault;
+                          const waPhone = (s.phone || '').trim();
+                          const parentName = s.fatherName || s.motherName || 'Parent';
+                          const waMsg = `Namaste ${parentName}, ${s.name} (${normCls}) ki monthly fee ${fmtInr2(effectiveMonthly)} hai.${row.combinedBal > 0 ? ` Pending balance: ${fmtInr2(row.combinedBal)}.` : ''} Kripya samay par jama kar dein. - ${settings.schoolName || 'S.V.N. Gurukulam'}`;
+                          const waUrl = waPhone ? buildWhatsAppUrl(waPhone, waMsg) : '';
+                          return (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={savingStudentId === s.id}
+                                onClick={async () => {
+                                  setSavingStudentId(s.id);
+                                  try {
+                                    await onSaveStudentMonthlyFee(s.id, undefined, {
+                                      enabled: !remOn,
+                                    });
+                                  } finally {
+                                    setSavingStudentId(null);
+                                  }
+                                }}
+                                title="Toggle automatic monthly parent reminder"
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer disabled:opacity-60 ${
+                                  remOn
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : 'bg-slate-100 border-slate-200 text-slate-500'
+                                }`}
+                              >
+                                {remOn ? <Bell className="w-2.5 h-2.5" /> : <BellOff className="w-2.5 h-2.5" />}
+                                {remOn ? 'Rem ON' : 'Rem OFF'}
+                              </button>
+                              <select
+                                value={remDay}
+                                disabled={savingStudentId === s.id}
+                                onChange={async (e) => {
+                                  const raw = e.target.value;
+                                  setSavingStudentId(s.id);
+                                  try {
+                                    await onSaveStudentMonthlyFee(s.id, undefined, {
+                                      enabled: remOn,
+                                      dayOfMonth: raw === '' ? null : Number(raw),
+                                    });
+                                  } finally {
+                                    setSavingStudentId(null);
+                                  }
+                                }}
+                                title="Monthly reminder date"
+                                className="h-5 px-1 rounded-md border border-slate-200 bg-white text-[10px] font-semibold text-slate-600 cursor-pointer"
+                              >
+                                <option value="">Auto date</option>
+                                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                                  <option key={d} value={d}>
+                                    Day {d}
+                                  </option>
+                                ))}
+                              </select>
+                              {waUrl && (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Send monthly fee reminder on WhatsApp"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold"
+                                >
+                                  <MessageCircle className="w-2.5 h-2.5" />
+                                  WA
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Monthly Hisab */}
@@ -2219,6 +2307,26 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
               onChange={(e) => setReceiptPrefix(e.target.value)}
               className="w-full h-10 px-3 rounded-xl border border-slate-200 font-bold uppercase"
             />
+          </div>
+          <div className="col-span-2 lg:col-span-4">
+            <label className="block font-bold text-slate-600 mb-1">
+              Every Month Parent Reminder Day (Har Mahine Auto-Reminder Tarikh)
+            </label>
+            <select
+              value={globalReminderDay}
+              onChange={(e) => setGlobalReminderDay(e.target.value)}
+              className="w-full sm:max-w-sm h-10 px-3 rounded-xl border border-slate-200 bg-white font-bold text-[#0b245b]"
+            >
+              <option value="">Student admission date cycle (default)</option>
+              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>
+                  Every month on Day {d} ({d} tarikh)
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Individual student reminder day set in Section 1 overrides this default. Auto SMS runs every 30 minutes automatically.
+            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">

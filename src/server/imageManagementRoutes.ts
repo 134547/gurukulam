@@ -2,7 +2,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import type { AuthUser } from '../types/school.ts';
 import type { PermissionKey } from '../types/erp.ts';
 import { isImageKitConfigured, uploadImageToImageKitWithMetadata } from '../db/imagekitMedia.ts';
-import { isTursoConfigured, type MediaCategory } from '../db/tursoMedia.ts';
+import { isTursoConfigured, saveImageDirectToTurso, type MediaCategory } from '../db/tursoMedia.ts';
 import {
   addImageUsageLinkInTurso,
   backfillLegacyMediaAssetsToImageManager,
@@ -296,12 +296,6 @@ export function registerImageManagementRoutes(
         res.status(403).json({ error: 'You do not have permission to upload images.' });
         return;
       }
-      if (!isImageKitConfigured()) {
-        res.status(503).json({
-          error: 'ImageKit is not configured yet. Add IMAGEKIT_PUBLIC_KEY, IMAGEKIT_PRIVATE_KEY, and IMAGEKIT_URL_ENDPOINT in Secrets.',
-        });
-        return;
-      }
       const body = req.body ?? {};
       const dataUrl = String(body.dataUrl || '').trim();
       if (!dataUrl || !dataUrl.startsWith('data:image/')) {
@@ -320,12 +314,53 @@ export function registerImageManagementRoutes(
       const recordId = sanitizeText(body.recordId, 120);
       const usageType = sanitizeText(body.usageType || 'primary', 40) || 'primary';
 
-      const uploaded = await uploadImageToImageKitWithMetadata(dataUrl, {
+      const uploadOpts = {
         category: mapCategoryIdToImageKitFolder(categoryId),
         ownerRef: recordId || user.username,
         fileName,
         isPrivate: categoryId === 'cat_documents',
-      });
+      };
+
+      let uploaded: {
+        url: string;
+        fileName: string;
+        originalFileName: string;
+        fileSize: number;
+        mimeType: string;
+        fileFormat: string;
+        width: number;
+        height: number;
+        storageProvider: string;
+        fileId: string;
+        thumbnailUrl: string;
+      } | null = null;
+
+      if (isImageKitConfigured()) {
+        try {
+          uploaded = await uploadImageToImageKitWithMetadata(dataUrl, uploadOpts);
+        } catch (ikErr) {
+          console.warn(
+            'ImageKit manager upload failed, falling back to Turso:',
+            ikErr instanceof Error ? ikErr.message : ikErr
+          );
+        }
+      }
+      if (!uploaded) {
+        const savedTurso = await saveImageDirectToTurso(dataUrl, uploadOpts);
+        uploaded = {
+          url: savedTurso.url,
+          fileName: savedTurso.fileName,
+          originalFileName: savedTurso.originalFileName,
+          fileSize: savedTurso.fileSize,
+          mimeType: savedTurso.mimeType,
+          fileFormat: savedTurso.fileFormat,
+          width: 0,
+          height: 0,
+          storageProvider: 'turso',
+          fileId: savedTurso.id,
+          thumbnailUrl: savedTurso.url,
+        };
+      }
 
       const saved = await registerImageAssetInTurso({
         imageUrl: uploaded.url,
@@ -421,10 +456,6 @@ export function registerImageManagementRoutes(
         res.status(403).json({ error: 'Permission denied to replace images.' });
         return;
       }
-      if (!isImageKitConfigured()) {
-        res.status(503).json({ error: 'ImageKit is not configured yet.' });
-        return;
-      }
       const id = sanitizeText(req.params.id, 64);
       if (!validateSafeImageId(id)) {
         res.status(400).json({ error: 'Invalid image ID.' });
@@ -439,14 +470,51 @@ export function registerImageManagementRoutes(
         res.status(403).json({ error: 'Hostel-scoped account cannot replace non-hostel images.' });
         return;
       }
-      const dataUrl = String(req.body?.dataUrl || '');
+      const dataUrl = String(req.body?.dataUrl || '').trim();
       const fileName = sanitizeText(req.body?.fileName || existing.originalFileName || 'replaced', 160);
-      const uploaded = await uploadImageToImageKitWithMetadata(dataUrl, {
+      const uploadOpts = {
         category: mapCategoryIdToImageKitFolder(existing.categoryId),
         ownerRef: id,
         fileName,
         isPrivate: existing.categoryId === 'cat_documents',
-      });
+      };
+      let uploaded: {
+        url: string;
+        fileName: string;
+        originalFileName: string;
+        fileSize: number;
+        mimeType: string;
+        fileFormat: string;
+        width: number;
+        height: number;
+        fileId: string;
+        thumbnailUrl: string;
+      } | null = null;
+      if (isImageKitConfigured()) {
+        try {
+          uploaded = await uploadImageToImageKitWithMetadata(dataUrl, uploadOpts);
+        } catch (ikErr) {
+          console.warn(
+            'ImageKit replace upload failed, falling back to Turso:',
+            ikErr instanceof Error ? ikErr.message : ikErr
+          );
+        }
+      }
+      if (!uploaded) {
+        const savedTurso = await saveImageDirectToTurso(dataUrl, uploadOpts);
+        uploaded = {
+          url: savedTurso.url,
+          fileName: savedTurso.fileName,
+          originalFileName: savedTurso.originalFileName,
+          fileSize: savedTurso.fileSize,
+          mimeType: savedTurso.mimeType,
+          fileFormat: savedTurso.fileFormat,
+          width: 0,
+          height: 0,
+          fileId: savedTurso.id,
+          thumbnailUrl: savedTurso.url,
+        };
+      }
       const asset = await replaceImageAssetFileInTurso({
         id,
         imageUrl: uploaded.url,

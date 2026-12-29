@@ -98,6 +98,12 @@ export interface SchoolFeePaymentRecord {
   verifiedPayment?: boolean;
 }
 
+export interface StudentFeeReminderConfig {
+  enabled: boolean;
+  /** Fixed day of every month (1–28) for parent reminder. Omit/null to use admission date cycle. */
+  dayOfMonth?: number | null;
+}
+
 export interface SchoolFeeModuleSettings {
   defaultSession: string;
   monthlyBillPrefix: string; // e.g. 'SVN-B'
@@ -107,6 +113,10 @@ export interface SchoolFeeModuleSettings {
   externalFeePresets: Array<{ name: string; defaultAmount: number }>;
   /** Per-student monthly fee overrides (studentId -> monthlyFee in INR) */
   studentMonthlyOverrides: Record<string, number>;
+  /** Per-student monthly reminder settings (studentId -> { enabled, dayOfMonth? }) */
+  studentReminderSettings?: Record<string, StudentFeeReminderConfig>;
+  /** Optional default fixed day of month (1–28) for monthly parent reminders across all students */
+  globalMonthlyReminderDay?: number | null;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -135,6 +145,8 @@ export const DEFAULT_SCHOOL_FEE_SETTINGS: SchoolFeeModuleSettings = {
     { name: 'School Diary', defaultAmount: 80 },
   ],
   studentMonthlyOverrides: {},
+  studentReminderSettings: {},
+  globalMonthlyReminderDay: null,
 };
 
 export function roundFeeMoney(value: number): number {

@@ -3812,6 +3812,36 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           }
         }
 
+        const nextReminders = { ...(cur.settings.studentReminderSettings || {}) };
+        if (body.studentReminderSettings && typeof body.studentReminderSettings === 'object' && !Array.isArray(body.studentReminderSettings)) {
+          for (const [sid, val] of Object.entries(body.studentReminderSettings as Record<string, unknown>)) {
+            const cleanSid = sanitizeStr(sid, 120);
+            if (!cleanSid || !val || typeof val !== 'object') continue;
+            const rawCfg = val as Record<string, unknown>;
+            const enabled = typeof rawCfg.enabled === 'boolean' ? rawCfg.enabled : true;
+            const rawDay = rawCfg.dayOfMonth;
+            const parsedDay = rawDay === null || rawDay === undefined || rawDay === '' ? null : Math.round(Number(rawDay));
+            const dayOfMonth =
+              parsedDay !== null && Number.isInteger(parsedDay) && parsedDay >= 1 && parsedDay <= 28
+                ? parsedDay
+                : null;
+            nextReminders[cleanSid] = { enabled, dayOfMonth };
+          }
+        }
+
+        let nextGlobalDay = cur.settings.globalMonthlyReminderDay ?? null;
+        if ('globalMonthlyReminderDay' in body) {
+          const rawG = body.globalMonthlyReminderDay;
+          if (rawG === null || rawG === undefined || rawG === '') {
+            nextGlobalDay = null;
+          } else {
+            const numG = Math.round(Number(rawG));
+            if (Number.isInteger(numG) && numG >= 1 && numG <= 28) {
+              nextGlobalDay = numG;
+            }
+          }
+        }
+
         const nextSettings: SchoolFeeModuleSettings = {
           ...cur.settings,
           defaultSession:
@@ -3832,6 +3862,8 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
               : cur.settings.carryForwardPreviousBalance,
           externalFeePresets: nextPresets,
           studentMonthlyOverrides: nextOverrides,
+          studentReminderSettings: nextReminders,
+          globalMonthlyReminderDay: nextGlobalDay,
           updatedBy: actor.name,
           updatedAt: nowLabel(),
         };
@@ -3839,7 +3871,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         return { next, result: { settings: nextSettings, schoolFees: next } };
       });
 
-      await appendActivityLog(actor.name, 'Updated School Fee Settings', 'Fees', 'Updated fee prefixes, session, and presets');
+      await appendActivityLog(actor.name, 'Updated School Fee Settings', 'Fees', 'Updated fee prefixes, session, presets, and monthly reminders');
       res.json(outcome);
     } catch (err) {
       sendRouteError(res, 'PUT /api/school-fees/settings', err);
@@ -3859,21 +3891,53 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         res.status(404).json({ error: 'Student not found.' });
         return;
       }
-      const rawVal = req.body?.monthlyFee;
+      const body = req.body ?? {};
+      const hasMonthlyFeeField = Object.prototype.hasOwnProperty.call(body, 'monthlyFee');
+      const rawVal = body.monthlyFee;
       const clearOverride = rawVal === null || rawVal === undefined || rawVal === '';
       const parsedVal = clearOverride ? null : roundFeeMoney(Number(rawVal));
-      if (!clearOverride && (!Number.isFinite(parsedVal!) || parsedVal! < 0 || parsedVal! > 1_000_000)) {
+      if (hasMonthlyFeeField && !clearOverride && (!Number.isFinite(parsedVal!) || parsedVal! < 0 || parsedVal! > 1_000_000)) {
         res.status(400).json({ error: 'Please enter a valid monthly fee amount.' });
         return;
       }
 
+      const hasReminderEnabled = typeof body.reminderEnabled === 'boolean';
+      const hasReminderDay = Object.prototype.hasOwnProperty.call(body, 'reminderDay');
+      let parsedReminderDay: number | null = null;
+      if (hasReminderDay) {
+        const rawD = body.reminderDay;
+        if (rawD === null || rawD === undefined || rawD === '') {
+          parsedReminderDay = null;
+        } else {
+          const numD = Math.round(Number(rawD));
+          if (!Number.isInteger(numD) || numD < 1 || numD > 28) {
+            res.status(400).json({ error: 'Monthly reminder day must be between 1 and 28.' });
+            return;
+          }
+          parsedReminderDay = numD;
+        }
+      }
+
       const outcome = await mutateSchoolFeeData<{ settings: SchoolFeeModuleSettings; schoolFees: SchoolFeeModuleData }>((cur) => {
         const nextOverrides = { ...(cur.settings.studentMonthlyOverrides || {}) };
-        if (clearOverride) delete nextOverrides[studentId];
-        else nextOverrides[studentId] = parsedVal!;
+        if (hasMonthlyFeeField) {
+          if (clearOverride) delete nextOverrides[studentId];
+          else nextOverrides[studentId] = parsedVal!;
+        }
+
+        const nextReminders = { ...(cur.settings.studentReminderSettings || {}) };
+        if (hasReminderEnabled || hasReminderDay) {
+          const prevCfg = nextReminders[studentId] || { enabled: true, dayOfMonth: null };
+          nextReminders[studentId] = {
+            enabled: hasReminderEnabled ? Boolean(body.reminderEnabled) : prevCfg.enabled,
+            dayOfMonth: hasReminderDay ? parsedReminderDay : (prevCfg.dayOfMonth ?? null),
+          };
+        }
+
         const nextSettings: SchoolFeeModuleSettings = {
           ...cur.settings,
           studentMonthlyOverrides: nextOverrides,
+          studentReminderSettings: nextReminders,
           updatedBy: actor.name,
           updatedAt: nowLabel(),
         };
@@ -3881,11 +3945,22 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         return { next, result: { settings: nextSettings, schoolFees: next } };
       });
 
+      const detailsParts: string[] = [];
+      if (hasMonthlyFeeField) {
+        detailsParts.push(clearOverride ? 'Monthly fee reset to class default' : `₹${parsedVal}/month`);
+      }
+      if (hasReminderEnabled) {
+        detailsParts.push(`Reminder ${body.reminderEnabled ? 'ON' : 'OFF'}`);
+      }
+      if (hasReminderDay) {
+        detailsParts.push(parsedReminderDay ? `Every month on day ${parsedReminderDay}` : 'Admission date cycle');
+      }
+
       await appendActivityLog(
         actor.name,
         'Updated Student Monthly Fee',
         'Fees',
-        `${student.name}: ${clearOverride ? 'Reset to class default' : `₹${parsedVal}/month`}`
+        `${student.name}: ${detailsParts.join(' · ') || 'Updated'}`
       );
       res.json(outcome);
     } catch (err) {

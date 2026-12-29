@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, Loader2, Save, Search, X } from 'lucide-react';
+import { Bell, BellOff, Edit3, Loader2, MessageCircle, Save, Search, X } from 'lucide-react';
 import { updateStudentFeePlanApi } from '../../services/apiClient';
+import { saveStudentMonthlyFeeOverrideApi } from '../../services/erpApiClient';
+import type { SchoolFeeModuleData } from '../../types/schoolFee';
+import { buildWhatsAppUrl } from '../../utils/smsUiHelpers';
 import {
   feeStatusBadgeClass,
   fmtInr,
@@ -10,13 +13,19 @@ import {
 
 interface ManageStudentFeesTabProps {
   rows: ComputedStudentFeeRow[];
+  schoolFeeData?: SchoolFeeModuleData;
+  schoolName?: string;
   onRefreshData: () => Promise<void>;
   onToast: (kind: 'success' | 'error', message: string) => void;
   onOpenStudentsManager?: () => void;
 }
 
+const REMINDER_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
+
 export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
   rows,
+  schoolFeeData,
+  schoolName = 'S.V.N. Gurukulam Residential School',
   onRefreshData,
   onToast,
   onOpenStudentsManager,
@@ -24,10 +33,41 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
   const [editingRow, setEditingRow] = useState<ComputedStudentFeeRow | null>(null);
+  const [customMonthlyInput, setCustomMonthlyInput] = useState('');
+  const [reminderEnabledInput, setReminderEnabledInput] = useState(true);
+  const [reminderDayInput, setReminderDayInput] = useState<string>('');
   const [customTotalInput, setCustomTotalInput] = useState('');
   const [discountInput, setDiscountInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const monthlyOverrides = schoolFeeData?.settings?.studentMonthlyOverrides || {};
+  const reminderSettings = schoolFeeData?.settings?.studentReminderSettings || {};
+  const globalReminderDay = schoolFeeData?.settings?.globalMonthlyReminderDay ?? null;
+
+  const getStudentMonthlyMeta = (r: ComputedStudentFeeRow) => {
+    const ov = monthlyOverrides[r.student.id];
+    const hasCustomMonthly = ov !== undefined && Number.isFinite(Number(ov));
+    const effectiveMonthly = hasCustomMonthly ? roundMoney(Math.max(0, Number(ov))) : r.monthlyFee;
+    const remCfg = reminderSettings[r.student.id];
+    const reminderEnabled = remCfg ? remCfg.enabled !== false : true;
+    const reminderDay =
+      remCfg?.dayOfMonth && remCfg.dayOfMonth >= 1 && remCfg.dayOfMonth <= 28
+        ? remCfg.dayOfMonth
+        : null;
+    const effectiveDay = reminderDay ?? globalReminderDay;
+    return { hasCustomMonthly, effectiveMonthly, reminderEnabled, reminderDay, effectiveDay };
+  };
+
+  const buildParentReminderUrl = (r: ComputedStudentFeeRow) => {
+    const phone = (r.student.phone || '').trim();
+    if (!phone) return '';
+    const meta = getStudentMonthlyMeta(r);
+    const parentName = r.student.fatherName || r.student.motherName || 'Parent';
+    const amt = r.remainingFee > 0 ? r.remainingFee : meta.effectiveMonthly;
+    const msg = `Namaste ${parentName}, ${r.student.name} (${r.className}) ki monthly school fee ${fmtInr(meta.effectiveMonthly)} set hai.${amt > 0 ? ` Pending/Due amount: ${fmtInr(amt)}.` : ''} Kripya samay par jama kar dein. - ${schoolName}`;
+    return buildWhatsAppUrl(phone, msg);
+  };
 
   const classOptions = useMemo(() => {
     const set = new Set<string>();
@@ -50,7 +90,11 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
   }, [rows, search, classFilter]);
 
   const openEditor = (row: ComputedStudentFeeRow) => {
+    const meta = getStudentMonthlyMeta(row);
     setEditingRow(row);
+    setCustomMonthlyInput(meta.hasCustomMonthly ? String(meta.effectiveMonthly) : '');
+    setReminderEnabledInput(meta.reminderEnabled);
+    setReminderDayInput(meta.reminderDay ? String(meta.reminderDay) : '');
     setCustomTotalInput(
       row.planRecord?.customTotalFee !== null && row.planRecord?.customTotalFee !== undefined
         ? String(row.planRecord.customTotalFee)
@@ -70,13 +114,31 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
           ? null
           : roundMoney(Math.max(0, Number(customTotalInput) || 0));
       const discount = roundMoney(Math.max(0, Number(discountInput) || 0));
-      await updateStudentFeePlanApi(editingRow.student.id, {
-        customTotalFee,
-        discount,
-        note: noteInput.trim(),
-      });
+      const customMonthlyFee =
+        customMonthlyInput.trim() === ''
+          ? null
+          : roundMoney(Math.max(0, Number(customMonthlyInput) || 0));
+      const parsedDay =
+        reminderDayInput.trim() === '' ? null : Math.max(1, Math.min(28, Math.round(Number(reminderDayInput) || 0)));
+
+      await Promise.all([
+        updateStudentFeePlanApi(editingRow.student.id, {
+          customTotalFee,
+          discount,
+          note: noteInput.trim(),
+        }),
+        saveStudentMonthlyFeeOverrideApi(editingRow.student.id, customMonthlyFee, {
+          enabled: reminderEnabledInput,
+          dayOfMonth: parsedDay,
+        }),
+      ]);
       await onRefreshData();
-      onToast('success', `Updated fee plan for ${editingRow.student.name}.`);
+      onToast(
+        'success',
+        `Saved fee & monthly reminder for ${editingRow.student.name}${
+          customMonthlyFee !== null ? ` (₹${customMonthlyFee}/month)` : ''
+        }.`
+      );
       setEditingRow(null);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update student fee plan.');
@@ -153,11 +215,13 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
               <tr className="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                 <th className="px-4 py-3">Student</th>
                 <th className="px-3 py-3">Class / Roll</th>
+                <th className="px-3 py-3 text-right">Monthly Fee</th>
                 <th className="px-3 py-3 text-right">Base Fee</th>
                 <th className="px-3 py-3 text-right">Discount</th>
                 <th className="px-3 py-3 text-right">Net Total</th>
                 <th className="px-3 py-3 text-right">Paid</th>
                 <th className="px-3 py-3 text-right">Remaining</th>
+                <th className="px-3 py-3 text-center">Reminder</th>
                 <th className="px-3 py-3 text-center">Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
@@ -165,65 +229,107 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-400 text-sm">
+                  <td colSpan={11} className="px-4 py-10 text-center text-slate-400 text-sm">
                     No matching students found.
                   </td>
                 </tr>
               ) : (
-                filtered.map((r) => (
-                  <tr key={r.student.id} className="hover:bg-slate-50/70 transition">
-                    <td className="px-4 py-3">
-                      <p className="font-bold text-[#0b245b]">{r.student.name}</p>
-                      <p className="text-[11px] font-mono text-slate-500">
-                        {r.student.admissionNo || 'No Adm No'}
-                      </p>
-                    </td>
-                    <td className="px-3 py-3 text-xs text-slate-700">
-                      <span className="font-semibold">{r.className}</span>
-                      <span className="block text-slate-400">Roll: {r.student.rollNo || '—'}</span>
-                    </td>
-                    <td className="px-3 py-3 text-right text-slate-700">
-                      {fmtInr(r.baseTotalFee)}
-                      {r.planRecord?.customTotalFee !== null &&
-                        r.planRecord?.customTotalFee !== undefined && (
-                          <span className="block text-[10px] font-semibold text-blue-600">
-                            Custom
+                filtered.map((r) => {
+                  const meta = getStudentMonthlyMeta(r);
+                  const waUrl = buildParentReminderUrl(r);
+                  return (
+                    <tr key={r.student.id} className="hover:bg-slate-50/70 transition">
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-[#0b245b]">{r.student.name}</p>
+                        <p className="text-[11px] font-mono text-slate-500">
+                          {r.student.admissionNo || 'No Adm No'}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3 text-xs text-slate-700">
+                        <span className="font-semibold">{r.className}</span>
+                        <span className="block text-slate-400">Roll: {r.student.rollNo || '—'}</span>
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <span className="font-extrabold text-[#0b245b] tabular-nums">
+                          {fmtInr(meta.effectiveMonthly)}
+                        </span>
+                        <span className={`block text-[10px] font-semibold ${meta.hasCustomMonthly ? 'text-blue-600' : 'text-slate-400'}`}>
+                          {meta.hasCustomMonthly ? 'Custom / mo' : 'Class / mo'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-right text-slate-700">
+                        {fmtInr(r.baseTotalFee)}
+                        {r.planRecord?.customTotalFee !== null &&
+                          r.planRecord?.customTotalFee !== undefined && (
+                            <span className="block text-[10px] font-semibold text-blue-600">
+                              Custom
+                            </span>
+                          )}
+                      </td>
+                      <td className="px-3 py-3 text-right text-amber-700 font-medium">
+                        {r.discount > 0 ? `-${fmtInr(r.discount)}` : '₹0'}
+                      </td>
+                      <td className="px-3 py-3 text-right font-bold text-slate-900">
+                        {fmtInr(r.totalFee)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-semibold text-emerald-700">
+                        {fmtInr(r.paidFee)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-bold text-rose-700">
+                        {fmtInr(r.remainingFee)}
+                      </td>
+                      <td className="px-3 py-3 text-center whitespace-nowrap">
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold border ${
+                              meta.reminderEnabled
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-100 text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {meta.reminderEnabled ? <Bell className="w-2.5 h-2.5" /> : <BellOff className="w-2.5 h-2.5" />}
+                            {meta.reminderEnabled
+                              ? meta.effectiveDay
+                                ? `Day ${meta.effectiveDay}/mo`
+                                : 'ON/mo'
+                              : 'OFF'}
                           </span>
-                        )}
-                    </td>
-                    <td className="px-3 py-3 text-right text-amber-700 font-medium">
-                      {r.discount > 0 ? `-${fmtInr(r.discount)}` : '₹0'}
-                    </td>
-                    <td className="px-3 py-3 text-right font-bold text-slate-900">
-                      {fmtInr(r.totalFee)}
-                    </td>
-                    <td className="px-3 py-3 text-right font-semibold text-emerald-700">
-                      {fmtInr(r.paidFee)}
-                    </td>
-                    <td className="px-3 py-3 text-right font-bold text-rose-700">
-                      {fmtInr(r.remainingFee)}
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <span
-                        className={`inline-block rounded-lg px-2 py-0.5 text-[11px] font-bold ${feeStatusBadgeClass(
-                          r.status
-                        )}`}
-                      >
-                        {r.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEditor(r)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 hover:border-[#0b245b] hover:bg-[#0b245b] hover:text-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        Edit Plan
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                          {waUrl && (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Send fee reminder on WhatsApp"
+                              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                            >
+                              <MessageCircle className="w-2.5 h-2.5" />
+                              WhatsApp
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-center">
+                        <span
+                          className={`inline-block rounded-lg px-2 py-0.5 text-[11px] font-bold ${feeStatusBadgeClass(
+                            r.status
+                          )}`}
+                        >
+                          {r.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openEditor(r)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 hover:border-[#0b245b] hover:bg-[#0b245b] hover:text-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit Plan
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -232,62 +338,99 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
 
       {/* Mobile Cards */}
       <div className="md:hidden space-y-2.5">
-        {filtered.map((r) => (
-          <div
-            key={r.student.id}
-            className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-2xs space-y-2.5"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="font-bold text-[#0b245b] text-sm">{r.student.name}</p>
-                <p className="text-[11px] text-slate-500">
-                  {r.className} · Roll {r.student.rollNo || '—'} · {r.student.admissionNo || 'No Adm'}
-                </p>
-              </div>
-              <span
-                className={`rounded-lg px-2 py-0.5 text-[10px] font-bold shrink-0 ${feeStatusBadgeClass(
-                  r.status
-                )}`}
-              >
-                {r.status}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center text-xs bg-slate-50 rounded-lg p-2">
-              <div>
-                <p className="text-[10px] text-slate-400">Net Fee</p>
-                <p className="font-bold text-slate-900">{fmtInr(r.totalFee)}</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-slate-400">Discount</p>
-                <p className="font-bold text-amber-700">{fmtInr(r.discount)}</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-slate-400">Remaining</p>
-                <p className="font-bold text-rose-700">{fmtInr(r.remainingFee)}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => openEditor(r)}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 py-2 text-xs font-bold text-[#0b245b] cursor-pointer"
+        {filtered.map((r) => {
+          const meta = getStudentMonthlyMeta(r);
+          const waUrl = buildParentReminderUrl(r);
+          return (
+            <div
+              key={r.student.id}
+              className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-2xs space-y-2.5"
             >
-              <Edit3 className="w-3.5 h-3.5" />
-              Edit Fee Plan
-            </button>
-          </div>
-        ))}
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-bold text-[#0b245b] text-sm">{r.student.name}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {r.className} · Roll {r.student.rollNo || '—'} · {r.student.admissionNo || 'No Adm'}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-lg px-2 py-0.5 text-[10px] font-bold shrink-0 ${feeStatusBadgeClass(
+                    r.status
+                  )}`}
+                >
+                  {r.status}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] px-2.5 py-1.5 rounded-lg bg-blue-50/70 border border-blue-100">
+                <span className="font-bold text-[#0b245b]">
+                  Monthly: {fmtInr(meta.effectiveMonthly)}/mo{' '}
+                  <span className="font-semibold text-slate-500">
+                    ({meta.hasCustomMonthly ? 'Custom' : 'Class'})
+                  </span>
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 font-bold ${
+                    meta.reminderEnabled ? 'text-emerald-700' : 'text-slate-500'
+                  }`}
+                >
+                  {meta.reminderEnabled ? <Bell className="w-3 h-3" /> : <BellOff className="w-3 h-3" />}
+                  {meta.reminderEnabled
+                    ? meta.effectiveDay
+                      ? `Day ${meta.effectiveDay}`
+                      : 'Monthly ON'
+                    : 'OFF'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center text-xs bg-slate-50 rounded-lg p-2">
+                <div>
+                  <p className="text-[10px] text-slate-400">Net Fee</p>
+                  <p className="font-bold text-slate-900">{fmtInr(r.totalFee)}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-400">Discount</p>
+                  <p className="font-bold text-amber-700">{fmtInr(r.discount)}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-400">Remaining</p>
+                  <p className="font-bold text-rose-700">{fmtInr(r.remainingFee)}</p>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditor(r)}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 py-2 text-xs font-bold text-[#0b245b] cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  Edit Fee / Reminder
+                </button>
+                {waUrl && (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 text-xs font-bold"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    WA
+                  </a>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Edit Student Fee Plan Modal */}
       {editingRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-3 sm:p-4">
           <form
             onSubmit={handleSavePlan}
-            className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+            className="w-full max-w-md max-h-[90dvh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between px-5 py-3.5 bg-[#0b245b] text-white">
+            <div className="flex items-center justify-between px-5 py-3.5 bg-[#0b245b] text-white shrink-0">
               <div>
-                <h3 className="font-bold text-sm">Edit Student Fee Plan</h3>
+                <h3 className="font-bold text-sm">Edit Student Fee &amp; Monthly Reminder</h3>
                 <p className="text-[11px] text-blue-100">
                   {editingRow.student.name} ({editingRow.className})
                 </p>
@@ -301,7 +444,55 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {/* Per-Student Monthly Fee (Set Once) + Every Month Parent Reminder */}
+              <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 p-3.5 space-y-3">
+                <div>
+                  <label className="block text-xs font-extrabold text-[#0b245b] mb-1">
+                    Monthly Fee (₹ / month) — Ek baar set karein
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder={`Class default: ${editingRow.monthlyFee}`}
+                    value={customMonthlyInput}
+                    onChange={(e) => setCustomMonthlyInput(e.target.value)}
+                    className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-[#0b245b] focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Blank chhodne par class default ({fmtInr(editingRow.monthlyFee)}/mo) lagega. Ek baar save karne par har mahine bill aur reminder me automatically use hoga.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-blue-200/60">
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={reminderEnabledInput}
+                      onChange={(e) => setReminderEnabledInput(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Har mahine parent reminder bhejein
+                  </label>
+                  <select
+                    value={reminderDayInput}
+                    disabled={!reminderEnabledInput}
+                    onChange={(e) => setReminderDayInput(e.target.value)}
+                    className="rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs font-bold text-[#0b245b] disabled:opacity-50"
+                  >
+                    <option value="">
+                      {globalReminderDay ? `Default (Day ${globalReminderDay})` : 'Admission date'}
+                    </option>
+                    {REMINDER_DAYS.map((d) => (
+                      <option key={d} value={d}>
+                        Har mahine {d} tarikh
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Custom Total Fee (₹) — leave blank to use class default ({fmtInr(editingRow.classConfig?.totalFee ?? 0)})

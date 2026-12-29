@@ -12,6 +12,7 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MessageSquareText,
   Receipt,
   Search,
   Settings2,
@@ -44,6 +45,7 @@ import { ProfileView } from './ProfileView';
 import { FeeReceiptModal } from './feePortal/FeeReceiptModal';
 import { FeeStructureReportsTab } from './feePortal/FeeStructureReportsTab';
 import { ManageStudentFeesTab } from './feePortal/ManageStudentFeesTab';
+import { AutoMonthlySmsPanel } from './AutoMonthlySmsPanel';
 import {
   computeStudentFeeRows,
   feeStatusBadgeClass,
@@ -58,6 +60,7 @@ type FeeTabId =
   | 'collect'
   | 'history'
   | 'manage-students'
+  | 'reminders'
   | 'students-directory'
   | 'reports'
   | 'account';
@@ -107,7 +110,8 @@ const NAV_ITEMS: Array<{
   { id: 'dashboard', label: 'Fees Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
   { id: 'collect', label: 'Collect Fees', shortLabel: 'Collect', icon: CreditCard },
   { id: 'history', label: 'Payment History', shortLabel: 'History', icon: History },
-  { id: 'manage-students', label: 'Manage Student Fees', shortLabel: 'Manage Fees', icon: Users },
+  { id: 'manage-students', label: 'Manage Student Fees', shortLabel: 'Fees Plan', icon: Users },
+  { id: 'reminders', label: 'Monthly Reminders', shortLabel: 'Reminders', icon: MessageSquareText },
   { id: 'reports', label: 'Fee Structure & Reports', shortLabel: 'Reports', icon: BarChart3 },
   { id: 'account', label: 'Account & Security', shortLabel: 'Account', icon: UserCircle2 },
 ];
@@ -120,6 +124,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   results,
   classFees,
   studentFees,
+  schoolFeeData,
   onRefreshData,
   onSaveStudent,
   onDeleteStudent,
@@ -1503,9 +1508,20 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
           {activeTab === 'manage-students' && (
             <ManageStudentFeesTab
               rows={studentRows}
+              schoolFeeData={schoolFeeData}
+              schoolName={settings.schoolName}
               onRefreshData={onRefreshData}
               onToast={showToast}
               onOpenStudentsManager={() => setActiveTab('students-directory')}
+            />
+          )}
+
+          {/* 4B. MONTHLY PARENT REMINDERS */}
+          {activeTab === 'reminders' && (
+            <AutoMonthlySmsPanel
+              defaultScope="School"
+              schoolName={settings.schoolName}
+              onAfterAction={onRefreshData}
             />
           )}
 

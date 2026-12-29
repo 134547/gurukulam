@@ -970,6 +970,8 @@ export function createEmptySchoolFeeData(): SchoolFeeModuleData {
       ...DEFAULT_SCHOOL_FEE_SETTINGS,
       externalFeePresets: [...DEFAULT_SCHOOL_FEE_SETTINGS.externalFeePresets],
       studentMonthlyOverrides: {},
+      studentReminderSettings: {},
+      globalMonthlyReminderDay: null,
     },
   };
 }
@@ -977,6 +979,16 @@ export function createEmptySchoolFeeData(): SchoolFeeModuleData {
 export async function getSchoolFeeData(): Promise<SchoolFeeModuleData> {
   const empty = createEmptySchoolFeeData();
   const raw = await readJsonFromStorage<Partial<SchoolFeeModuleData>>(PATHS.schoolFees, empty);
+  const rawGlobalDay = Number(raw.settings?.globalMonthlyReminderDay);
+  const globalMonthlyReminderDay =
+    raw.settings?.globalMonthlyReminderDay !== null &&
+    raw.settings?.globalMonthlyReminderDay !== undefined &&
+    Number.isInteger(rawGlobalDay) &&
+    rawGlobalDay >= 1 &&
+    rawGlobalDay <= 28
+      ? rawGlobalDay
+      : null;
+
   const hydrated: SchoolFeeModuleData = {
     monthlyBills: Array.isArray(raw.monthlyBills) ? raw.monthlyBills : [],
     externalBills: Array.isArray(raw.externalBills) ? raw.externalBills : [],
@@ -991,6 +1003,13 @@ export async function getSchoolFeeData(): Promise<SchoolFeeModuleData> {
         raw.settings?.studentMonthlyOverrides && typeof raw.settings.studentMonthlyOverrides === 'object'
           ? raw.settings.studentMonthlyOverrides
           : {},
+      studentReminderSettings:
+        raw.settings?.studentReminderSettings &&
+        typeof raw.settings.studentReminderSettings === 'object' &&
+        !Array.isArray(raw.settings.studentReminderSettings)
+          ? raw.settings.studentReminderSettings
+          : {},
+      globalMonthlyReminderDay,
     },
   };
   return recalcSchoolFeeModule(hydrated);

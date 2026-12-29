@@ -384,17 +384,28 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
     }
   };
 
-  const handleSaveStudentMonthlyFee = async (studentId: string, monthlyFee: number | null) => {
+  const handleSaveStudentMonthlyFee = async (
+    studentId: string,
+    monthlyFee: number | null | undefined,
+    reminder?: { enabled?: boolean; dayOfMonth?: number | null }
+  ) => {
     try {
-      const res = await saveStudentMonthlyFeeOverrideApi(studentId, monthlyFee);
+      const res = await saveStudentMonthlyFeeOverrideApi(studentId, monthlyFee, reminder);
       setLocalFeeData(res.schoolFees);
       await onRefreshData();
-      showToast(
-        'success',
-        monthlyFee === null
-          ? 'Student monthly fee reset to class default.'
-          : `Student individual monthly fee set to ₹${monthlyFee}.`
-      );
+      if (reminder && monthlyFee === undefined) {
+        showToast(
+          'success',
+          `Monthly parent reminder ${reminder.enabled === false ? 'turned OFF' : 'saved'}.`
+        );
+      } else {
+        showToast(
+          'success',
+          monthlyFee === null
+            ? 'Student monthly fee reset to class default.'
+            : `Student individual monthly fee set to ₹${monthlyFee}.`
+        );
+      }
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Failed to update student monthly fee.');
       throw err;

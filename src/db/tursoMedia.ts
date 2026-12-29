@@ -204,10 +204,108 @@ function parseImageDataUrl(raw: string): { mimeType: string; base64: string; siz
   return { mimeType: normalizedMime, base64: cleanBase64, sizeBytes: approxBytes };
 }
 
+export interface SavedTursoImageMeta {
+  id: string;
+  url: string;
+  fileName: string;
+  originalFileName: string;
+  fileSize: number;
+  mimeType: string;
+  fileFormat: string;
+  storageProvider: 'turso';
+}
+
+const MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
 /**
- * Saves all newly uploaded images straight to ImageKit (https://ik.imagekit.io/...).
- * - Already-stored ImageKit URLs or legacy Turso `/api/media/<id>` URLs pass through unchanged.
- * - Throws a clear error if ImageKit secrets are not configured (never writes base64 to Supabase/Turso).
+ * Stores an image directly inside Turso's `media_images` table and returns its
+ * `/api/media/<id>` URL served by Express. Used automatically whenever ImageKit
+ * is not configured or fails transiently while Turso is available.
+ */
+export async function saveImageDirectToTurso(
+  rawDataUrl: string,
+  options: {
+    category: MediaCategory;
+    ownerRef?: string;
+    fileName?: string;
+    isPrivate?: boolean;
+  }
+): Promise<SavedTursoImageMeta> {
+  const client = getTursoClient();
+  if (!client) {
+    throw new Error('Turso database is not configured. Please add TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Settings -> Secrets.');
+  }
+  const parsed = parseImageDataUrl(rawDataUrl);
+  if (!parsed) {
+    throw new Error('Invalid image format or file exceeds 5 MB limit.');
+  }
+  // Keep Turso HTTP statements compact and fast
+  if (parsed.sizeBytes > 2_500_000) {
+    throw new Error('Image is too large for Turso storage (max 2.5 MB). Please upload a smaller or compressed photo.');
+  }
+
+  try {
+    await ensureTursoSchema();
+  } catch (err) {
+    schemaReady = false;
+    schemaInitPromise = null;
+    throw err;
+  }
+
+  const ext = MIME_TO_EXT[parsed.mimeType] || 'jpg';
+  const id = `med_${crypto.randomBytes(10).toString('hex')}`;
+  const originalFileName = (options.fileName || `${options.category}.${ext}`).slice(0, 180);
+  const safeBase =
+    (options.fileName || options.category)
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40) || options.category;
+  const finalName = `${safeBase}_${id.slice(-6)}.${ext}`;
+  const now = new Date().toISOString();
+
+  await client.execute({
+    sql: `
+      INSERT INTO media_images (
+        id, category, owner_ref, file_name, mime_type, size_bytes,
+        data_base64, is_private, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    args: [
+      id,
+      options.category,
+      (options.ownerRef || '').slice(0, 140),
+      finalName,
+      parsed.mimeType,
+      parsed.sizeBytes,
+      parsed.base64,
+      options.isPrivate ? 1 : 0,
+      now,
+      now,
+    ],
+  });
+
+  return {
+    id,
+    url: `${MEDIA_URL_PREFIX}${id}`,
+    fileName: finalName,
+    originalFileName,
+    fileSize: parsed.sizeBytes,
+    mimeType: parsed.mimeType,
+    fileFormat: ext,
+    storageProvider: 'turso',
+  };
+}
+
+/**
+ * Saves all newly uploaded images to ImageKit when configured (primary CDN),
+ * and seamlessly falls back to Turso `media_images` (`/api/media/<id>`) when
+ * ImageKit is not configured in the current environment or rejects transiently.
  */
 export async function persistImageToTurso(
   rawValue: string | undefined | null,
@@ -231,26 +329,77 @@ export async function persistImageToTurso(
     return '';
   }
 
-  if (!isImageKitConfigured()) {
-    throw new Error(
-      'ImageKit is not configured yet. Please add IMAGEKIT_PRIVATE_KEY, IMAGEKIT_PUBLIC_KEY, and IMAGEKIT_URL_ENDPOINT in Settings -> Secrets so all photos are stored in ImageKit.'
-    );
+  const normalizedDataUrl = `data:${parsed.mimeType};base64,${parsed.base64}`;
+  let finalUrl = '';
+  let uploadedMeta: {
+    url: string;
+    fileId: string;
+    fileName: string;
+    originalFileName: string;
+    fileSize: number;
+    mimeType: string;
+    fileFormat: string;
+    width: number;
+    height: number;
+    thumbnailUrl: string;
+    storageProvider: string;
+  } | null = null;
+
+  // 1st priority: ImageKit CDN
+  if (isImageKitConfigured()) {
+    try {
+      const ik = await uploadImageToImageKitWithMetadata(normalizedDataUrl, options);
+      finalUrl = ik.url;
+      uploadedMeta = ik;
+    } catch (ikErr) {
+      if (!isTursoConfigured()) {
+        throw ikErr;
+      }
+      console.warn(
+        'ImageKit upload failed, falling back to Turso media_images:',
+        ikErr instanceof Error ? ikErr.message : ikErr
+      );
+    }
   }
 
-  const uploaded = await uploadImageToImageKitWithMetadata(`data:${parsed.mimeType};base64,${parsed.base64}`, options);
-  const imagekitUrl = uploaded.url;
-  if (isTursoConfigured()) {
-    try {
-      const m = await import('./tursoTables.ts');
-      await m.recordMediaAssetInTurso({
-        category: options.category,
-        ownerRef: options.ownerRef,
-        fileName: options.fileName || uploaded.originalFileName,
-        imagekitUrl,
-        isPrivate: options.isPrivate,
-      });
-    } catch (err) {
-      console.warn('Turso media_assets record warning:', err instanceof Error ? err.message : err);
+  // 2nd priority: Direct Turso media_images storage (`/api/media/<id>`)
+  if (!finalUrl) {
+    if (!isTursoConfigured()) {
+      throw new Error(
+        'No image storage is configured yet. Please add ImageKit keys or Turso credentials in Settings -> Secrets.'
+      );
+    }
+    const savedTurso = await saveImageDirectToTurso(normalizedDataUrl, options);
+    finalUrl = savedTurso.url;
+    uploadedMeta = {
+      url: savedTurso.url,
+      fileId: savedTurso.id,
+      fileName: savedTurso.fileName,
+      originalFileName: savedTurso.originalFileName,
+      fileSize: savedTurso.fileSize,
+      mimeType: savedTurso.mimeType,
+      fileFormat: savedTurso.fileFormat,
+      width: 0,
+      height: 0,
+      thumbnailUrl: savedTurso.url,
+      storageProvider: 'turso',
+    };
+  }
+
+  if (isTursoConfigured() && uploadedMeta) {
+    if (uploadedMeta.storageProvider === 'imagekit') {
+      try {
+        const m = await import('./tursoTables.ts');
+        await m.recordMediaAssetInTurso({
+          category: options.category,
+          ownerRef: options.ownerRef,
+          fileName: options.fileName || uploadedMeta.originalFileName,
+          imagekitUrl: finalUrl,
+          isPrivate: options.isPrivate,
+        });
+      } catch (err) {
+        console.warn('Turso media_assets record warning:', err instanceof Error ? err.message : err);
+      }
     }
     try {
       const [im, types] = await Promise.all([
@@ -258,22 +407,22 @@ export async function persistImageToTurso(
         import('../types/imageManagement.ts'),
       ]);
       await im.registerImageAssetInTurso({
-        imageUrl: uploaded.url,
-        fileName: uploaded.fileName,
-        originalFileName: uploaded.originalFileName,
-        fileSize: uploaded.fileSize,
-        mimeType: uploaded.mimeType,
-        fileFormat: uploaded.fileFormat,
-        width: uploaded.width,
-        height: uploaded.height,
-        storageProvider: uploaded.storageProvider,
-        storageFileId: uploaded.fileId,
-        thumbnailUrl: uploaded.thumbnailUrl,
+        imageUrl: uploadedMeta.url,
+        fileName: uploadedMeta.fileName,
+        originalFileName: uploadedMeta.originalFileName,
+        fileSize: uploadedMeta.fileSize,
+        mimeType: uploadedMeta.mimeType,
+        fileFormat: uploadedMeta.fileFormat,
+        width: uploadedMeta.width,
+        height: uploadedMeta.height,
+        storageProvider: uploadedMeta.storageProvider,
+        storageFileId: uploadedMeta.fileId,
+        thumbnailUrl: uploadedMeta.thumbnailUrl,
         uploadedBy: options.ownerRef || 'Portal User',
         uploadedByRole: 'portal',
         categoryId: types.mapLegacyMediaCategoryToCategoryId(options.category),
         description: `Uploaded from ${options.category}`,
-        altText: uploaded.originalFileName,
+        altText: uploadedMeta.originalFileName,
         usage: options.ownerRef
           ? { moduleName: options.category, recordId: options.ownerRef, usageType: 'primary' }
           : undefined,
@@ -282,7 +431,7 @@ export async function persistImageToTurso(
       console.warn('Turso image_assets record warning:', err instanceof Error ? err.message : err);
     }
   }
-  return imagekitUrl;
+  return finalUrl;
 }
 
 export async function logTursoMigration(entry: {

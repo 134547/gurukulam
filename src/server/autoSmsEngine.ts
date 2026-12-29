@@ -85,6 +85,50 @@ function getLatestAndNextMonthlyCycle(admissionIso: string, asOfIso: string): {
   return { latestCompletedCycle, latestCompletionDate, nextCycle, nextCompletionDate };
 }
 
+function getLatestAndNextFixedDayCycle(
+  dayOfMonth: number,
+  asOfIso: string,
+  anchorIso?: string
+): {
+  latestCompletedCycle: number;
+  latestCompletionDate: string;
+  nextCycle: number;
+  nextCompletionDate: string;
+} {
+  const safeDay = Math.max(1, Math.min(28, Math.round(dayOfMonth)));
+  const [y, m] = asOfIso.split('-').map(Number);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const formatYm = (yr: number, mo: number) => `${yr}-${pad2(mo)}-${pad2(safeDay)}`;
+  const thisMonthDate = formatYm(y, m);
+  let latestCompletionDate: string;
+  let nextCompletionDate: string;
+  let latestY = y;
+  let latestM = m;
+  let nextY = y;
+  let nextM = m;
+
+  if (thisMonthDate <= asOfIso) {
+    latestCompletionDate = thisMonthDate;
+    nextM = m === 12 ? 1 : m + 1;
+    nextY = m === 12 ? y + 1 : y;
+    nextCompletionDate = formatYm(nextY, nextM);
+  } else {
+    latestM = m === 1 ? 12 : m - 1;
+    latestY = m === 1 ? y - 1 : y;
+    latestCompletionDate = formatYm(latestY, latestM);
+    nextCompletionDate = thisMonthDate;
+  }
+
+  let latestCompletedCycle = latestY * 12 + latestM;
+  if (anchorIso && isValidIsoDate(anchorIso)) {
+    const [ay, am] = anchorIso.split('-').map(Number);
+    const diff = (latestY - ay) * 12 + (latestM - am);
+    latestCompletedCycle = diff >= 1 ? diff : latestY * 12 + latestM;
+  }
+  const nextCycle = latestCompletedCycle + 1;
+  return { latestCompletedCycle, latestCompletionDate, nextCycle, nextCompletionDate };
+}
+
 export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()): Promise<{
   asOfIso: string;
   gatewayStatus: SmsGatewayPublicStatus;
@@ -142,17 +186,43 @@ export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()):
     const normClass = normalizeClassName(student.className);
     const parentName = student.fatherName || student.motherName || 'Parent';
 
-    // ---- 1. SCHOOL ADMISSION CYCLE ----
+    // ---- 1. SCHOOL ADMISSION / MONTHLY CYCLE ----
     if (scopeSetting === 'both' || scopeSetting === 'school') {
+      const stuReminderCfg = schoolFeeData.settings.studentReminderSettings?.[student.id];
+      const reminderDisabledForStudent = stuReminderCfg?.enabled === false;
+      const rawPerStudentDay = Number(stuReminderCfg?.dayOfMonth);
+      const rawGlobalDay = Number(schoolFeeData.settings.globalMonthlyReminderDay);
+      const fixedReminderDay =
+        stuReminderCfg?.dayOfMonth !== null &&
+        stuReminderCfg?.dayOfMonth !== undefined &&
+        Number.isInteger(rawPerStudentDay) &&
+        rawPerStudentDay >= 1 &&
+        rawPerStudentDay <= 28
+          ? rawPerStudentDay
+          : schoolFeeData.settings.globalMonthlyReminderDay !== null &&
+              schoolFeeData.settings.globalMonthlyReminderDay !== undefined &&
+              Number.isInteger(rawGlobalDay) &&
+              rawGlobalDay >= 1 &&
+              rawGlobalDay <= 28
+            ? rawGlobalDay
+            : null;
+
       const schoolAdmissionIso =
         (isValidIsoDate(admissionDateMap[student.id]) ? admissionDateMap[student.id] : undefined) ||
         (isValidIsoDate(student.admissionDate) ? student.admissionDate : undefined) ||
         parseDateLikeToIso(student.createdAt);
 
-      if (schoolAdmissionIso && isValidIsoDate(schoolAdmissionIso) && schoolAdmissionIso < asOfIso) {
+      const hasValidAdmission =
+        Boolean(schoolAdmissionIso && isValidIsoDate(schoolAdmissionIso) && schoolAdmissionIso < asOfIso);
+
+      if (hasValidAdmission || fixedReminderDay !== null) {
         const phone = (student.phone || '').trim();
+        const anchorIso =
+          schoolAdmissionIso && isValidIsoDate(schoolAdmissionIso) ? schoolAdmissionIso : asOfIso;
         const { latestCompletedCycle, latestCompletionDate, nextCycle, nextCompletionDate } =
-          getLatestAndNextMonthlyCycle(schoolAdmissionIso, asOfIso);
+          fixedReminderDay !== null
+            ? getLatestAndNextFixedDayCycle(fixedReminderDay, asOfIso, schoolAdmissionIso)
+            : getLatestAndNextMonthlyCycle(schoolAdmissionIso!, asOfIso);
 
         const monthlyBills = schoolFeeData.monthlyBills.filter((b) => b.studentId === student.id);
         const externalBills = schoolFeeData.externalBills.filter((b) => b.studentId === student.id);
@@ -181,12 +251,13 @@ export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()):
                 : configuredMonthly;
           const isPaidOrSettled =
             totalOutstanding <= 0 && (hasRecentConfirmedPayment || configuredMonthly <= 0);
-          const uniqueKey = `${student.id}::School::${latestCompletedCycle}`;
+          const cycleKeyTag = fixedReminderDay !== null ? `M${latestCompletionDate.slice(0, 7)}` : String(latestCompletedCycle);
+          const uniqueKey = `${student.id}::School::${cycleKeyTag}`;
           const prevLog = logByKey.get(uniqueKey);
           const inWindow =
             latestCompletionDate >= lookbackStart && latestCompletionDate <= asOfIso;
           const eligibleForAutoSms =
-            inWindow && (!onlyIfPending || !isPaidOrSettled);
+            !reminderDisabledForStudent && inWindow && (!onlyIfPending || !isPaidOrSettled);
 
           const messagePreview = renderAutoMonthlySmsTemplate(
             notification.autoMonthlySmsTemplate,
@@ -194,9 +265,9 @@ export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()):
               studentName: student.name,
               parentName,
               className: normClass,
-              admissionDate: schoolAdmissionIso,
+              admissionDate: anchorIso,
               cycleDate: latestCompletionDate,
-              monthCount: latestCompletedCycle,
+              monthCount: fixedReminderDay !== null ? 1 : latestCompletedCycle,
               feeType: 'School Fee',
               dueAmount,
               schoolName,
@@ -204,7 +275,7 @@ export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()):
             }
           );
 
-          if (inWindow || !isPaidOrSettled) {
+          if (!reminderDisabledForStudent && (inWindow || !isPaidOrSettled)) {
             candidatesDue.push({
               uniqueKey,
               studentId: student.id,
@@ -213,8 +284,8 @@ export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()):
               fatherName: student.fatherName || '',
               phone,
               scope: 'School',
-              admissionDate: schoolAdmissionIso,
-              cycleIndex: latestCompletedCycle,
+              admissionDate: anchorIso,
+              cycleIndex: fixedReminderDay !== null ? Number(latestCompletionDate.slice(5, 7)) : latestCompletedCycle,
               cycleCompletionDate: latestCompletionDate,
               daysUntilOrSince: diffDaysUtcIso(latestCompletionDate, asOfIso),
               dueAmount,
@@ -227,17 +298,18 @@ export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()):
           }
         }
 
-        if (nextCompletionDate > asOfIso && nextCompletionDate <= next7End) {
-          const uniqueKey = `${student.id}::School::${nextCycle}`;
+        if (!reminderDisabledForStudent && nextCompletionDate > asOfIso && nextCompletionDate <= next7End) {
+          const cycleKeyTag = fixedReminderDay !== null ? `M${nextCompletionDate.slice(0, 7)}` : String(nextCycle);
+          const uniqueKey = `${student.id}::School::${cycleKeyTag}`;
           const messagePreview = renderAutoMonthlySmsTemplate(
             notification.autoMonthlySmsTemplate,
             {
               studentName: student.name,
               parentName,
               className: normClass,
-              admissionDate: schoolAdmissionIso,
+              admissionDate: anchorIso,
               cycleDate: nextCompletionDate,
-              monthCount: nextCycle,
+              monthCount: fixedReminderDay !== null ? 1 : nextCycle,
               feeType: 'School Fee',
               dueAmount: totalOutstanding > 0 ? totalOutstanding : configuredMonthly,
               schoolName,
@@ -252,8 +324,8 @@ export async function computeAutoMonthlySmsOverview(asOfIso = getIstTodayIso()):
             fatherName: student.fatherName || '',
             phone,
             scope: 'School',
-            admissionDate: schoolAdmissionIso,
-            cycleIndex: nextCycle,
+            admissionDate: anchorIso,
+            cycleIndex: fixedReminderDay !== null ? Number(nextCompletionDate.slice(5, 7)) : nextCycle,
             cycleCompletionDate: nextCompletionDate,
             daysUntilOrSince: -diffDaysUtcIso(asOfIso, nextCompletionDate),
             dueAmount: totalOutstanding > 0 ? totalOutstanding : configuredMonthly,
