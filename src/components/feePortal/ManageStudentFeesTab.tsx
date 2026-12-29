@@ -1,9 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, BellOff, Edit3, Loader2, MessageCircle, Save, Search, X } from 'lucide-react';
+import {
+  Bell,
+  BellOff,
+  Edit3,
+  FileSpreadsheet,
+  Loader2,
+  MessageCircle,
+  Save,
+  Search,
+  X,
+} from 'lucide-react';
 import { updateStudentFeePlanApi } from '../../services/apiClient';
 import { saveStudentMonthlyFeeOverrideApi } from '../../services/erpApiClient';
 import type { SchoolFeeModuleData } from '../../types/schoolFee';
 import { buildWhatsAppUrl } from '../../utils/smsUiHelpers';
+import { exportFeeCollectionClassWiseExcel } from '../../utils/classWiseExport';
 import {
   feeStatusBadgeClass,
   fmtInr,
@@ -75,19 +86,82 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [rows]);
 
+  const classCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    rows.forEach((r) => map.set(r.className, (map.get(r.className) ?? 0) + 1));
+    return map;
+  }, [rows]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (classFilter !== 'ALL' && r.className !== classFilter) return false;
-      if (!q) return true;
-      return (
-        r.student.name.toLowerCase().includes(q) ||
-        (r.student.admissionNo || '').toLowerCase().includes(q) ||
-        (r.student.rollNo || '').toLowerCase().includes(q) ||
-        r.className.toLowerCase().includes(q)
+    return rows
+      .filter((r) => {
+        if (classFilter !== 'ALL' && r.className !== classFilter) return false;
+        if (!q) return true;
+        return (
+          r.student.name.toLowerCase().includes(q) ||
+          (r.student.admissionNo || '').toLowerCase().includes(q) ||
+          (r.student.rollNo || '').toLowerCase().includes(q) ||
+          r.className.toLowerCase().includes(q)
+        );
+      })
+      .sort(
+        (a, b) =>
+          a.className.localeCompare(b.className, undefined, { numeric: true }) ||
+          (a.student.rollNo || '').localeCompare(b.student.rollNo || '', undefined, { numeric: true }) ||
+          a.student.name.localeCompare(b.student.name)
       );
-    });
   }, [rows, search, classFilter]);
+
+  const groupedFiltered = useMemo(() => {
+    const map = new Map<string, ComputedStudentFeeRow[]>();
+    for (const r of filtered) {
+      const arr = map.get(r.className) ?? [];
+      arr.push(r);
+      map.set(r.className, arr);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
+  }, [filtered]);
+
+  const handleExportExcel = () => {
+    if (filtered.length === 0) {
+      onToast('error', 'No students available to export.');
+      return;
+    }
+    try {
+      const res = exportFeeCollectionClassWiseExcel({
+        rows: filtered.map((r) => {
+          const meta = getStudentMonthlyMeta(r);
+          return {
+            admissionNo: r.student.admissionNo || '',
+            admissionDate: r.student.admissionDate || '',
+            rollNo: r.student.rollNo || '',
+            studentName: r.student.name,
+            className: r.className,
+            fatherName: r.student.fatherName || '',
+            phone: r.student.phone || '',
+            monthlyFee: meta.effectiveMonthly,
+            baseTotalFee: r.baseTotalFee,
+            discount: r.discount,
+            totalFee: r.totalFee,
+            paidFee: r.paidFee,
+            remainingFee: r.remainingFee,
+            status: r.status,
+          };
+        }),
+        schoolName,
+        scopeLabel: classFilter === 'ALL' ? 'All Classes' : classFilter,
+      });
+      onToast(
+        'success',
+        `Class-Wise Excel downloaded (${res.totalStudents} students · ${res.classCount} class${res.classCount === 1 ? '' : 'es'}).`
+      );
+    } catch {
+      onToast('error', 'Failed to download Excel file.');
+    }
+  };
 
   const openEditor = (row: ComputedStudentFeeRow) => {
     const meta = getStudentMonthlyMeta(row);
@@ -170,15 +244,26 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
               Set custom annual fees, scholarships/discounts, or billing notes for individual students.
             </p>
           </div>
-          {onOpenStudentsManager && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={onOpenStudentsManager}
-              className="rounded-xl border border-[#0b245b]/20 bg-blue-50/70 hover:bg-blue-100 text-[#0b245b] text-xs font-bold px-3.5 py-2 transition cursor-pointer shrink-0"
+              onClick={handleExportExcel}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-3.5 py-2 transition cursor-pointer disabled:opacity-50"
             >
-              Add / Edit Students
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              {classFilter === 'ALL' ? 'Class-Wise Excel' : `Excel (${classFilter})`}
             </button>
-          )}
+            {onOpenStudentsManager && (
+              <button
+                type="button"
+                onClick={onOpenStudentsManager}
+                className="rounded-xl border border-[#0b245b]/20 bg-blue-50/70 hover:bg-blue-100 text-[#0b245b] text-xs font-bold px-3.5 py-2 transition cursor-pointer shrink-0"
+              >
+                Add / Edit Students
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mt-4 flex flex-col sm:flex-row gap-2.5">
@@ -205,6 +290,36 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
             ))}
           </select>
         </div>
+
+        {classOptions.length > 0 && (
+          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setClassFilter('ALL')}
+              className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition cursor-pointer ${
+                classFilter === 'ALL'
+                  ? 'bg-[#0b245b] text-white border-[#0b245b]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0b245b]'
+              }`}
+            >
+              All Classes ({rows.length})
+            </button>
+            {classOptions.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setClassFilter(c)}
+                className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition cursor-pointer ${
+                  classFilter === c
+                    ? 'bg-[#e5a91f] text-[#0b245b] border-[#d89d18]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-[#0b245b]'
+                }`}
+              >
+                {c} ({classCounts.get(c) ?? 0})
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Desktop Table */}
@@ -234,7 +349,23 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((r) => {
+                groupedFiltered.map(([clsName, clsRows]) => {
+                  const clsRem = clsRows.reduce((s, r) => s + r.remainingFee, 0);
+                  return (
+                    <React.Fragment key={clsName}>
+                      <tr className="bg-blue-50/80 border-y border-blue-200/80">
+                        <td colSpan={11} className="px-4 py-1.5">
+                          <div className="flex items-center justify-between text-xs font-black text-[#0b245b]">
+                            <span>
+                              Class: {clsName} ({clsRows.length} student{clsRows.length === 1 ? '' : 's'})
+                            </span>
+                            <span className={clsRem > 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                              Class Pending: {fmtInr(clsRem)}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                      {clsRows.map((r) => {
                   const meta = getStudentMonthlyMeta(r);
                   const waUrl = buildParentReminderUrl(r);
                   return (
@@ -329,6 +460,9 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
                       </td>
                     </tr>
                   );
+                })}
+                    </React.Fragment>
+                  );
                 })
               )}
             </tbody>
@@ -336,12 +470,22 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
         </div>
       </div>
 
-      {/* Mobile Cards */}
-      <div className="md:hidden space-y-2.5">
-        {filtered.map((r) => {
-          const meta = getStudentMonthlyMeta(r);
-          const waUrl = buildParentReminderUrl(r);
+      {/* Mobile Cards (Class-Wise) */}
+      <div className="md:hidden space-y-4">
+        {groupedFiltered.map(([clsName, clsRows]) => {
+          const clsRem = clsRows.reduce((s, r) => s + r.remainingFee, 0);
           return (
+            <div key={clsName} className="space-y-2.5">
+              <div className="px-3 py-2 rounded-xl bg-[#0b245b] text-white flex items-center justify-between text-xs font-black">
+                <span>
+                  {clsName} ({clsRows.length})
+                </span>
+                <span className="text-[#fff1b8]">Pending: {fmtInr(clsRem)}</span>
+              </div>
+              {clsRows.map((r) => {
+                const meta = getStudentMonthlyMeta(r);
+                const waUrl = buildParentReminderUrl(r);
+                return (
             <div
               key={r.student.id}
               className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-2xs space-y-2.5"
@@ -416,6 +560,9 @@ export const ManageStudentFeesTab: React.FC<ManageStudentFeesTabProps> = ({
                   </a>
                 )}
               </div>
+            </div>
+          );
+              })}
             </div>
           );
         })}

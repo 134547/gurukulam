@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Download,
   FileSpreadsheet,
   Loader2,
   Printer,
@@ -15,9 +14,8 @@ import type {
   SchoolSettings,
 } from '../../types/school';
 import { saveClassFeesApi } from '../../services/apiClient';
+import { exportFeeCollectionClassWiseExcel } from '../../utils/classWiseExport';
 import {
-  downloadFeeCollectionReportPdf,
-  exportFeeCsv,
   fmtInr,
   normalizeClassKey,
   roundMoney,
@@ -47,7 +45,6 @@ const PAYMENT_MODES: FeePaymentMode[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque
 
 export const FeeStructureReportsTab: React.FC<FeeStructureReportsTabProps> = ({
   settings,
-  logoUrl,
   classes,
   classFees,
   rows,
@@ -99,7 +96,6 @@ export const FeeStructureReportsTab: React.FC<FeeStructureReportsTabProps> = ({
   const [drafts, setDrafts] = useState<Record<string, DraftClassFee>>(initialDrafts);
   const [savingFees, setSavingFees] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [exportingPdf, setExportingPdf] = useState(false);
   const [reportClassFilter, setReportClassFilter] = useState<string>('ALL');
 
   const getDraft = (name: string): DraftClassFee =>
@@ -243,52 +239,38 @@ export const FeeStructureReportsTab: React.FC<FeeStructureReportsTabProps> = ({
     return Array.from(map.values());
   }, [filteredReportRows]);
 
-  const handleExportCsv = () => {
-    exportFeeCsv(
-      `fee_collection_report_${new Date().toISOString().slice(0, 10)}.csv`,
-      [
-        'Admission No',
-        'Student Name',
-        'Class',
-        'Roll No',
-        'Base Fee',
-        'Discount',
-        'Net Total Fees',
-        'Paid Fees',
-        'Remaining Fees',
-        'Status',
-      ],
-      filteredReportRows.map((r) => [
-        r.student.admissionNo || '',
-        r.student.name,
-        r.className,
-        r.student.rollNo || '',
-        r.baseTotalFee,
-        r.discount,
-        r.totalFee,
-        r.paidFee,
-        r.remainingFee,
-        r.status,
-      ])
-    );
-    onToast('success', 'Fee collection CSV exported.');
-  };
-
-  const handleExportPdf = async () => {
-    setExportingPdf(true);
+  const handleExportExcel = () => {
+    if (filteredReportRows.length === 0) {
+      onToast('error', 'No fee records available to export.');
+      return;
+    }
     try {
-      await downloadFeeCollectionReportPdf({
-        settings,
-        logoUrl,
-        title: 'School Fee Collection Report',
-        filterLabel: reportClassFilter === 'ALL' ? 'All Classes' : `Class ${reportClassFilter}`,
-        rows: filteredReportRows,
+      const res = exportFeeCollectionClassWiseExcel({
+        rows: filteredReportRows.map((r) => ({
+          admissionNo: r.student.admissionNo || '',
+          admissionDate: r.student.admissionDate || '',
+          rollNo: r.student.rollNo || '',
+          studentName: r.student.name,
+          className: r.className,
+          fatherName: r.student.fatherName || '',
+          phone: r.student.phone || '',
+          monthlyFee: r.monthlyFee,
+          baseTotalFee: r.baseTotalFee,
+          discount: r.discount,
+          totalFee: r.totalFee,
+          paidFee: r.paidFee,
+          remainingFee: r.remainingFee,
+          status: r.status,
+        })),
+        schoolName: settings.schoolName || 'S.V.N. Gurukulam Residential School',
+        scopeLabel: reportClassFilter === 'ALL' ? 'All Classes' : reportClassFilter,
       });
-      onToast('success', 'Fee collection PDF downloaded.');
+      onToast(
+        'success',
+        `Class-Wise Excel downloaded (${res.totalStudents} students · ${res.classCount} class${res.classCount === 1 ? '' : 'es'}).`
+      );
     } catch {
-      onToast('error', 'Failed to generate PDF report.');
-    } finally {
-      setExportingPdf(false);
+      onToast('error', 'Failed to generate Excel report.');
     }
   };
 
@@ -429,24 +411,11 @@ export const FeeStructureReportsTab: React.FC<FeeStructureReportsTabProps> = ({
             </select>
             <button
               type="button"
-              onClick={handleExportPdf}
-              disabled={exportingPdf}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b245b] hover:bg-[#103075] text-white text-xs font-bold px-3.5 py-2 transition disabled:opacity-60 cursor-pointer"
-            >
-              {exportingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              Export PDF
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 transition cursor-pointer"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-3.5 py-2 transition cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Export CSV
+              {reportClassFilter === 'ALL' ? 'Class-Wise Excel (.xlsx)' : `Excel (${reportClassFilter})`}
             </button>
             <button
               type="button"

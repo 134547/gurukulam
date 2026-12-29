@@ -10,7 +10,6 @@ import {
   Eye,
   FilePlus2,
   FileSpreadsheet,
-  FileText,
   GraduationCap,
   IndianRupee,
   Loader2,
@@ -69,7 +68,6 @@ import { ResultPdfUploadView } from './ResultPdfUploadView';
 import { MobileActionMenu } from './MobileActionMenu';
 import { downloadSingleReportCardPdf } from '../utils/reportCardPdf';
 import { exportStudentsToExcel } from '../utils/studentExcelExport';
-import { exportClassWiseStudentsPdf } from '../utils/classWiseExport';
 import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
 import { GoogleDriveConnectCard } from './GoogleDriveConnectCard';
 import { StudentProfileModal } from './profiles/StudentProfileModal';
@@ -441,36 +439,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
-  const handleExportPdf = () => {
-    let scopeLabel =
-      effectiveClassFilter !== 'ALL'
-        ? effectiveClassFilter
-        : isSuperAdmin
-          ? 'All Classes'
-          : authUser.assignedClass;
-    if (search.trim()) {
-      scopeLabel = `${scopeLabel}_Filtered`;
-    }
-    if (filtered.length === 0) {
-      setActionNotice('No students available to export as PDF.');
-      return;
-    }
-    try {
-      const res = exportClassWiseStudentsPdf({
-        students: filtered,
-        settings,
-        scopeLabel,
-      });
-      setActionNotice(
-        `Downloaded Class-Wise PDF for ${res.totalStudents} student${res.totalStudents === 1 ? '' : 's'} across ${res.classCount} class${res.classCount === 1 ? '' : 'es'} (${res.fileName}).`
-      );
-    } catch (err) {
-      setActionNotice(
-        err instanceof Error ? err.message : 'Could not export PDF file. Please try again.'
-      );
-    }
-  };
-
   const classCountMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of students) {
@@ -747,16 +715,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   onClick: () => handleExportExcel('classwise'),
                 },
                 {
-                  id: 'export-classwise-pdf',
-                  label:
-                    studentSummary.classCount > 1
-                      ? `Class-Wise PDF (${studentSummary.classCount})`
-                      : `Export PDF (${filtered.length})`,
-                  icon: <FileText className="w-4 h-4 text-rose-700" />,
-                  hidden: studentSubTab !== 'directory' || filtered.length === 0,
-                  onClick: () => handleExportPdf(),
-                },
-                {
                   id: 'import-students',
                   label: 'Import Students',
                   icon: <Upload className="w-4 h-4 text-[#0b245b]" />,
@@ -833,20 +791,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       <span>Class-Wise Excel ({studentSummary.classCount})</span>
                     </button>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={handleExportPdf}
-                    title="Download Class-Wise student details report in PDF format"
-                    className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full border border-rose-700/30 bg-rose-50 hover:bg-rose-100 text-rose-900 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <FileText className="w-4 h-4 text-rose-700" />
-                    <span>
-                      {studentSummary.classCount > 1
-                        ? `Class-Wise PDF (${studentSummary.classCount})`
-                        : 'Export PDF'}
-                    </span>
-                  </button>
                 </>
               )}
 

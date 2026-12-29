@@ -511,3 +511,204 @@ export function exportAdmissionFeeSchedulePdf(params: {
   doc.save(fileName);
   return { fileName, totalStudents: schedules.length, classCount: sortedClasses.length };
 }
+
+// ============================================================================
+// 4. CLASS-WISE FEE COLLECTION EXCEL (for Fee Portal Reports & Manage Fees)
+// ============================================================================
+
+export interface FeeCollectionExcelRow {
+  admissionNo: string;
+  admissionDate?: string;
+  rollNo: string;
+  studentName: string;
+  className: string;
+  fatherName?: string;
+  phone?: string;
+  monthlyFee: number;
+  baseTotalFee: number;
+  discount: number;
+  totalFee: number;
+  paidFee: number;
+  remainingFee: number;
+  status: string;
+}
+
+export function exportFeeCollectionClassWiseExcel(params: {
+  rows: FeeCollectionExcelRow[];
+  schoolName?: string;
+  scopeLabel?: string;
+}): { fileName: string; totalStudents: number; classCount: number } {
+  const {
+    rows,
+    schoolName = 'S.V.N. Gurukulam Residential School',
+    scopeLabel = 'All Classes',
+  } = params;
+
+  const grouped = new Map<string, FeeCollectionExcelRow[]>();
+  for (const r of rows) {
+    const cls = normalizeClassName(r.className || 'Unassigned') || 'Unassigned';
+    const arr = grouped.get(cls) ?? [];
+    arr.push(r);
+    grouped.set(cls, arr);
+  }
+  const sortedClasses = Array.from(grouped.keys()).sort(compareClassNames);
+
+  const wb = XLSX.utils.book_new();
+  const usedNames = new Set<string>();
+
+  const buildSheet = (list: FeeCollectionExcelRow[], subtitle: string) => {
+    const headers = [
+      'SN',
+      'Roll No',
+      'Admission No',
+      'Admission Date',
+      'Student Name',
+      'Class',
+      'Father Name',
+      'Phone',
+      'Monthly Fee (₹)',
+      'Base Fee (₹)',
+      'Discount (₹)',
+      'Net Total (₹)',
+      'Paid (₹)',
+      'Remaining (₹)',
+      'Status',
+    ];
+    const sheetRows: (string | number)[][] = [
+      [schoolName.toUpperCase()],
+      [`${subtitle}  |  Total Students: ${list.length}  |  Generated: ${fmtDateShortOrDash(new Date().toISOString().slice(0, 10))}`],
+      [],
+      headers,
+    ];
+    const sorted = list
+      .slice()
+      .sort(
+        (a, b) =>
+          (a.rollNo || '').localeCompare(b.rollNo || '', undefined, { numeric: true }) ||
+          a.studentName.localeCompare(b.studentName)
+      );
+    sorted.forEach((r, idx) => {
+      sheetRows.push([
+        idx + 1,
+        r.rollNo || '',
+        r.admissionNo || '',
+        r.admissionDate ? fmtDateShortOrDash(r.admissionDate) : '',
+        r.studentName || '',
+        r.className || '',
+        r.fatherName || '',
+        r.phone || '',
+        Math.round(r.monthlyFee || 0),
+        Math.round(r.baseTotalFee || 0),
+        Math.round(r.discount || 0),
+        Math.round(r.totalFee || 0),
+        Math.round(r.paidFee || 0),
+        Math.round(r.remainingFee || 0),
+        r.status || '',
+      ]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(sheetRows);
+    const lastCol = headers.length - 1;
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: lastCol } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: lastCol } },
+    ];
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 9 },
+      { wch: 15 },
+      { wch: 14 },
+      { wch: 24 },
+      { wch: 13 },
+      { wch: 22 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 13 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 13 },
+      { wch: 14 },
+      { wch: 12 },
+    ];
+    return ws;
+  };
+
+  // Summary Sheet
+  const sumHeaders = [
+    'SN',
+    'Class',
+    'Total Students',
+    'Paid Students',
+    'Partial / Pending',
+    'Net Total (₹)',
+    'Collected (₹)',
+    'Remaining (₹)',
+  ];
+  const sumRows: (string | number)[][] = [
+    [schoolName.toUpperCase()],
+    [`Class-Wise Fee Summary (${scopeLabel})  |  Generated: ${fmtDateShortOrDash(new Date().toISOString().slice(0, 10))}`],
+    [],
+    sumHeaders,
+  ];
+  let gNet = 0;
+  let gPaid = 0;
+  let gRem = 0;
+  sortedClasses.forEach((cls, idx) => {
+    const list = grouped.get(cls) ?? [];
+    const paidCnt = list.filter((r) => r.status === 'Paid').length;
+    const net = Math.round(list.reduce((s, r) => s + (r.totalFee || 0), 0));
+    const paid = Math.round(list.reduce((s, r) => s + (r.paidFee || 0), 0));
+    const rem = Math.round(list.reduce((s, r) => s + (r.remainingFee || 0), 0));
+    gNet += net;
+    gPaid += paid;
+    gRem += rem;
+    sumRows.push([idx + 1, cls, list.length, paidCnt, list.length - paidCnt, net, paid, rem]);
+  });
+  sumRows.push([
+    '',
+    'TOTAL',
+    rows.length,
+    rows.filter((r) => r.status === 'Paid').length,
+    rows.filter((r) => r.status !== 'Paid').length,
+    gNet,
+    gPaid,
+    gRem,
+  ]);
+  const sumWs = XLSX.utils.aoa_to_sheet(sumRows);
+  sumWs['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: sumHeaders.length - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: sumHeaders.length - 1 } },
+  ];
+  sumWs['!cols'] = [
+    { wch: 6 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 16 },
+    { wch: 15 },
+    { wch: 15 },
+    { wch: 15 },
+  ];
+  XLSX.utils.book_append_sheet(wb, sumWs, sanitizeSheetName('Summary', usedNames));
+
+  // All Students Sheet
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildSheet(rows, `All Student Fee Details (${scopeLabel})`),
+    sanitizeSheetName('All Students', usedNames)
+  );
+
+  // Per-Class Sheets
+  for (const cls of sortedClasses) {
+    const list = grouped.get(cls) ?? [];
+    XLSX.utils.book_append_sheet(
+      wb,
+      buildSheet(list, `Class ${cls} — Fee Details`),
+      sanitizeSheetName(cls, usedNames)
+    );
+  }
+
+  const fileName = `ClassWise_Fees_${safeFilePart(scopeLabel)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  return { fileName, totalStudents: rows.length, classCount: sortedClasses.length };
+}
+

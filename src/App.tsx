@@ -1417,6 +1417,8 @@ function SchoolPortalApp() {
               authUser={authUser}
               students={students}
               teachers={teachers}
+              staffAccounts={erp.staffAccounts}
+              classAdmins={classAdmins}
               classes={classes}
               results={results}
               attendance={attendance}
@@ -1448,6 +1450,11 @@ function SchoolPortalApp() {
               }
               onOpenStudentsModule={() => handleSelectTab('students')}
               onOpenTeachersModule={() => handleSelectTab('teachers')}
+              onOpenStaffModule={
+                hasUserPermission(authUser, 'manage_staff')
+                  ? () => handleSelectTab('staff')
+                  : undefined
+              }
               onMakeResultForStudent={handleMakeResultForStudent}
               onEditResult={handleEditResult}
               onOpenHostel={

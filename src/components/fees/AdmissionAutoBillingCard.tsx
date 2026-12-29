@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Edit3,
   FileSpreadsheet,
-  FileText,
   Loader2,
   MessageCircle,
   Plus,
@@ -26,10 +25,7 @@ import {
   type AdmissionBillingStudentSchedule,
 } from '../../services/erpApiClient';
 import { buildWhatsAppUrl, fmtDateShortOrDash } from '../../utils/smsUiHelpers';
-import {
-  exportAdmissionFeeScheduleExcel,
-  exportAdmissionFeeSchedulePdf,
-} from '../../utils/classWiseExport';
+import { exportAdmissionFeeScheduleExcel } from '../../utils/classWiseExport';
 
 interface AdmissionAutoBillingCardProps {
   schoolName?: string;
@@ -224,7 +220,30 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
     });
   }, [overview, classFilter, filter, search]);
 
-  const displayedRows = showAllRows ? filteredRows : filteredRows.slice(0, 12);
+  const classCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of overview?.schedules || []) {
+      const cls = (s.className || 'Unassigned').trim() || 'Unassigned';
+      map.set(cls, (map.get(cls) ?? 0) + 1);
+    }
+    return map;
+  }, [overview]);
+
+  const displayedRows =
+    classFilter !== 'ALL' || showAllRows ? filteredRows : filteredRows.slice(0, 30);
+
+  const groupedDisplayedRows = useMemo(() => {
+    const map = new Map<string, AdmissionBillingStudentSchedule[]>();
+    for (const row of displayedRows) {
+      const cls = (row.className || 'Unassigned').trim() || 'Unassigned';
+      const arr = map.get(cls) ?? [];
+      arr.push(row);
+      map.set(cls, arr);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
+  }, [displayedRows]);
 
   const exportScopeLabel =
     classFilter !== 'ALL'
@@ -250,26 +269,6 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to export Excel file.');
-    }
-  };
-
-  const handleExportPdf = () => {
-    if (filteredRows.length === 0) {
-      setError('No students available to export for the selected class/filter.');
-      return;
-    }
-    setError(null);
-    try {
-      const res = exportAdmissionFeeSchedulePdf({
-        schedules: filteredRows,
-        schoolName,
-        scopeLabel: exportScopeLabel,
-      });
-      setNotice(
-        `Class-wise PDF downloaded (${res.totalStudents} students · ${res.classCount} class${res.classCount === 1 ? '' : 'es'} · ${res.fileName}).`
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to export PDF file.');
     }
   };
 
@@ -468,30 +467,49 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
                 />
               </div>
 
-              <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  disabled={filteredRows.length === 0}
-                  title="Download class-wise student fee & admission date details as Excel (.xlsx)"
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportPdf}
-                  disabled={filteredRows.length === 0}
-                  title="Download class-wise student fee & admission date details as PDF (.pdf)"
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-extrabold transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  PDF
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={filteredRows.length === 0}
+                title="Download class-wise student fee & admission date details as Excel (.xlsx)"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-8 px-3.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                {classFilter !== 'ALL' ? `Excel (${classFilter})` : 'Class-Wise Excel'}
+              </button>
             </div>
           </div>
+
+          {/* Class-Wise Quick Pills */}
+          {availableClasses.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setClassFilter('ALL')}
+                className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition cursor-pointer ${
+                  classFilter === 'ALL'
+                    ? 'bg-[#0b245b] text-white border-[#0b245b]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0b245b]'
+                }`}
+              >
+                All Classes ({overview?.stats.totalActiveStudents ?? 0})
+              </button>
+              {availableClasses.map((cls) => (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => setClassFilter(cls)}
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition cursor-pointer ${
+                    classFilter === cls
+                      ? 'bg-[#e5a91f] text-[#0b245b] border-[#d89d18]'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-[#0b245b]'
+                  }`}
+                >
+                  {cls} ({classCounts.get(cls) ?? 0})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {overview?.lastAutoBillingSummary && (
@@ -529,7 +547,26 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {displayedRows.map((row) => {
+                {groupedDisplayedRows.map(([clsName, clsRows]) => {
+                  const clsPending = clsRows.reduce((s, r) => s + r.totalPendingBalance, 0);
+                  return (
+                    <React.Fragment key={clsName}>
+                      <tr className="bg-blue-50/80 border-y border-blue-200/80">
+                        <td colSpan={7} className="py-1.5 px-4">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-black text-[#0b245b]">
+                            <span>
+                              Class: {clsName}{' '}
+                              <span className="font-semibold text-slate-600">
+                                ({clsRows.length} student{clsRows.length === 1 ? '' : 's'})
+                              </span>
+                            </span>
+                            <span className={clsPending > 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                              Class Pending: {fmtInr(clsPending)}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                      {clsRows.map((row) => {
                   const isEditingDate = editingDateId === row.studentId;
                   const isEditingRate = editingRateId === row.studentId;
                   const waUrl = buildFatherWhatsApp(row);
@@ -734,16 +771,32 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
                     </tr>
                   );
                 })}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
 
-          {/* Mobile Card List */}
+          {/* Mobile Card List (Class-Wise) */}
           <div className="md:hidden divide-y divide-slate-100">
-            {displayedRows.map((row) => {
-              const waUrl = buildFatherWhatsApp(row);
-              const isEditingDate = editingDateId === row.studentId;
+            {groupedDisplayedRows.map(([clsName, clsRows]) => {
+              const clsPending = clsRows.reduce((s, r) => s + r.totalPendingBalance, 0);
               return (
+                <div key={clsName}>
+                  <div className="px-3.5 py-2 bg-blue-50 border-y border-blue-200/80 flex items-center justify-between text-[11px] font-black text-[#0b245b]">
+                    <span>
+                      {clsName} ({clsRows.length})
+                    </span>
+                    <span className={clsPending > 0 ? 'text-rose-700' : 'text-emerald-700'}>
+                      Pending: {fmtInr(clsPending)}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {clsRows.map((row) => {
+                      const waUrl = buildFatherWhatsApp(row);
+                      const isEditingDate = editingDateId === row.studentId;
+                      return (
                 <div key={row.studentId} className="p-3.5 space-y-2 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -865,9 +918,13 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
                 </div>
               );
             })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
-          {filteredRows.length > 12 && (
+          {classFilter === 'ALL' && filteredRows.length > 30 && (
             <div className="px-4 py-2.5 border-t border-slate-100 text-center">
               <button
                 type="button"
