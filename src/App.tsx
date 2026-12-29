@@ -388,7 +388,6 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     icon: Settings,
     canAccess: (u) => isUserSuper(u) || hasAnyPermission(u, ['manage_settings', 'manage_staff']),
   },
-  { id: 'profile', label: 'My Profile', icon: UserCircle2, canAccess: () => true },
 ];
 
 const TAB_TO_MODULE_MAP: Partial<Record<NavTab, ModulePermissionKey>> = {};
@@ -691,7 +690,9 @@ function SchoolPortalApp() {
       ? editingResult
         ? 'Edit Result Card'
         : 'Create Result Card'
-      : PORTAL_NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Dashboard';
+      : activeTab === 'profile'
+        ? 'My Profile'
+        : PORTAL_NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Dashboard';
 
   const handleSeedSampleData = async () => {
     if (!isSuperAdmin) return;
@@ -942,8 +943,12 @@ function SchoolPortalApp() {
             <button
               type="button"
               onClick={() => handleSelectTab('profile')}
-              className="w-full flex items-center gap-2.5 px-1.5 py-1 rounded-xl hover:bg-white/10 transition-colors text-left cursor-pointer"
-              title="Open My Profile"
+              className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl transition-colors text-left cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-white/15 ring-1 ring-[#e5a91f]'
+                  : 'hover:bg-white/10'
+              }`}
+              title="Open Profile"
             >
               <div className="w-9 h-9 rounded-full border-2 border-[#e5a91f] bg-[#0b245b] text-white flex items-center justify-center shrink-0 overflow-hidden">
                 {authUser.photoDataUrl ? (
@@ -1017,6 +1022,25 @@ function SchoolPortalApp() {
                 <PWAInstallButton variant="mobile-bar" />
               </div>
               <WhatsAppActionLink variant="mobile-header" />
+              <button
+                type="button"
+                onClick={() => handleSelectTab('profile')}
+                title="Open Profile"
+                aria-label="Open Profile"
+                className={`w-9 h-9 rounded-full border-2 bg-[#0b245b] text-white flex items-center justify-center shrink-0 overflow-hidden cursor-pointer ${
+                  activeTab === 'profile' ? 'border-[#0b245b] ring-2 ring-[#e5a91f]' : 'border-[#e5a91f]'
+                }`}
+              >
+                {authUser.photoDataUrl ? (
+                  <img
+                    src={authUser.photoDataUrl}
+                    alt={authUser.classTeacherName || authUser.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <UserCircle2 className="w-4 h-4 text-[#e5a91f]" />
+                )}
+              </button>
               {resultsModuleOn && (
                 <button
                   type="button"
@@ -1708,13 +1732,6 @@ function SchoolPortalApp() {
                   Result View
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => handleSelectTab('profile')}
-                className="hover:text-[#0b245b] transition-colors cursor-pointer"
-              >
-                My Profile
-              </button>
               <WhatsAppActionLink variant="footer" />
               <button
                 type="button"

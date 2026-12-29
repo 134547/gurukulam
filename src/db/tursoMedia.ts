@@ -73,9 +73,24 @@ let cachedConfigKey = '';
 let schemaInitPromise: Promise<void> | null = null;
 let schemaReady = false;
 
+function cleanEnvSecret(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 export function getTursoConfig(): { url: string; authToken: string; configured: boolean } {
-  const url = (process.env.TURSO_DATABASE_URL || '').trim();
-  const authToken = (process.env.TURSO_AUTH_TOKEN || '').trim();
+  const url = cleanEnvSecret(
+    process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || process.env.TURSO_URL
+  );
+  const authToken = cleanEnvSecret(
+    process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN
+  );
   const validUrl =
     url.startsWith('libsql://') || url.startsWith('https://') || url.startsWith('http://');
   return {

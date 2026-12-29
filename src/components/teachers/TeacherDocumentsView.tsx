@@ -221,7 +221,7 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
       setUploadFileName('');
       setUploadDataUrl('');
       if (fileRef.current) fileRef.current.value = '';
-      setNotice('Document & certificate Turso Cloud database me successfully save ho gaya!');
+      setNotice('Document & certificate successfully save ho gaya!');
       await loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
@@ -248,7 +248,7 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
         specialization: qSpec.trim(),
         notes: qNotes.trim(),
       });
-      setNotice(`${activeSummary.teacherName} ka qualification & classes profile Turso me save ho gaya!`);
+      setNotice(`${activeSummary.teacherName} ka qualification & classes profile save ho gaya!`);
       await loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save qualification profile.');
@@ -404,7 +404,7 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
 
       {loading && !overview ? (
         <div className="py-16 text-center text-xs font-semibold text-stone-500">
-          Loading teacher vault from Turso...
+          Loading teacher documents...
         </div>
       ) : overview ? (
         <>

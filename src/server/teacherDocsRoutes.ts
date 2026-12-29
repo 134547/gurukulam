@@ -1,12 +1,12 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { AuthUser, TeacherRecord } from '../types/school.ts';
 import { listTeachers } from '../db/schoolRepo.ts';
-import { isTursoConfigured } from '../db/tursoMedia.ts';
 import {
   generateTeacherDocId,
   getTeacherDocumentMetaFromTurso,
   getTeacherDocumentWithFileFromTurso,
   insertTeacherDocumentInTurso,
+  isTeacherDocsStorageReady,
   listTeacherDocumentsFromTurso,
   listTeacherQualificationsFromTurso,
   setTeacherDocumentVerifiedInTurso,
@@ -148,8 +148,8 @@ export function registerTeacherDocsRoutes(
   app.get('/api/teacher-documents/overview', requireAuth, async (req: AuthedReq, res) => {
     try {
       const actor = req.authUser!;
-      if (!isTursoConfigured()) {
-        res.status(503).json({ error: 'Turso database is not configured for teacher documents.' });
+      if (!isTeacherDocsStorageReady()) {
+        res.status(503).json({ error: 'Document storage is not configured on the server.' });
         return;
       }
 
@@ -229,8 +229,8 @@ export function registerTeacherDocsRoutes(
   app.put('/api/teacher-documents/qualification/:teacherId', requireAuth, async (req: AuthedReq, res) => {
     try {
       const actor = req.authUser!;
-      if (!isTursoConfigured()) {
-        res.status(503).json({ error: 'Turso database is not configured.' });
+      if (!isTeacherDocsStorageReady()) {
+        res.status(503).json({ error: 'Document storage is not configured on the server.' });
         return;
       }
       const teacherId = sanitizeText(req.params.teacherId, 80);
@@ -287,8 +287,8 @@ export function registerTeacherDocsRoutes(
         });
         return;
       }
-      if (!isTursoConfigured()) {
-        res.status(503).json({ error: 'Turso database is not configured.' });
+      if (!isTeacherDocsStorageReady()) {
+        res.status(503).json({ error: 'Document storage is not configured on the server.' });
         return;
       }
 
