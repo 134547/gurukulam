@@ -7,6 +7,7 @@ import {
   Loader2,
   Lock,
   Pencil,
+  Power,
   Printer,
   Search,
   Trash2,
@@ -38,6 +39,9 @@ interface ResultsListViewProps {
   onEditResult: (result: ResultCardRecord) => void;
   onDeleteResult: (id: string, studentName: string) => Promise<void>;
   onRecalculateRolls?: (className?: string) => Promise<{ updatedResults: number; updatedStudents: number }>;
+  resultsPublished?: boolean;
+  togglingResultPublish?: boolean;
+  onToggleResultsPublished?: (published: boolean) => Promise<void>;
 }
 
 export const ResultsListView: React.FC<ResultsListViewProps> = ({
@@ -49,6 +53,9 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   onEditResult,
   onDeleteResult,
   onRecalculateRolls,
+  resultsPublished = false,
+  togglingResultPublish = false,
+  onToggleResultsPublished,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
   const resultCreationEnabled = settings.resultCreationEnabled ?? true;
@@ -252,6 +259,19 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   onClick: () => void handleAutoRankRolls(),
                 },
                 {
+                  id: 'toggle-student-publish',
+                  label: togglingResultPublish
+                    ? 'Updating Publish...'
+                    : resultsPublished
+                      ? 'Student Publish: ON (Hide)'
+                      : 'Student Publish: OFF (Publish)',
+                  icon: <Power className={`w-4 h-4 ${resultsPublished ? 'text-emerald-700' : 'text-amber-700'}`} />,
+                  tone: resultsPublished ? 'default' : 'amber',
+                  disabled: togglingResultPublish,
+                  hidden: !onToggleResultsPublished,
+                  onClick: () => void onToggleResultsPublished?.(!resultsPublished),
+                },
+                {
                   id: 'print-list',
                   label: 'Print Results List',
                   icon: <Printer className="w-4 h-4 text-[#0b245b]" />,
@@ -398,6 +418,31 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               </button>
             )}
 
+            {onToggleResultsPublished && (
+              <button
+                type="button"
+                disabled={togglingResultPublish}
+                onClick={() => void onToggleResultsPublished(!resultsPublished)}
+                title={
+                  resultsPublished
+                    ? 'Click to HIDE results from Student Dashboard'
+                    : 'Click to PUBLISH results on Student Dashboard'
+                }
+                className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-sm font-extrabold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                  resultsPublished
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200'
+                }`}
+              >
+                {togglingResultPublish ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Power className="w-4 h-4" />
+                )}
+                {resultsPublished ? 'Student Result: ON' : 'Student Result: OFF'}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handlePrintList}
@@ -477,6 +522,34 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
           <span>
             Create Result abhi OFF hai. Naya result banane ke liye Super Admin ko ise ON karna hoga.
           </span>
+        </div>
+      )}
+
+      {onToggleResultsPublished && (
+        <div
+          className={`no-print flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold ${
+            resultsPublished
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <span>
+            {resultsPublished
+              ? 'Student Dashboard Publish ON hai — uploaded results ab students ko dikh rahe hain.'
+              : 'Student Dashboard Publish OFF hai — result upload karne ke baad "Student Result: OFF" button dabakar ON karein tabhi students ko dikhega.'}
+          </span>
+          <button
+            type="button"
+            disabled={togglingResultPublish}
+            onClick={() => void onToggleResultsPublished(!resultsPublished)}
+            className={`px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer disabled:opacity-60 ${
+              resultsPublished
+                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                : 'bg-[#0b245b] text-[#fff1b8] hover:bg-[#103075]'
+            }`}
+          >
+            {resultsPublished ? 'Turn OFF' : 'Publish Now (ON)'}
+          </button>
         </div>
       )}
 

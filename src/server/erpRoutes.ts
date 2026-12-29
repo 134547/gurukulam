@@ -5104,11 +5104,13 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
 
   app.get('/api/online-admission/public-config', async (_req, res) => {
     try {
-      const [admData, classesList, studentsList] = await Promise.all([
+      const [admData, classesList, studentsList, modulePerms] = await Promise.all([
         getOnlineAdmissionData(),
         listClasses().catch(() => []),
         listStudents().catch(() => []),
+        import('../db/modulePermissionsRepo.ts').then((m) => m.getModulePermissions()).catch(() => null),
       ]);
+      const moduleEnabled = modulePerms ? modulePerms.permissions.onlineAdmission : true;
       const feeCatalog = await buildPublicAdmissionFeeCatalog(admData.config);
       const classNames = classesList
         .slice()
@@ -5133,7 +5135,11 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       const admissionYear = extractAdmissionYear(admData.config.sessionLabel, getIstTodayIso());
       const nextSerial = computeNextSerialForYear(admissionYear, admData.applications, studentsList);
       res.json({
-        config: admData.config,
+        config: {
+          ...admData.config,
+          isOpen: moduleEnabled && admData.config.isOpen,
+        },
+        moduleEnabled,
         classes: classNames.length > 0 ? classNames : fallbackClasses,
         feeCatalog,
         nextAdmissionNoPreview: formatRegNo(admissionYear, nextSerial),
@@ -5149,6 +5155,16 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       if (!allowRateLimitedHit(admissionSubmitHits, clientIp, 12, 10 * 60 * 1000)) {
         res.status(429).json({
           error: 'Too many admission submissions from this device. Please try again after a few minutes.',
+        });
+        return;
+      }
+
+      const modulePerms = await import('../db/modulePermissionsRepo.ts')
+        .then((m) => m.getModulePermissions())
+        .catch(() => null);
+      if (modulePerms && !modulePerms.permissions.onlineAdmission) {
+        res.status(403).json({
+          error: 'Online admission module is currently turned OFF by Super Admin.',
         });
         return;
       }

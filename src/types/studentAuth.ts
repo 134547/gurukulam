@@ -89,6 +89,60 @@ export interface StudentPortalFeeSummary {
   }>;
 }
 
+export interface StudentUploadedResultPdfSummary {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  examName: string;
+  session: string;
+  resultId: string;
+  totalObtained: number;
+  totalMax: number;
+  percentage: number;
+  grade: string;
+  status: string;
+}
+
+export interface StudentChatSettings {
+  globalEnabled: boolean;
+  /** Per-class override keyed by normalized uppercase class name (true = allow, false = block) */
+  classOverrides: Record<string, boolean>;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface StudentChatClassmate {
+  studentId: string;
+  name: string;
+  className: string;
+  section: string;
+  rollNo: string;
+  photoDataUrl: string;
+}
+
+export type StudentChatType = 'group' | 'direct';
+
+export interface StudentChatMessage {
+  id: string;
+  className: string;
+  classKey: string;
+  chatType: StudentChatType;
+  conversationKey: string;
+  senderId: string;
+  senderRole: 'student' | 'staff';
+  senderName: string;
+  senderLabel?: string;
+  senderPhotoUrl?: string;
+  senderRollNo?: string;
+  recipientId?: string;
+  recipientName?: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface StudentPortalPayload {
   profile: StudentRecord & {
     username: string;
@@ -98,7 +152,14 @@ export interface StudentPortalPayload {
   };
   schoolSettings: Pick<
     SchoolSettings,
-    'schoolName' | 'shortName' | 'motto' | 'address' | 'defaultSession' | 'affiliationNo'
+    | 'schoolName'
+    | 'shortName'
+    | 'motto'
+    | 'address'
+    | 'defaultSession'
+    | 'defaultExam'
+    | 'affiliationNo'
+    | 'passPercentage'
   >;
   attendance: {
     present: number;
@@ -110,6 +171,9 @@ export interface StudentPortalPayload {
     recent: StudentAttendanceLogItem[];
   };
   results: ResultCardRecord[];
+  uploadedResultPdfs: StudentUploadedResultPdfSummary[];
+  resultsPublished?: boolean;
+  chatEnabled: boolean;
   achievements: StudentAchievementItem[];
   videos: StudentPortalVideoItem[];
   homework: HomeworkRecord[];
@@ -118,20 +182,51 @@ export interface StudentPortalPayload {
   fees: StudentPortalFeeSummary;
 }
 
+const LEADING_HONORIFICS = new Set([
+  'mr',
+  'mrs',
+  'ms',
+  'miss',
+  'dr',
+  'md',
+  'mohd',
+  'mohammad',
+  'muhammad',
+  'shri',
+  'smt',
+  'master',
+]);
+
 /**
- * Normalizes a student's name into a clean login username (lowercase alphanumeric).
- * Example: "Rahul Kumar" -> "rahulkumar"
+ * Extracts ONLY the student's first name (removes surnames/titles like Kumar, Ansari, Chaudhary).
+ * Example: "Abhay Kumar" -> "abhay", "Md. Rahul Ansari" -> "rahul", "Anjali Chaudhary" -> "anjali"
  */
-export function buildBaseStudentUsername(name: string): string {
-  const cleaned = String(name || '')
+export function extractStudentFirstName(name: string): string {
+  const parts = String(name || '')
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-  if (cleaned.length >= 2) return cleaned.slice(0, 32);
-  return cleaned ? `${cleaned}stu` : 'student';
+    .split(/[^a-z0-9]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return 'student';
+  // If first token is a common prefix honorific (like "Mr." or "Md.") and there's a real name after it, skip it.
+  if (parts.length >= 2 && LEADING_HONORIFICS.has(parts[0])) {
+    return parts[1].slice(0, 24);
+  }
+  return parts[0].slice(0, 24);
 }
 
 /**
- * Builds a unique username from the student's name, adding admission digits or numeric suffix if taken.
+ * Normalizes a student's first name into a clean login username (no title/surname).
+ * Example: "Abhay Kumar" -> "abhay"
+ */
+export function buildBaseStudentUsername(name: string): string {
+  const first = extractStudentFirstName(name);
+  if (first.length >= 2) return first;
+  return first ? `${first}stu` : 'student';
+}
+
+/**
+ * Builds a unique username from the student's first name, adding admission digits or numeric suffix only if taken.
  */
 export function buildUniqueStudentUsername(
   name: string,
@@ -160,22 +255,14 @@ export function buildUniqueStudentUsername(
 
 /**
  * Default password rule requested by the school:
- * First 4 letters of student's name + first 2 alphanumeric characters of admission number.
- * Example: name "Rahul Kumar", admissionNo "564/2026" -> "rahu56"
+ * Student's first-name username + first 2 alphanumeric characters of admission number.
+ * Example: name "Abhay Kumar", admissionNo "564/2026" -> "abhay56"
  */
 export function buildDefaultStudentPassword(name: string, admissionNo: string): string {
-  const alphaOnly = String(name || '')
-    .toLowerCase()
-    .replace(/[^a-z]/g, '');
-  const nameFallback = String(name || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-  const first4 = (alphaOnly || nameFallback || 'stud').slice(0, 4);
-
+  const first = buildBaseStudentUsername(name);
   const admChars = String(admissionNo || '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
   const first2 = (admChars || '00').slice(0, 2).padEnd(2, '0');
-
-  return `${first4}${first2}`;
+  return `${first}${first2}`;
 }

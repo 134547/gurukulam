@@ -2,6 +2,10 @@ import { apiRequest } from './apiClient';
 import type {
   StudentAccountDirectoryEntry,
   StudentAuthUser,
+  StudentChatClassmate,
+  StudentChatMessage,
+  StudentChatSettings,
+  StudentChatType,
   StudentPortalPayload,
 } from '../types/studentAuth';
 
@@ -145,5 +149,133 @@ export function resetStudentPasswordApi(
   return apiRequest(`/api/student-auth/${encodeURIComponent(studentId)}/reset-password`, {
     method: 'POST',
     body: JSON.stringify(newPassword ? { newPassword } : {}),
+  });
+}
+
+// ---------- Student Original Uploaded Marksheet File (Strict Own-File Auth) ----------
+
+export async function fetchStudentResultPdfBlobUrlApi(id: string): Promise<{
+  blobUrl: string;
+  mimeType: string;
+}> {
+  const headers = new Headers();
+  if (inMemoryStudentToken) {
+    headers.set('Authorization', `Bearer ${inMemoryStudentToken}`);
+  }
+  const res = await fetch(`/api/student-portal/result-pdfs/${encodeURIComponent(id)}/file`, {
+    method: 'GET',
+    headers,
+  });
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    let msg = `Unable to open marksheet (HTTP ${res.status}).`;
+    try {
+      const parsed = JSON.parse(txt) as { error?: string };
+      if (parsed?.error) msg = parsed.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  const mimeType = res.headers.get('Content-Type') || 'application/pdf';
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  return { blobUrl, mimeType };
+}
+
+// ---------- Student Class Chat APIs (Strictly Own Class + Super Admin Permission Gate) ----------
+
+export function fetchStudentChatStatusApi(): Promise<{
+  enabled: boolean;
+  className: string;
+  message: string;
+}> {
+  return studentRequest('/api/student-chat/status', { method: 'GET' });
+}
+
+export function fetchStudentChatClassmatesApi(): Promise<{
+  className: string;
+  totalClassCount: number;
+  classmates: Array<StudentChatClassmate & { lastText?: string; lastAt?: string }>;
+}> {
+  return studentRequest('/api/student-chat/classmates', { method: 'GET' });
+}
+
+export function fetchStudentChatMessagesApi(params: {
+  type: StudentChatType;
+  peerId?: string;
+}): Promise<{
+  type: StudentChatType;
+  className: string;
+  peerId?: string;
+  messages: StudentChatMessage[];
+}> {
+  const qs = new URLSearchParams();
+  qs.set('type', params.type);
+  if (params.type === 'direct' && params.peerId) {
+    qs.set('peerId', params.peerId);
+  }
+  return studentRequest(`/api/student-chat/messages?${qs.toString()}`, { method: 'GET' });
+}
+
+export function sendStudentChatMessageApi(payload: {
+  type: StudentChatType;
+  peerId?: string;
+  text: string;
+}): Promise<{ message: StudentChatMessage }> {
+  return studentRequest('/api/student-chat/messages', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------- Super Admin / Class Teacher Chat Permission & Moderation APIs ----------
+
+export interface AdminChatClassRow {
+  classKey: string;
+  className: string;
+  enabled: boolean;
+  hasOverride: boolean;
+  overrideValue: boolean | null;
+  messageCount: number;
+}
+
+export function fetchAdminChatSettingsApi(): Promise<{
+  settings: StudentChatSettings;
+  classes: AdminChatClassRow[];
+}> {
+  return apiRequest('/api/student-chat/admin/settings');
+}
+
+export function updateAdminChatSettingsApi(payload: {
+  globalEnabled?: boolean;
+  classOverrides?: Record<string, boolean | null>;
+}): Promise<{ ok: boolean; settings: StudentChatSettings }> {
+  return apiRequest('/api/student-chat/admin/settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAdminClassMessagesApi(className: string): Promise<{
+  className: string;
+  messages: StudentChatMessage[];
+}> {
+  return apiRequest(`/api/student-chat/admin/messages?className=${encodeURIComponent(className)}`);
+}
+
+export function postAdminClassGroupMessageApi(payload: {
+  className: string;
+  text: string;
+}): Promise<{ message: StudentChatMessage }> {
+  return apiRequest('/api/student-chat/admin/group-message', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminChatMessageApi(id: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/api/student-chat/admin/messages/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
 }

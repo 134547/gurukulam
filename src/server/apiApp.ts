@@ -155,6 +155,7 @@ import {
 } from '../db/erpRepo.ts';
 import { sanitizeIdCardData } from '../types/idCard.ts';
 import { registerErpRoutes } from './erpRoutes.ts';
+import { getModulePermissions } from '../db/modulePermissionsRepo.ts';
 import { isEncryptionConfigured } from './cryptoUtil.ts';
 import {
   checkLoginLockout,
@@ -209,6 +210,7 @@ import { registerImageManagementRoutes } from './imageManagementRoutes.ts';
 import { registerVideoRoutes } from './videoRoutes.ts';
 import { registerStudentAuthRoutes } from './studentAuthRoutes.ts';
 import { registerTeacherDocsRoutes } from './teacherDocsRoutes.ts';
+import { registerModulePermissionsRoutes } from './modulePermissionsRoutes.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -725,16 +727,25 @@ app.get('/api/public/overview', async (_req, res) => {
       return;
     }
 
-    const [settings, classesList, studentsList, teachersList, resultsList, examsList, admData] =
-      await Promise.all([
-        getSettings(),
-        listClasses(),
-        listStudents(),
-        listTeachers(),
-        listResults(),
-        listExams(),
-        getOnlineAdmissionData().catch(() => null),
-      ]);
+    const [
+      settings,
+      classesList,
+      studentsList,
+      teachersList,
+      resultsList,
+      examsList,
+      admData,
+      modulePerms,
+    ] = await Promise.all([
+      getSettings(),
+      listClasses(),
+      listStudents(),
+      listTeachers(),
+      listResults(),
+      listExams(),
+      getOnlineAdmissionData().catch(() => null),
+      getModulePermissions().catch(() => null),
+    ]);
 
     const totalStudents = Math.max(studentsList.length, resultsList.length);
     const totalTeachers = teachersList.length;
@@ -770,7 +781,8 @@ app.get('/api/public/overview', async (_req, res) => {
         classesScope: ex.classesScope,
         status: ex.status,
       })),
-      onlineAdmissionOpen: Boolean(admData?.config?.isOpen),
+      onlineAdmissionOpen:
+        (modulePerms?.permissions.onlineAdmission ?? true) && Boolean(admData?.config?.isOpen),
     });
   } catch (err) {
     if (err instanceof SupabaseConfigError) {
@@ -5098,6 +5110,12 @@ registerStudentAuthRoutes(app, {
 });
 
 registerTeacherDocsRoutes(app, {
+  requireAuth,
+  appendActivityLog,
+  sendRouteError,
+});
+
+registerModulePermissionsRoutes(app, {
   requireAuth,
   appendActivityLog,
   sendRouteError,

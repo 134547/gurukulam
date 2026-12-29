@@ -152,8 +152,26 @@ export async function syncStudentAccountsWithRoster(
           existing.active = nextActive;
           changed = true;
         }
-        // Keep auto-generated password synced if student's name/admissionNo changed and they haven't set a custom password
+        // Keep auto-generated username & password synced to the first-name rule (never overwrite custom passwords)
         if (!existing.isCustomPassword) {
+          const oldUsername = existing.username.toLowerCase();
+          const fullConcat = String(stu.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          const desiredBase = buildUniqueStudentUsername(
+            stu.name,
+            stu.admissionNo,
+            new Set(Array.from(takenUsernames).filter((u) => u !== oldUsername))
+          );
+          if (
+            oldUsername !== desiredBase.toLowerCase() &&
+            (oldUsername === fullConcat ||
+              oldUsername.startsWith(fullConcat) ||
+              oldUsername.length > desiredBase.length)
+          ) {
+            takenUsernames.delete(oldUsername);
+            existing.username = desiredBase;
+            takenUsernames.add(desiredBase.toLowerCase());
+            changed = true;
+          }
           const curPlain = decryptStoredStudentPassword(existing);
           if (curPlain !== defaultPwd) {
             existing.passwordHash = hashPassword(defaultPwd);

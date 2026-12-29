@@ -23,6 +23,7 @@ import {
   UploadedResultPdfRecord,
 } from '../types/school';
 import type { PortalSettingsConfig, SettingsModuleKey } from '../types/portalSettings';
+import type { ModulePermissionKey, StoredModulePermissions } from '../types/modulePermissions';
 
 let memoryAuthToken: string | null = null;
 
@@ -1681,5 +1682,42 @@ export function deleteUploadedPdfApi(id: string): Promise<{ ok: boolean }> {
   });
 }
 
+export function fetchPublicModulePermissionsApi(): Promise<{
+  onlineAdmission: boolean;
+  resultsPublished: boolean;
+}> {
+  return apiRequest<{ onlineAdmission: boolean; resultsPublished: boolean }>(
+    '/api/module-permissions/public'
+  );
+}
 
+export function fetchModulePermissionsApi(): Promise<StoredModulePermissions> {
+  return apiRequest<StoredModulePermissions>('/api/module-permissions');
+}
 
+export function updateModulePermissionsApi(payload: {
+  permissions?: Partial<Record<ModulePermissionKey, boolean>>;
+  studentResultPublished?: boolean;
+}): Promise<StoredModulePermissions> {
+  return apiRequest<StoredModulePermissions>('/api/module-permissions', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function setStudentResultPublishApi(published: boolean): Promise<{
+  ok: boolean;
+  studentResultPublished: boolean;
+  updatedBy?: string;
+  updatedAt?: string;
+}> {
+  return apiRequest<{
+    ok: boolean;
+    studentResultPublished: boolean;
+    updatedBy?: string;
+    updatedAt?: string;
+  }>('/api/module-permissions/result-publish', {
+    method: 'PUT',
+    body: JSON.stringify({ published }),
+  });
+}

@@ -44,6 +44,7 @@ import {
   deleteResultCardApi,
   deleteStudentApi,
   deleteTeacherApi,
+  fetchModulePermissionsApi,
   fetchSchoolBootstrap,
   logoutApi,
   recalculateRollNumbersApi,
@@ -58,6 +59,7 @@ import {
   seedSampleDataApi,
   setAuthToken,
   setResultCreationEnabledApi,
+  setStudentResultPublishApi,
 } from './services/apiClient';
 import {
   AuthUser,
@@ -113,6 +115,11 @@ import { TeacherDocumentsView } from './components/teachers/TeacherDocumentsView
 import type { StudentAuthUser } from './types/studentAuth';
 import { initGoogleDriveAuth } from './services/googleDriveService';
 import type { SettingsModuleKey } from './types/portalSettings';
+import {
+  MODULE_PERMISSION_LIST,
+  type ModulePermissionKey,
+  type StoredModulePermissions,
+} from './types/modulePermissions';
 import {
   ErpBootstrapPayload,
   hasAnyPermission,
@@ -384,6 +391,27 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
   { id: 'profile', label: 'My Profile', icon: UserCircle2, canAccess: () => true },
 ];
 
+const TAB_TO_MODULE_MAP: Partial<Record<NavTab, ModulePermissionKey>> = {};
+for (const item of MODULE_PERMISSION_LIST) {
+  if (item.navTabId) {
+    TAB_TO_MODULE_MAP[item.navTabId as NavTab] = item.key;
+  }
+}
+TAB_TO_MODULE_MAP['result-view'] = 'results';
+TAB_TO_MODULE_MAP['result-maker'] = 'results';
+TAB_TO_MODULE_MAP['online-admissions'] = 'onlineAdmission';
+
+function isNavTabModuleEnabled(
+  tabId: NavTab,
+  perms: StoredModulePermissions | null,
+  isSuper: boolean
+): boolean {
+  if (isSuper || !perms) return true;
+  const key = TAB_TO_MODULE_MAP[tabId];
+  if (!key) return true;
+  return perms.permissions[key] !== false;
+}
+
 function SchoolPortalApp() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [showLogin, setShowLogin] = useState(false);
@@ -430,6 +458,8 @@ function SchoolPortalApp() {
   const [editingResult, setEditingResult] = useState<ResultCardRecord | null>(null);
   const [prefillStudent, setPrefillStudent] = useState<StudentRecord | null>(null);
   const [togglingResultCreation, setTogglingResultCreation] = useState(false);
+  const [modulePermissions, setModulePermissions] = useState<StoredModulePermissions | null>(null);
+  const [togglingResultPublish, setTogglingResultPublish] = useState(false);
   const [certJumpTarget, setCertJumpTarget] = useState<{
     studentName: string;
     className: string;
@@ -454,10 +484,14 @@ function SchoolPortalApp() {
   useEffect(() => {
     if (!authUserId) {
       setData(null);
+      setModulePermissions(null);
       return;
     }
     setLoadingData(true);
     refreshData().finally(() => setLoadingData(false));
+    void fetchModulePermissionsApi()
+      .then((perms) => setModulePermissions(perms))
+      .catch(() => {});
   }, [authUserId, refreshData]);
 
   useEffect(() => {
@@ -475,6 +509,7 @@ function SchoolPortalApp() {
     setLoginModeTarget('school');
     setInFeeWorkspace(false);
     setData(null);
+    setModulePermissions(null);
     setEditingResult(null);
     setPrefillStudent(null);
     setSibaqMenuOpen(false);
@@ -603,7 +638,11 @@ function SchoolPortalApp() {
   }
 
   const isSuperAdmin = isUserSuper(authUser);
-  const visibleNavItems = PORTAL_NAV_ITEMS.filter((item) => item.canAccess(authUser));
+  const visibleNavItems = PORTAL_NAV_ITEMS.filter(
+    (item) =>
+      item.canAccess(authUser) && isNavTabModuleEnabled(item.id, modulePermissions, isSuperAdmin)
+  );
+  const activeTabModuleDisabled = !isNavTabModuleEnabled(activeTab, modulePermissions, isSuperAdmin);
   const roleBadgeLabel =
     authUser.designation || (isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`);
   const canCreateOrManageResults =
@@ -700,6 +739,35 @@ function SchoolPortalApp() {
       await refreshData();
     } finally {
       setTogglingResultCreation(false);
+    }
+  };
+
+  const handleToggleResultsPublished = async (published: boolean) => {
+    if (!canCreateOrManageResults) return;
+    setTogglingResultPublish(true);
+    try {
+      const res = await setStudentResultPublishApi(published);
+      setModulePermissions((prev) => ({
+        permissions: prev?.permissions || {
+          roles: true,
+          uploadPdf: true,
+          idCards: true,
+          certificates: true,
+          rankHolders: true,
+          reports: true,
+          approvals: true,
+          grades: true,
+          results: true,
+          onlineAdmission: true,
+          chat: false,
+          examination: true,
+        },
+        studentResultPublished: res.studentResultPublished,
+        updatedBy: res.updatedBy,
+        updatedAt: res.updatedAt,
+      }));
+    } finally {
+      setTogglingResultPublish(false);
     }
   };
 
@@ -1066,7 +1134,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'roles-permissions' &&
+          {!activeTabModuleDisabled && activeTab === 'roles-permissions' &&
             (isSuperAdmin || hasUserPermission(authUser, 'manage_staff')) && (
               <RolesPermissionsView
                 roles={erp.roles}
@@ -1119,7 +1187,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'approvals' && (
+          {!activeTabModuleDisabled && activeTab === 'approvals' && (
             <ApprovalsCenterView
               authUser={authUser}
               approvalRules={erp.approvalRules}
@@ -1131,7 +1199,28 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'results' && (
+          {activeTabModuleDisabled && (
+            <div className="rounded-3xl bg-white border border-amber-200 p-8 sm:p-12 text-center space-y-3 shadow-xs">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h2 className="font-display text-lg font-black text-[#0b245b]">
+                Module Currently Disabled
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+                Super Admin ne Settings &rarr; Permission se is module ko abhi OFF rakha hua hai.
+              </p>
+              <button
+                type="button"
+                onClick={() => handleSelectTab('dashboard')}
+                className="px-5 py-2 rounded-full bg-[#0b245b] text-white text-xs font-bold cursor-pointer"
+              >
+                Back to Dashboard
+              </button>
+            </div>
+          )}
+
+          {!activeTabModuleDisabled && activeTab === 'results' && (
             <ResultsListView
               authUser={authUser}
               results={results}
@@ -1148,10 +1237,15 @@ function SchoolPortalApp() {
                 await refreshData();
                 return res;
               }}
+              resultsPublished={Boolean(modulePermissions?.studentResultPublished)}
+              togglingResultPublish={togglingResultPublish}
+              onToggleResultsPublished={
+                canCreateOrManageResults ? handleToggleResultsPublished : undefined
+              }
             />
           )}
 
-          {activeTab === 'result-view' && (
+          {!activeTabModuleDisabled && activeTab === 'result-view' && (
             <ClasswiseResultView
               authUser={authUser}
               results={results}
@@ -1161,7 +1255,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'grade' && (
+          {!activeTabModuleDisabled && activeTab === 'grade' && (
             <GradeView
               authUser={authUser}
               results={results}
@@ -1170,7 +1264,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'result-maker' && (
+          {!activeTabModuleDisabled && activeTab === 'result-maker' && (
             <ResultCardMaker
               authUser={authUser}
               editingResult={editingResult}
@@ -1368,7 +1462,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'examinations' && (
+          {!activeTabModuleDisabled && activeTab === 'examinations' && (
             <ExaminationsView
               authUser={authUser}
               exams={exams}
@@ -1402,7 +1496,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'online-admissions' &&
+          {!activeTabModuleDisabled && activeTab === 'online-admissions' &&
             (isSuperAdmin || hasAnyPermission(authUser, ['manage_students', 'manage_school'])) && (
               <OnlineAdmissionsAdminView
                 authUser={authUser}
@@ -1411,7 +1505,7 @@ function SchoolPortalApp() {
               />
             )}
 
-          {activeTab === 'reports' && (
+          {!activeTabModuleDisabled && activeTab === 'reports' && (
             <ReportsAnalyticsView
               authUser={authUser}
               settings={settings}
@@ -1430,7 +1524,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'rank-holders' &&
+          {!activeTabModuleDisabled && activeTab === 'rank-holders' &&
             (isSuperAdmin || hasUserPermission(authUser, 'manage_exams')) && (
               <RankHoldersView
                 students={students}
@@ -1446,7 +1540,7 @@ function SchoolPortalApp() {
               />
             )}
 
-          {activeTab === 'certificates' &&
+          {!activeTabModuleDisabled && activeTab === 'certificates' &&
             (isSuperAdmin || hasAnyPermission(authUser, ['manage_exams', 'manage_students'])) && (
               <CertificatesView
                 students={students}
@@ -1460,7 +1554,7 @@ function SchoolPortalApp() {
               />
             )}
 
-          {activeTab === 'id-cards' &&
+          {!activeTabModuleDisabled && activeTab === 'id-cards' &&
             (isSuperAdmin ||
               hasAnyPermission(authUser, ['manage_students', 'manage_teachers', 'manage_school', 'manage_exams', 'manage_hostel'])) && (
               <IdCardsView
@@ -1493,6 +1587,8 @@ function SchoolPortalApp() {
               initialModule={settingsInitialModule}
               onClearInitialModule={() => setSettingsInitialModule(null)}
               logsCount={logs.length}
+              modulePermissions={modulePermissions}
+              onPermissionsChanged={(next) => setModulePermissions(next)}
               onNavigate={handleNavigate}
               onRefreshData={refreshData}
             />
@@ -1508,7 +1604,7 @@ function SchoolPortalApp() {
             />
           )}
 
-          {activeTab === 'upload' && isSuperAdmin && (
+          {!activeTabModuleDisabled && activeTab === 'upload' && isSuperAdmin && (
             <ResultPdfUploadView
               classes={classes}
               results={results}

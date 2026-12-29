@@ -14,14 +14,13 @@ import {
   IndianRupee,
   KeyRound,
   LogOut,
+  MessageCircle,
   Play,
-  Printer,
   RefreshCw,
   Save,
   ShieldCheck,
   Trash2,
   Trophy,
-  User,
   Video,
   XCircle,
 } from 'lucide-react';
@@ -34,10 +33,13 @@ import {
   updateStudentPortalProfileApi,
 } from '../../services/studentPortalApiClient';
 import { VideoPlayerModal } from '../videos/VideoPlayerModal';
+import { StudentResultsTab } from './StudentResultsTab';
+import { StudentClassChatTab } from './StudentClassChatTab';
 
 type StudentTab =
   | 'overview'
   | 'results'
+  | 'chat'
   | 'achievements'
   | 'attendance'
   | 'videos'
@@ -54,15 +56,15 @@ interface StudentPortalWorkspaceProps {
 const NAV_ITEMS: Array<{ id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'overview', label: 'Dashboard', icon: Home },
   { id: 'results', label: 'My Results', icon: FileText },
+  { id: 'chat', label: 'Class Chat', icon: MessageCircle },
   { id: 'achievements', label: 'Achievements', icon: Trophy },
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'videos', label: 'Class Videos', icon: Video },
   { id: 'homework', label: 'Homework & Schedule', icon: BookOpen },
   { id: 'fees', label: 'My Fees', icon: IndianRupee },
-  { id: 'profile', label: 'Profile & Password', icon: User },
 ];
 
-const MOBILE_BOTTOM_TABS: StudentTab[] = ['overview', 'results', 'videos', 'achievements', 'profile'];
+const MOBILE_BOTTOM_TABS: StudentTab[] = ['overview', 'results', 'chat', 'videos', 'achievements'];
 
 function formatCurrency(val: number): string {
   return `₹${Number(val || 0).toLocaleString('en-IN')}`;
@@ -97,7 +99,6 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
   const [emblemErr, setEmblemErr] = useState(false);
 
   const [playingVideo, setPlayingVideo] = useState<StudentPortalVideoItem | null>(null);
-  const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
 
   // Profile editor state
   const [phone, setPhone] = useState('');
@@ -130,9 +131,6 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
       setDob(payload.profile.dob || '');
       setPhotoPreview(payload.profile.photoDataUrl || '');
       setPhotoChanged(false);
-      if (payload.results.length > 0 && !selectedResultId) {
-        setSelectedResultId(payload.results[0].id);
-      }
       onStudentUpdated({
         ...student,
         name: payload.profile.name,
@@ -266,8 +264,6 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
 
   const profile = data?.profile;
   const activePhoto = profile?.photoDataUrl || student.photoDataUrl || '';
-  const selectedResult =
-    data?.results.find((r) => r.id === selectedResultId) || data?.results[0] || null;
   const latestPct = data?.results[0]?.percentage;
 
   return (
@@ -297,27 +293,51 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 p-3 rounded-2xl bg-white/10 flex items-center gap-2.5">
-            {activePhoto ? (
-              <img
-                src={activePhoto}
-                alt={student.name}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-[#e5a91f] shrink-0"
-              />
-            ) : (
-              <div className="w-10 h-10 rounded-full bg-[#e5a91f] text-[#0b245b] font-black text-sm flex items-center justify-center shrink-0">
-                {(student.name || 'S').charAt(0).toUpperCase()}
-              </div>
-            )}
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            title="Click to open My Profile & Password"
+            className={`mt-4 w-full p-3 rounded-2xl flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+              activeTab === 'profile'
+                ? 'bg-[#e5a91f] text-[#0b245b] ring-2 ring-[#fff1b8]'
+                : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
+          >
+            <div className="relative shrink-0">
+              {activePhoto ? (
+                <img
+                  src={activePhoto}
+                  alt={student.name}
+                  referrerPolicy="no-referrer"
+                  className="w-10 h-10 rounded-full object-cover border border-[#e5a91f]"
+                />
+              ) : (
+                <div
+                  className={`w-10 h-10 rounded-full font-black text-sm flex items-center justify-center ${
+                    activeTab === 'profile'
+                      ? 'bg-[#0b245b] text-[#e5a91f]'
+                      : 'bg-[#e5a91f] text-[#0b245b]'
+                  }`}
+                >
+                  {(student.name || 'S').charAt(0).toUpperCase()}
+                </div>
+              )}
+              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white text-[#0b245b] flex items-center justify-center shadow-xs">
+                <Camera className="w-2.5 h-2.5" />
+              </span>
+            </div>
             <div className="min-w-0">
               <div className="text-xs font-extrabold truncate">{student.name}</div>
-              <div className="text-[10px] text-blue-100 truncate">
+              <div
+                className={`text-[10px] truncate ${
+                  activeTab === 'profile' ? 'text-[#0b245b]/80 font-semibold' : 'text-blue-100'
+                }`}
+              >
                 Class {student.className}
                 {student.section ? `-${student.section}` : ''} · Roll {student.rollNo || '—'}
               </div>
             </div>
-          </div>
+          </button>
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
@@ -359,7 +379,12 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
         {/* Top Bar */}
         <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-stone-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 print:hidden">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="lg:hidden w-9 h-9 rounded-full bg-[#0b245b] text-[#e5a91f] flex items-center justify-center font-black text-xs shrink-0 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              title="Open My Profile & Password"
+              className="lg:hidden relative w-9 h-9 rounded-full bg-[#0b245b] text-[#e5a91f] flex items-center justify-center font-black text-xs shrink-0 overflow-hidden ring-2 ring-[#e5a91f]/70 cursor-pointer"
+            >
               {activePhoto ? (
                 <img
                   src={activePhoto}
@@ -370,10 +395,12 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
               ) : (
                 (student.name || 'S').charAt(0).toUpperCase()
               )}
-            </div>
+            </button>
             <div className="min-w-0">
               <h1 className="font-display text-base sm:text-lg font-black text-[#0b245b] truncate">
-                {NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Student Dashboard'}
+                {activeTab === 'profile'
+                  ? 'My Profile & Password'
+                  : NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Student Dashboard'}
               </h1>
               <p className="text-[11px] text-stone-500 truncate">
                 {student.name} · Class {student.className} · Adm {student.admissionNo || '—'}
@@ -447,18 +474,28 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
               {activeTab === 'overview' && (
                 <div className="space-y-5">
                   <div className="rounded-3xl bg-gradient-to-br from-[#0b245b] via-[#13357a] to-[#1d4ed8] text-white p-5 sm:p-7 shadow-md flex flex-col sm:flex-row items-start sm:items-center gap-5">
-                    {activePhoto ? (
-                      <img
-                        src={activePhoto}
-                        alt={profile.name}
-                        referrerPolicy="no-referrer"
-                        className="w-20 h-20 rounded-2xl object-cover border-2 border-[#e5a91f] shadow-md shrink-0"
-                      />
-                    ) : (
-                      <div className="w-20 h-20 rounded-2xl bg-[#e5a91f] text-[#0b245b] font-black text-3xl flex items-center justify-center shadow-md shrink-0">
-                        {(profile.name || 'S').charAt(0).toUpperCase()}
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('profile')}
+                      title="Click photo to open My Profile & Password"
+                      className="relative group cursor-pointer shrink-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#fff1b8]"
+                    >
+                      {activePhoto ? (
+                        <img
+                          src={activePhoto}
+                          alt={profile.name}
+                          referrerPolicy="no-referrer"
+                          className="w-20 h-20 rounded-2xl object-cover border-2 border-[#e5a91f] shadow-md group-hover:scale-105 transition-transform"
+                        />
+                      ) : (
+                        <div className="w-20 h-20 rounded-2xl bg-[#e5a91f] text-[#0b245b] font-black text-3xl flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                          {(profile.name || 'S').charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-white text-[#0b245b] border-2 border-[#e5a91f] flex items-center justify-center shadow">
+                        <Camera className="w-3.5 h-3.5" />
+                      </span>
+                    </button>
                     <div className="flex-1 min-w-0">
                       <div className="text-[11px] font-bold text-[#fff1b8] uppercase tracking-wider">
                         Welcome Back
@@ -476,13 +513,6 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
                         <span>Username: <strong className="text-[#fff1b8] font-mono">{profile.username}</strong></span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('profile')}
-                      className="px-4 py-2 rounded-full bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b] text-xs font-extrabold cursor-pointer shrink-0"
-                    >
-                      Edit Profile / Password
-                    </button>
                   </div>
 
                   {/* Real KPI Cards */}
@@ -618,118 +648,25 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* ---------- RESULTS ---------- */}
+              {/* ---------- RESULTS (EXACT UPLOADED FORMAT + YEAR & EXAM FILTER) ---------- */}
               {activeTab === 'results' && (
-                <div className="space-y-4">
-                  {data.results.length === 0 ? (
-                    <div className="rounded-2xl bg-white border border-stone-200 p-10 text-center space-y-2">
-                      <FileText className="w-10 h-10 text-stone-300 mx-auto" />
-                      <div className="text-sm font-bold text-[#0b245b]">No Results Published Yet</div>
-                      <p className="text-xs text-stone-500">
-                        Jab teacher aapka result upload karenge, to aap yahan mark sheet dekh aur print kar payenge.
-                      </p>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex flex-wrap items-center gap-2 print:hidden">
-                        {data.results.map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => setSelectedResultId(r.id)}
-                            className={`px-3.5 py-2 rounded-full text-xs font-bold cursor-pointer border ${
-                              selectedResult?.id === r.id
-                                ? 'bg-[#0b245b] text-white border-[#0b245b]'
-                                : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
-                            }`}
-                          >
-                            {r.examName} ({r.session})
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => window.print()}
-                          className="ml-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e5a91f] text-[#0b245b] text-xs font-extrabold cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Print Result Card
-                        </button>
-                      </div>
+                <StudentResultsTab
+                  studentName={profile.name}
+                  studentClass={profile.className}
+                  schoolSettings={data.schoolSettings}
+                  results={data.results}
+                  uploadedResultPdfs={data.uploadedResultPdfs || []}
+                  resultsPublished={Boolean(data.resultsPublished)}
+                />
+              )}
 
-                      {selectedResult && (
-                        <div className="rounded-3xl bg-white border-2 border-[#0b245b]/20 p-5 sm:p-7 shadow-sm space-y-5">
-                          <div className="border-b border-stone-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div>
-                              <div className="text-xs font-bold text-[#e5a91f] uppercase tracking-wider">
-                                {data.schoolSettings.schoolName}
-                              </div>
-                              <h2 className="font-display text-xl font-black text-[#0b245b]">
-                                {selectedResult.examName} · Session {selectedResult.session}
-                              </h2>
-                              <p className="text-xs text-stone-600 mt-0.5">
-                                Student: <strong>{selectedResult.studentName}</strong> · Class{' '}
-                                {selectedResult.className} · Roll {selectedResult.rollNo} · Adm{' '}
-                                {selectedResult.admissionNo}
-                              </p>
-                            </div>
-                            <div
-                              className={`px-4 py-2 rounded-2xl text-center border font-extrabold text-sm ${
-                                selectedResult.status === 'Pass'
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : 'bg-red-50 text-red-700 border-red-200'
-                              }`}
-                            >
-                              {selectedResult.status} · Grade {selectedResult.grade}
-                            </div>
-                          </div>
-
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-xs">
-                              <thead>
-                                <tr className="bg-[#0b245b] text-white">
-                                  <th className="text-left px-3 py-2.5 rounded-tl-xl">Subject</th>
-                                  <th className="text-right px-3 py-2.5">Max Marks</th>
-                                  <th className="text-right px-3 py-2.5">Obtained</th>
-                                  <th className="text-right px-3 py-2.5 rounded-tr-xl">Remarks</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-stone-200">
-                                {(selectedResult.subjects || []).map((sub, idx) => (
-                                  <tr key={`${sub.name}-${idx}`} className="hover:bg-stone-50">
-                                    <td className="px-3 py-2.5 font-bold text-[#0b245b]">{sub.name}</td>
-                                    <td className="px-3 py-2.5 text-right font-mono-num">{sub.maxMarks}</td>
-                                    <td className="px-3 py-2.5 text-right font-mono-num font-bold">
-                                      {sub.obtainedMarks}
-                                    </td>
-                                    <td className="px-3 py-2.5 text-right text-stone-500">
-                                      {sub.maxMarks > 0
-                                        ? `${Math.round((sub.obtainedMarks / sub.maxMarks) * 100)}%`
-                                        : '—'}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                              <tfoot>
-                                <tr className="bg-stone-100 font-extrabold text-[#0b245b]">
-                                  <td className="px-3 py-3 rounded-bl-xl">Total</td>
-                                  <td className="px-3 py-3 text-right font-mono-num">
-                                    {selectedResult.totalMax}
-                                  </td>
-                                  <td className="px-3 py-3 text-right font-mono-num">
-                                    {selectedResult.totalObtained}
-                                  </td>
-                                  <td className="px-3 py-3 text-right rounded-br-xl font-mono-num">
-                                    {Number(selectedResult.percentage || 0).toFixed(2)}%
-                                  </td>
-                                </tr>
-                              </tfoot>
-                            </table>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+              {/* ---------- CLASS GROUP & PERSONAL CHAT (SUPER ADMIN GATED) ---------- */}
+              {activeTab === 'chat' && (
+                <StudentClassChatTab
+                  studentId={profile.id}
+                  studentName={profile.name}
+                  studentClass={profile.className}
+                />
               )}
 
               {/* ---------- ACHIEVEMENTS ---------- */}

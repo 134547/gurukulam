@@ -8,18 +8,23 @@ import type {
   StudentPortalFeeSummary,
   StudentPortalPayload,
 } from '../types/studentAuth.ts';
-import { buildDefaultStudentPassword } from '../types/studentAuth.ts';
+import { buildDefaultStudentPassword, extractStudentFirstName } from '../types/studentAuth.ts';
 import {
   getSettings,
   getStudentById,
+  getUploadedPdfFile,
   listClassFees,
   listResults,
   listStudentAttendance,
   listStudentFees,
   listStudents,
+  listUploadedPdfRecords,
   nowLabel,
   verifyPasswordHash,
 } from '../db/schoolRepo.ts';
+import { getStudentChatSettings, isChatEnabledForClass } from '../db/studentChatRepo.ts';
+import { getModulePermissions } from '../db/modulePermissionsRepo.ts';
+import { registerStudentChatRoutes } from './studentChatRoutes.ts';
 import {
   getHostelData,
   getIdCardData,
@@ -174,6 +179,32 @@ function matchesStudentResult(res: ResultCardRecord, stu: StudentRecord): boolea
   const sameClass = normalizeClassKey(res.className) === normalizeClassKey(stu.className);
   const sameName = String(res.studentName || '').trim().toLowerCase() === String(stu.name || '').trim().toLowerCase();
   const sameRoll = String(res.rollNo || '').trim() !== '' && String(res.rollNo || '').trim() === String(stu.rollNo || '').trim();
+  return sameClass && sameName && sameRoll;
+}
+
+function matchesUploadedPdfForStudent(
+  pdf: {
+    studentId?: string;
+    resultId?: string;
+    admissionNo?: string;
+    className?: string;
+    studentName?: string;
+    rollNo?: string;
+  },
+  stu: StudentRecord,
+  stuResultIds: Set<string>
+): boolean {
+  if (pdf.studentId && pdf.studentId === stu.id) return true;
+  if (pdf.resultId && stuResultIds.has(pdf.resultId)) return true;
+  const pdfAdm = String(pdf.admissionNo || '').trim().toUpperCase();
+  const stuAdm = String(stu.admissionNo || '').trim().toUpperCase();
+  if (pdfAdm && stuAdm && pdfAdm === stuAdm) return true;
+  const sameClass = normalizeClassKey(pdf.className || '') === normalizeClassKey(stu.className);
+  const sameName =
+    String(pdf.studentName || '').trim().toLowerCase() === String(stu.name || '').trim().toLowerCase();
+  const sameRoll =
+    String(pdf.rollNo || '').trim() !== '' &&
+    String(pdf.rollNo || '').trim() === String(stu.rollNo || '').trim();
   return sameClass && sameName && sameRoll;
 }
 
@@ -352,9 +383,22 @@ export function registerStudentAuthRoutes(
       const students = await listStudents();
       let accounts = await listStoredStudentAccounts();
 
-      // Auto-generate missing logins seamlessly on first login attempt
-      const hasMissing = students.some((s) => s?.id && !accounts[s.id]);
-      if (hasMissing && students.length > 0) {
+      // Auto-sync missing logins AND migrate any old full-name default logins to first-name rule seamlessly
+      const needsSync =
+        students.length > 0 &&
+        students.some((s) => {
+          const acc = accounts[s.id];
+          if (!acc) return true;
+          if (!acc.isCustomPassword) {
+            const fullConcat = String(s.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const firstOnly = extractStudentFirstName(s.name);
+            if (acc.username.toLowerCase() === fullConcat && fullConcat.length > firstOnly.length) {
+              return true;
+            }
+          }
+          return false;
+        });
+      if (needsSync) {
         const synced = await syncStudentAccountsWithRoster(students);
         accounts = synced.accounts;
       }
@@ -451,6 +495,9 @@ export function registerStudentAuthRoutes(
         allTimetable,
         calendars,
         tursoVideos,
+        allUploadedPdfs,
+        chatSettings,
+        modulePerms,
       ] = await Promise.all([
         getStudentById(studentId),
         getStoredStudentAccountById(studentId),
@@ -465,6 +512,9 @@ export function registerStudentAuthRoutes(
         listTimetableSlots().catch(() => []),
         listAcademicCalendars().catch(() => []),
         isTursoConfigured() ? listSchoolVideosFromTurso({ limit: 150 }).catch(() => []) : Promise.resolve([]),
+        listUploadedPdfRecords().catch(() => []),
+        getStudentChatSettings(),
+        getModulePermissions(),
       ]);
 
       if (!baseStudent || !account) {
@@ -593,6 +643,35 @@ export function registerStudentAuthRoutes(
           })),
       };
 
+      const studentResultIds = new Set(studentResults.map((r) => r.id));
+      const uploadedResultPdfs = allUploadedPdfs
+        .filter((p) => matchesUploadedPdfForStudent(p, baseStudent, studentResultIds))
+        .map((p) => ({
+          id: p.id,
+          fileName: p.fileName,
+          mimeType: p.mimeType,
+          fileSize: p.fileSize,
+          uploadedAt: p.uploadedAt,
+          uploadedBy: p.uploadedBy,
+          examName: p.examName,
+          session: p.session,
+          resultId: p.resultId,
+          totalObtained: p.totalObtained,
+          totalMax: p.totalMax,
+          percentage: p.percentage,
+          grade: p.grade,
+          status: p.status,
+        }))
+        .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+
+      const chatEnabled = isChatEnabledForClass(chatSettings, baseStudent.className);
+
+      const resultsPublished = Boolean(
+        modulePerms.permissions.results && modulePerms.studentResultPublished
+      );
+      const visibleResults = resultsPublished ? studentResults : [];
+      const visibleUploadedPdfs = resultsPublished ? uploadedResultPdfs : [];
+
       const payload: StudentPortalPayload = {
         profile: {
           ...mergedProfile,
@@ -607,7 +686,9 @@ export function registerStudentAuthRoutes(
           motto: settings.motto,
           address: settings.address,
           defaultSession: settings.defaultSession,
+          defaultExam: settings.defaultExam,
           affiliationNo: settings.affiliationNo,
+          passPercentage: settings.passPercentage,
         },
         attendance: {
           present,
@@ -618,7 +699,10 @@ export function registerStudentAuthRoutes(
           percentage: attPct,
           recent: attLogs.slice(0, 45),
         },
-        results: studentResults,
+        results: visibleResults,
+        uploadedResultPdfs: visibleUploadedPdfs,
+        resultsPublished,
+        chatEnabled,
         achievements,
         videos,
         homework,
@@ -995,4 +1079,66 @@ export function registerStudentAuthRoutes(
       }
     }
   );
+
+  // Stream student's OWN uploaded marksheet PDF/image (strict ownership check)
+  app.get(
+    '/api/student-portal/result-pdfs/:id/file',
+    requireStudentAuth,
+    async (req: StudentAuthedReq, res) => {
+      try {
+        const id = sanitizeText(req.params.id, 80);
+        if (!/^[a-zA-Z0-9_-]{4,80}$/.test(id)) {
+          res.status(400).json({ error: 'Invalid marksheet file ID.' });
+          return;
+        }
+        const studentId = req.studentAuth!.studentId;
+        const [student, allResults, found, modulePerms] = await Promise.all([
+          getStudentById(studentId),
+          listResults(),
+          getUploadedPdfFile(id),
+          getModulePermissions(),
+        ]);
+        if (!modulePerms.permissions.results || !modulePerms.studentResultPublished) {
+          res.status(403).json({
+            error: 'Result abhi publish nahi hua hai. Super Admin ya Teacher ke button ON karne par dikhega.',
+          });
+          return;
+        }
+        if (!student || !found) {
+          res.status(404).json({ error: 'Marksheet file not found.' });
+          return;
+        }
+        const ownResultIds = new Set(
+          allResults.filter((r) => matchesStudentResult(r, student)).map((r) => r.id)
+        );
+        if (!matchesUploadedPdfForStudent(found.record, student, ownResultIds)) {
+          res.status(403).json({ error: 'You can only view your own uploaded marksheet.' });
+          return;
+        }
+        const safeName = String(found.record.fileName || 'marksheet.pdf').replace(
+          /[^a-zA-Z0-9._ -]/g,
+          '_'
+        );
+        const safeMime = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(
+          found.record.mimeType
+        )
+          ? found.record.mimeType
+          : 'application/pdf';
+        res.setHeader('Content-Type', safeMime);
+        res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.send(found.buffer);
+      } catch (err) {
+        sendRouteError(res, 'GET /api/student-portal/result-pdfs/:id/file', err);
+      }
+    }
+  );
+
+  // Mount Class Group & Personal Chat routes (gated by Super Admin permission)
+  registerStudentChatRoutes(app, {
+    requireAuth,
+    requireStudentAuth,
+    appendActivityLog,
+    sendRouteError,
+  });
 }

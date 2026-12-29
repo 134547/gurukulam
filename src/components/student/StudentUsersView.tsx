@@ -20,6 +20,7 @@ import {
   resetStudentPasswordApi,
   syncStudentUsersApi,
 } from '../../services/studentPortalApiClient';
+import { AdminChatControlPanel } from './AdminChatControlPanel';
 
 interface StudentUsersViewProps {
   currentUser: AuthUser;
@@ -240,9 +241,10 @@ export const StudentUsersView: React.FC<StudentUsersViewProps> = ({ currentUser 
             Student User IDs &amp; Passwords
           </h2>
           <p className="text-xs text-blue-100 max-w-2xl">
-            Har student ka username unke naam se aur default password{' '}
-            <strong className="text-[#fff1b8]">name ke first 4 letter + admission no ke first 2 digit</strong>{' '}
-            se automatic banta hai. Agar koi student bhool jaye to yahan se dekh kar bata sakte hain.
+            Har student ka username sirf <strong className="text-[#fff1b8]">first name</strong> (surname/title ke bina, jaise{' '}
+            <code className="font-mono text-[#fff1b8]">abhay</code>) aur default password{' '}
+            <strong className="text-[#fff1b8]">username + admission no ke first 2 digit</strong> (jaise{' '}
+            <code className="font-mono text-[#fff1b8]">abhay56</code>) se automatic banta hai. Agar koi student bhool jaye to yahan se dekh kar bata sakte hain.
           </p>
         </div>
 
@@ -267,6 +269,12 @@ export const StudentUsersView: React.FC<StudentUsersViewProps> = ({ currentUser 
           </button>
         </div>
       </div>
+
+      {/* Super Admin Class Chat Permission Controls & Teacher Group Monitor */}
+      <AdminChatControlPanel
+        currentUser={currentUser}
+        availableClasses={availableClasses}
+      />
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

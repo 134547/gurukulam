@@ -63,6 +63,8 @@ import { SettingsCorePanels } from './settings/SettingsCorePanels';
 import { SettingsOpsPanels } from './settings/SettingsOpsPanels';
 import { StaffManagementView } from './StaffManagementView';
 import { AcademicCalendarView } from './AcademicCalendarView';
+import { ModulePermissionsPanel } from './settings/ModulePermissionsPanel';
+import { MODULE_PERMISSION_LIST, type StoredModulePermissions } from '../types/modulePermissions';
 
 interface SettingsDashboardViewProps {
   authUser: AuthUser;
@@ -79,6 +81,8 @@ interface SettingsDashboardViewProps {
   initialModule?: SettingsModuleKey | null;
   onClearInitialModule?: () => void;
   logsCount: number;
+  modulePermissions?: StoredModulePermissions | null;
+  onPermissionsChanged?: (next: StoredModulePermissions) => void;
   onNavigate: (tab: NavTab) => void;
   onRefreshData: () => Promise<void>;
 }
@@ -151,6 +155,8 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   initialModule = null,
   onClearInitialModule,
   logsCount,
+  modulePermissions = null,
+  onPermissionsChanged,
   onNavigate,
   onRefreshData,
 }) => {
@@ -169,6 +175,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   const [selectedModule, setSelectedModule] = useState<SettingsModuleKey | null>(
     initialModule && initialModule !== 'feesPayment' ? initialModule : null
   );
+  const [showPermissionsView, setShowPermissionsView] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | SettingsCategory>('ALL');
   const [saving, setSaving] = useState(false);
@@ -181,6 +188,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
   useEffect(() => {
     if (initialModule) {
       if (initialModule !== 'feesPayment') {
+        setShowPermissionsView(false);
         setSelectedModule(initialModule);
       }
       onClearInitialModule?.();
@@ -536,15 +544,24 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
             type="button"
             onClick={() => {
               setSelectedModule(null);
+              setShowPermissionsView(false);
               setConfirmReset(false);
             }}
             className={`transition-colors cursor-pointer ${
-              selectedModule ? 'text-slate-600 hover:text-[#0b245b]' : 'text-[#0b245b] font-extrabold'
+              selectedModule || showPermissionsView
+                ? 'text-slate-600 hover:text-[#0b245b]'
+                : 'text-[#0b245b] font-extrabold'
             }`}
           >
             Settings
           </button>
-          {activeMeta && (
+          {showPermissionsView && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <span className="text-[#0b245b] font-extrabold">Permission</span>
+            </>
+          )}
+          {activeMeta && !showPermissionsView && (
             <>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
               <span className="text-[#0b245b] font-extrabold">
@@ -597,8 +614,41 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
         </div>
       )}
 
+      {/* VIEW 0: SUPER ADMIN MODULE PERMISSIONS (12 ON/OFF SWITCHES + RESULT PUBLISH) */}
+      {showPermissionsView && (
+        <div className="space-y-5">
+          <div className="no-print rounded-[24px] bg-[#0b245b] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowPermissionsView(false)}
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-[#e5a91f] hover:text-[#0b245b] text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                title="Back to Settings Dashboard"
+                aria-label="Back to Settings Dashboard"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <h2 className="font-display text-lg sm:text-xl font-black text-white leading-tight">
+                  Permission &amp; Module Controls
+                </h2>
+                <p className="text-xs text-[#fff1b8] mt-0.5">
+                  Role &amp; Permission, Upload PDF, ID Card, Certificate, Rank Holder, Report, Approval, Grade, Result, Online Admission, Chat &amp; Examination
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <ModulePermissionsPanel
+            isSuperAdmin={isSuperAdmin}
+            initialState={modulePermissions}
+            onPermissionsChanged={onPermissionsChanged}
+          />
+        </div>
+      )}
+
       {/* VIEW 1: SETTINGS DASHBOARD (20 CLICKABLE CARDS) */}
-      {!selectedModule && (
+      {!selectedModule && !showPermissionsView && (
         <div className="space-y-5">
           {/* Royal Navy & White Settings Dashboard Header (Matches Reference Design) */}
           <div className="rounded-[26px] sibaq-hero-pattern text-white p-5 sm:p-6 shadow-sm border border-white/15">
@@ -653,6 +703,52 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Super Admin Permission Section Launcher Card */}
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedModule(null);
+                setShowPermissionsView(true);
+              }}
+              className="w-full text-left rounded-[24px] bg-white border-2 border-[#e5a91f]/70 hover:border-[#0b245b] p-4 sm:p-5 shadow-xs hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer group"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-base sm:text-lg font-black text-[#0b245b]">
+                      Permission (ON / OFF Controls)
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                      {modulePermissions
+                        ? `${MODULE_PERMISSION_LIST.filter((m) => modulePermissions.permissions[m.key]).length}/${MODULE_PERMISSION_LIST.length} ON`
+                        : `${MODULE_PERMISSION_LIST.length} Modules`}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        modulePermissions?.studentResultPublished
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-rose-100 text-rose-700'
+                      }`}
+                    >
+                      Result Publish: {modulePermissions?.studentResultPublished ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Role &amp; Permission, Upload PDF, ID Card, Certificate, Rank Holder, Report, Approval, Grade, Result, Online Admission, Chat &amp; Examination ko ON/OFF karein.
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#0b245b] text-[#fff1b8] text-xs font-extrabold shrink-0">
+                Manage Permissions
+                <ChevronRight className="w-4 h-4" />
+              </span>
+            </button>
+          )}
 
           {/* Quick School Name & Portal Identity Editor (Synced across Header, Footer, Login, Report Cards & Certificates) */}
           <form
@@ -859,7 +955,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({
       )}
 
       {/* VIEW 2: DETAILED SETTINGS MODULE PAGE */}
-      {selectedModule && activeMeta && (
+      {selectedModule && activeMeta && !showPermissionsView && (
         <div className="space-y-5">
           {/* Detail Top Header with Back, Reset, Cancel, Save Changes */}
           <div className="no-print rounded-[24px] bg-[#0b245b] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
