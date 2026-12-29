@@ -4226,6 +4226,13 @@ app.post('/api/fees/payment', requireAuth, requirePermission('manage_fees'), asy
       return;
     }
 
+    if (body.verified === false) {
+      res.status(400).json({
+        error: 'Please verify that this payment has been received before confirming.',
+      });
+      return;
+    }
+
     const student = await getStudentById(studentId);
     if (!student) {
       res.status(404).json({ error: 'Student not found.' });
@@ -4246,17 +4253,11 @@ app.post('/api/fees/payment', requireAuth, requirePermission('manage_fees'), asy
     const rawDate = String(body.date || '');
     const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayIsoDate();
 
-    const payment: FeePaymentEntry = {
-      id: makeSafeId('feepay'),
-      amount,
-      date,
-      monthLabel: sanitizeStr(String(body.monthLabel || 'Tuition Fee'), 80) || 'Tuition Fee',
-      mode,
-      receiptNo: sanitizeStr(String(body.receiptNo || ''), 60),
-      note: sanitizeStr(String(body.note || ''), 180),
-      recordedBy: req.authUser!.name,
-      recordedAt: nowLabel(),
-    };
+    const dateStamp = date.replace(/-/g, '').slice(2);
+    const randSuffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+    const rawReceiptNo = sanitizeStr(String(body.receiptNo || ''), 60);
+    const receiptNo = rawReceiptNo || `SVN-FEE-${dateStamp}-${randSuffix}`;
+    const reference = sanitizeStr(String(body.reference || ''), 80);
 
     const planOverride: { customTotalFee?: number | null; discount?: number; note?: string } = {};
     if (body.customTotalFee !== undefined) {
@@ -4272,6 +4273,50 @@ app.post('/api/fees/payment', requireAuth, requirePermission('manage_fees'), asy
       planOverride.note = sanitizeStr(String(body.planNote || ''), 200);
     }
 
+    // Compute authoritative balance after payment using DB class/student fee records
+    const [allClassFees, allStudentFees] = await Promise.all([
+      listClassFees(),
+      listStudentFees(),
+    ]);
+    const classCfg = allClassFees.find(
+      (c) => normalizeClassName(c.className) === normalizeClassName(student.className)
+    );
+    const existingFeeRecord = allStudentFees.find((r) => r.studentId === student.id);
+    const effectiveCustomTotal =
+      planOverride.customTotalFee !== undefined
+        ? planOverride.customTotalFee
+        : existingFeeRecord?.customTotalFee ?? null;
+    const effectiveDiscount =
+      planOverride.discount !== undefined
+        ? planOverride.discount
+        : existingFeeRecord?.discount ?? 0;
+    const baseTotal =
+      effectiveCustomTotal !== null && effectiveCustomTotal !== undefined
+        ? effectiveCustomTotal
+        : classCfg?.totalFee ?? 0;
+    const netTotal = Math.max(0, Math.round((baseTotal - effectiveDiscount) * 100) / 100);
+    const previousPaid = existingFeeRecord?.paidAmount ?? 0;
+    const remainingBalanceAfter = Math.max(
+      0,
+      Math.round((netTotal - (previousPaid + amount)) * 100) / 100
+    );
+
+    const payment: FeePaymentEntry = {
+      id: makeSafeId('feepay'),
+      amount,
+      date,
+      monthLabel: sanitizeStr(String(body.monthLabel || 'Tuition Fee'), 80) || 'Tuition Fee',
+      mode,
+      receiptNo,
+      reference,
+      rollNo: student.rollNo || '',
+      remainingBalanceAfter,
+      verified: true,
+      note: sanitizeStr(String(body.note || ''), 180),
+      recordedBy: req.authUser!.name,
+      recordedAt: nowLabel(),
+    };
+
     const record: StudentFeeRecord = await recordStudentFeePayment(
       student.id,
       payment,
@@ -4282,7 +4327,7 @@ app.post('/api/fees/payment', requireAuth, requirePermission('manage_fees'), asy
       req.authUser!.name,
       'Recorded Fee Payment',
       'Fees',
-      `Received ₹${amount} from ${student.name} (${student.className}) via ${mode} (${payment.monthLabel})`
+      `Verified & received ₹${amount} from ${student.name} (${student.className}) via ${mode} — Receipt ${receiptNo}, Remaining ₹${remainingBalanceAfter}`
     );
     res.json({ record, payment });
   } catch (err) {
@@ -4335,7 +4380,7 @@ app.put('/api/fees/student/:studentId', requireAuth, requirePermission('manage_f
 app.delete(
   '/api/fees/payment/:studentId/:paymentId',
   requireAuth,
-  requirePermission('manage_fees'),
+  requireSuperAdmin,
   async (req: AuthedRequest, res) => {
     try {
       const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
@@ -4356,7 +4401,7 @@ app.delete(
         req.authUser!.name,
         'Deleted Fee Payment',
         'Fees',
-        `Removed ₹${removed.amount} payment (${removed.monthLabel}) for ${student?.name || studentId}`
+        `Removed ₹${removed.amount} payment (${removed.receiptNo || removed.monthLabel}) for ${student?.name || studentId}`
       );
       res.json({ ok: true, record });
     } catch (err) {

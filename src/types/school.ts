@@ -310,6 +310,7 @@ export type FeePaymentMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Othe
 export interface ClassFeeConfig {
   className: string;
   monthlyFee: number;
+  quarterlyFee?: number;
   annualFee: number;
   totalFee: number;
   notes?: string;
@@ -323,6 +324,10 @@ export interface FeePaymentEntry {
   monthLabel: string;
   mode: FeePaymentMode;
   receiptNo?: string;
+  reference?: string;
+  rollNo?: string;
+  remainingBalanceAfter?: number;
+  verified?: boolean;
   note?: string;
   recordedBy: string;
   recordedAt: string;

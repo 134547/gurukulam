@@ -498,6 +498,8 @@ export function recordStudentFeePaymentApi(payload: {
   monthLabel: string;
   mode: FeePaymentMode;
   receiptNo?: string;
+  reference?: string;
+  verified?: boolean;
   note?: string;
   customTotalFee?: number | null;
   discount?: number;
