@@ -3730,6 +3730,151 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
     }
   });
 
+  app.post('/api/school-fees/advance-payment', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const studentId = sanitizeStr(String(body.studentId || ''), 120);
+      if (!studentId) {
+        res.status(400).json({ error: 'Student ID is required.' });
+        return;
+      }
+      const amount = roundFeeMoney(Number(body.amount));
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+        res.status(400).json({ error: 'Please enter a valid payment amount greater than ₹0.' });
+        return;
+      }
+      if (body.verified === false) {
+        res.status(400).json({ error: 'Please verify that this payment has been received before confirming.' });
+        return;
+      }
+      const rawBillTotal = Number(body.billTotalDue);
+      const effectiveBillTotal =
+        Number.isFinite(rawBillTotal) && rawBillTotal > 0 ? roundFeeMoney(rawBillTotal) : amount;
+      const isAdvanceFull = Boolean(body.isAdvanceFull);
+      const date = isValidIsoDate(String(body.date || '')) ? String(body.date) : todayIsoDate();
+      const method: FeePaymentMode = ALLOWED_FEE_MODES.includes(body.method)
+        ? (body.method as FeePaymentMode)
+        : 'Cash';
+      const reference = sanitizeStr(String(body.reference || ''), 80);
+      const rawNotes = sanitizeStr(String(body.notes || ''), 240);
+      const monthsArr: string[] = Array.isArray(body.months)
+        ? body.months.map((m: unknown) => sanitizeStr(String(m || ''), 40)).filter(Boolean).slice(0, 12)
+        : [];
+      const baseMonthLabel =
+        sanitizeStr(String(body.monthsLabel || ''), 100) ||
+        (monthsArr.length > 0 ? monthsArr.join(', ') : 'Monthly / Advance Fee');
+      const monthsLabel =
+        isAdvanceFull && !/advance|full/i.test(baseMonthLabel)
+          ? `${baseMonthLabel} (Advance / Full)`
+          : baseMonthLabel;
+      const notes =
+        isAdvanceFull && !rawNotes
+          ? 'Full / Advance fee payment recorded.'
+          : rawNotes;
+
+      const allStudents = await listStudents().catch(() => []);
+      const student = allStudents.find((s) => s.id === studentId);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+
+      const settings = await getSettings();
+      const session = sanitizeStr(
+        String(body.session || student.session || settings.defaultSession || DEFAULT_SCHOOL_FEE_SETTINGS.defaultSession),
+        20
+      );
+      const hasExplicitBillTotal =
+        body.billTotalDue !== undefined &&
+        body.billTotalDue !== null &&
+        String(body.billTotalDue).trim() !== '' &&
+        Number.isFinite(rawBillTotal) &&
+        rawBillTotal >= 0;
+      const billCharge = hasExplicitBillTotal
+        ? roundFeeMoney(rawBillTotal)
+        : isAdvanceFull
+        ? 0
+        : roundFeeMoney(effectiveBillTotal);
+      const remainingAfter = roundFeeMoney(Math.max(0, billCharge - amount));
+      const billStatus: 'Pending' | 'Partially Paid' | 'Paid' =
+        remainingAfter <= 0 ? 'Paid' : amount > 0 ? 'Partially Paid' : 'Pending';
+
+      const outcome = await mutateSchoolFeeData((cur) => {
+        const prefix = cur.settings.receiptPrefix || DEFAULT_SCHOOL_FEE_SETTINGS.receiptPrefix;
+        const billNo = generateFeeCode(isAdvanceFull ? `${prefix}-ADV` : `${prefix}-BILL`, date);
+        const receiptNo = generateFeeCode(prefix, date);
+        const billId = makeSafeId('smb');
+        const bill: SchoolMonthlyBill = {
+          id: billId,
+          billNo,
+          studentId: student.id,
+          studentName: student.name,
+          admissionNo: student.admissionNo || '',
+          className: student.className || '',
+          session,
+          month: monthsLabel,
+          months: monthsArr.length > 0 ? monthsArr : [baseMonthLabel],
+          billDate: date,
+          dueDate: date,
+          feeDue: billCharge,
+          previousBalance: 0,
+          totalAmountDue: billCharge,
+          amountPaid: amount,
+          remainingBalance: remainingAfter,
+          status: billStatus,
+          notes,
+          createdBy: actor.name,
+          createdAt: nowLabel(),
+        };
+        const payment: SchoolFeePaymentRecord = {
+          id: makeSafeId('sfp'),
+          receiptNo,
+          billKind: 'monthly',
+          billId,
+          billNo,
+          studentId: student.id,
+          studentName: student.name,
+          admissionNo: student.admissionNo || '',
+          rollNo: student.rollNo || '',
+          className: student.className || '',
+          session,
+          monthsLabel,
+          date,
+          amount,
+          remainingBalanceAfter: remainingAfter,
+          verifiedPayment: true,
+          method,
+          reference,
+          notes,
+          status: 'Confirmed',
+          recordedBy: actor.name,
+          createdAt: nowLabel(),
+        };
+        const next = recalcSchoolFeeModule({
+          ...cur,
+          monthlyBills: [bill, ...cur.monthlyBills],
+          payments: [payment, ...cur.payments],
+        });
+        return { next, result: { bill, payment, schoolFees: next } };
+      });
+
+      await appendActivityLog(
+        actor.name,
+        isAdvanceFull ? 'Recorded Advance/Full Fee Payment' : 'Recorded Month-Wise Fee Payment',
+        'Fees',
+        `${outcome.payment.receiptNo} · ${student.name} (${monthsLabel}) · ₹${amount} (${method})`
+      );
+      res.status(201).json(outcome);
+    } catch (err) {
+      sendRouteError(res, 'POST /api/school-fees/advance-payment', err);
+    }
+  });
+
   app.post('/api/school-fees/payments/:id/void', requireAuth, async (req: AuthedErpRequest, res) => {
     try {
       const actor = req.authUser!;

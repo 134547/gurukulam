@@ -764,6 +764,26 @@ export function recordSchoolFeePaymentV2Api(payload: {
   });
 }
 
+export function recordSchoolFeeAdvancePaymentApi(payload: {
+  studentId: string;
+  amount: number;
+  billTotalDue?: number;
+  date: string;
+  months?: string[];
+  monthsLabel: string;
+  isAdvanceFull?: boolean;
+  method: FeePaymentMode;
+  reference?: string;
+  notes?: string;
+  session?: string;
+  verified?: boolean;
+}): Promise<{ bill: SchoolMonthlyBill; payment: SchoolFeePaymentRecord; schoolFees: SchoolFeeModuleData }> {
+  return erpRequest('/api/school-fees/advance-payment', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function voidSchoolFeePaymentApi(
   id: string,
   reason?: string

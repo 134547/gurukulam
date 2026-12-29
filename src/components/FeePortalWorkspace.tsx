@@ -3,6 +3,8 @@ import {
   AlertCircle,
   ArrowLeftRight,
   BarChart3,
+  BookOpen,
+  Check,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -17,6 +19,7 @@ import {
   Search,
   Settings2,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCircle2,
   Users,
@@ -35,7 +38,7 @@ import {
   StudentRecord,
 } from '../types/school';
 import type { HostelModuleData } from '../types/erp';
-import type { SchoolFeeModuleData } from '../types/schoolFee';
+import { ACADEMIC_MONTHS, type SchoolFeeModuleData } from '../types/schoolFee';
 import {
   deleteStudentFeePaymentApi,
   recordStudentFeePaymentApi,
@@ -46,6 +49,7 @@ import { FeeReceiptModal } from './feePortal/FeeReceiptModal';
 import { FeeStructureReportsTab } from './feePortal/FeeStructureReportsTab';
 import { ManageStudentFeesTab } from './feePortal/ManageStudentFeesTab';
 import { AdmissionAutoBillingCard } from './fees/AdmissionAutoBillingCard';
+import { KhatabookView } from './fees/KhatabookView';
 import { AutoMonthlySmsPanel } from './AutoMonthlySmsPanel';
 import {
   computeStudentFeeRows,
@@ -58,6 +62,7 @@ import {
 
 type FeeTabId =
   | 'dashboard'
+  | 'khatabook'
   | 'collect'
   | 'history'
   | 'manage-students'
@@ -109,6 +114,7 @@ const NAV_ITEMS: Array<{
   icon: React.FC<{ className?: string }>;
 }> = [
   { id: 'dashboard', label: 'Fees Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
+  { id: 'khatabook', label: 'Khatabook (All Students)', shortLabel: 'Khatabook', icon: BookOpen },
   { id: 'collect', label: 'Collect Fees', shortLabel: 'Collect', icon: CreditCard },
   { id: 'history', label: 'Payment History', shortLabel: 'History', icon: History },
   { id: 'manage-students', label: 'Manage Student Fees', shortLabel: 'Fees Plan', icon: Users },
@@ -152,6 +158,8 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [paymentMode, setPaymentMode] = useState<FeePaymentMode>('Cash');
   const [monthLabel, setMonthLabel] = useState('Tuition Fee');
+  const [selectedCollectMonths, setSelectedCollectMonths] = useState<string[]>([]);
+  const [isCollectAdvanceFull, setIsCollectAdvanceFull] = useState(false);
   const [referenceInput, setReferenceInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
   const [verifiedChecked, setVerifiedChecked] = useState(false);
@@ -254,12 +262,39 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   const projectedRemaining = selectedRow
     ? roundMoney(Math.max(0, selectedRow.totalFee - projectedPaid))
     : 0;
+  const projectedAdvance = selectedRow
+    ? roundMoney(Math.max(0, projectedPaid - selectedRow.totalFee))
+    : 0;
   const projectedStatus: StudentFeeStatus =
     selectedRow && projectedPaid >= selectedRow.totalFee && (selectedRow.totalFee > 0 || projectedPaid > 0)
       ? 'Paid'
       : projectedPaid > 0
       ? 'Partial Paid'
       : 'Pending';
+
+  const formatMonthsSummary = (months: string[]) => {
+    if (months.length === 0) return '';
+    if (months.length === 12) return 'Full Year (Apr–Mar)';
+    return months.map((m) => m.slice(0, 3)).join(', ');
+  };
+
+  const toggleCollectMonth = (month: string) => {
+    setSelectedCollectMonths((prev) => {
+      const next = prev.includes(month)
+        ? prev.filter((m) => m !== month)
+        : ACADEMIC_MONTHS.filter((m) => m === month || prev.includes(m));
+      if (next.length === 0) {
+        setMonthLabel('Tuition Fee');
+      } else {
+        const base = formatMonthsSummary(next);
+        setMonthLabel(isCollectAdvanceFull ? `${base} (Advance / Full)` : base);
+        if (selectedRow && selectedRow.monthlyFee > 0) {
+          setAmountInput(String(roundMoney(selectedRow.monthlyFee * next.length)));
+        }
+      }
+      return next;
+    });
+  };
 
   // Flattened payment history
   const allPayments = useMemo(() => {
@@ -311,6 +346,9 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   const handleJumpToCollect = (studentId: string) => {
     setSelectedStudentId(studentId);
     setAmountInput('');
+    setSelectedCollectMonths([]);
+    setIsCollectAdvanceFull(false);
+    setMonthLabel('Tuition Fee');
     setReferenceInput('');
     setNoteInput('');
     setVerifiedChecked(false);
@@ -344,14 +382,25 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
 
     setSubmittingPayment(true);
     try {
+      const baseMonth =
+        monthLabel.trim() ||
+        formatMonthsSummary(selectedCollectMonths) ||
+        'Tuition Fee';
+      const finalMonthLabel =
+        isCollectAdvanceFull && !/advance|full/i.test(baseMonth)
+          ? `${baseMonth} (Advance / Full)`
+          : baseMonth;
+      const autoAdvanceNote = isCollectAdvanceFull
+        ? noteInput.trim() || 'Pahle hi pura / advance jama kiya gaya.'
+        : noteInput.trim();
       const result = await recordStudentFeePaymentApi({
         studentId: selectedRow.student.id,
         amount: enteredAmount,
         date: paymentDate,
-        monthLabel: monthLabel.trim() || 'Tuition Fee',
+        monthLabel: finalMonthLabel,
         mode: paymentMode,
         reference: referenceInput.trim(),
-        note: noteInput.trim(),
+        note: autoAdvanceNote,
         verified: true,
       });
       await onRefreshData();
@@ -371,6 +420,9 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
       });
 
       setAmountInput('');
+      setSelectedCollectMonths([]);
+      setIsCollectAdvanceFull(false);
+      setMonthLabel('Tuition Fee');
       setReferenceInput('');
       setNoteInput('');
       setVerifiedChecked(false);
@@ -964,6 +1016,10 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                           type="button"
                           onClick={() => {
                             setSelectedStudentId(r.student.id);
+                            setSelectedCollectMonths([]);
+                            setIsCollectAdvanceFull(false);
+                            setMonthLabel('Tuition Fee');
+                            setAmountInput('');
                             setVerifiedChecked(false);
                           }}
                           className={`w-full text-left px-3.5 py-2.5 transition flex items-center justify-between gap-2 cursor-pointer ${
@@ -1055,12 +1111,95 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                           {fmtInr(selectedRow.paidFee)}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-rose-50 border border-rose-200 p-3">
-                        <p className="text-[10px] font-bold uppercase text-rose-700">Remaining</p>
-                        <p className="text-sm sm:text-base font-extrabold text-rose-700 mt-0.5">
-                          {fmtInr(selectedRow.remainingFee)}
-                        </p>
+                      {selectedRow.paidFee > selectedRow.totalFee ? (
+                        <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3">
+                          <p className="text-[10px] font-bold uppercase text-indigo-700">Advance Jama</p>
+                          <p className="text-sm sm:text-base font-extrabold text-indigo-700 mt-0.5">
+                            {fmtInr(roundMoney(selectedRow.paidFee - selectedRow.totalFee))}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3">
+                          <p className="text-[10px] font-bold uppercase text-rose-700">Remaining</p>
+                          <p className="text-sm sm:text-base font-extrabold text-rose-700 mt-0.5">
+                            {fmtInr(selectedRow.remainingFee)}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Month Selector: Select which month(s) parent is paying for */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0b245b]">
+                          Kis Mahine ka Jama Hai? (Select Month(s))
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const all = [...ACADEMIC_MONTHS];
+                              setSelectedCollectMonths(all);
+                              setIsCollectAdvanceFull(true);
+                              setMonthLabel('Full Year (Apr–Mar) (Advance / Full)');
+                              const yearlyAmt =
+                                selectedRow.annualFee > 0
+                                  ? selectedRow.annualFee
+                                  : selectedRow.monthlyFee > 0
+                                  ? roundMoney(selectedRow.monthlyFee * 12)
+                                  : selectedRow.totalFee;
+                              if (yearlyAmt > 0) setAmountInput(String(yearlyAmt));
+                              if (!noteInput.trim()) {
+                                setNoteInput('Full year fees advance jama kiya gaya.');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer transition"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            Full Year (12 Mo) Advance
+                          </button>
+                          {selectedCollectMonths.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCollectMonths([]);
+                                setMonthLabel('Tuition Fee');
+                              }}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:text-rose-600 cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
                       </div>
+                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                        {ACADEMIC_MONTHS.map((m) => {
+                          const picked = selectedCollectMonths.includes(m);
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => toggleCollectMonth(m)}
+                              className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold border transition cursor-pointer ${
+                                picked
+                                  ? 'bg-[#0b245b] text-white border-[#0b245b] shadow-2xs'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#0b245b]/40'
+                              }`}
+                            >
+                              {picked && <Check className="w-3 h-3 text-[#e5a91f]" />}
+                              {m.slice(0, 3)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {selectedCollectMonths.length > 0 && selectedRow.monthlyFee > 0 && (
+                        <p className="text-[11px] text-slate-600 font-medium">
+                          {selectedCollectMonths.length} month(s) selected × {fmtInr(selectedRow.monthlyFee)}/mo ={' '}
+                          <span className="font-extrabold text-[#0b245b]">
+                            {fmtInr(roundMoney(selectedCollectMonths.length * selectedRow.monthlyFee))}
+                          </span>
+                        </p>
+                      )}
                     </div>
 
                     {/* Quick Fill Amount Chips */}
@@ -1114,6 +1253,38 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {/* Advance / Already Paid Full Checkbox */}
+                    <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isCollectAdvanceFull}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setIsCollectAdvanceFull(checked);
+                          if (checked) {
+                            const base =
+                              selectedCollectMonths.length > 0
+                                ? formatMonthsSummary(selectedCollectMonths)
+                                : monthLabel.replace(/\s*\(Advance\s*\/\s*Full\)/gi, '').trim() || 'Tuition Fee';
+                            setMonthLabel(`${base} (Advance / Full)`);
+                          } else {
+                            setMonthLabel((curr) =>
+                              curr.replace(/\s*\(Advance\s*\/\s*Full\)/gi, '').trim() || 'Tuition Fee'
+                            );
+                          }
+                        }}
+                        className="mt-0.5 h-4 w-4 accent-indigo-600 rounded shrink-0 cursor-pointer"
+                      />
+                      <span className="text-xs text-indigo-950 leading-snug">
+                        <span className="font-extrabold block">
+                          Pahle hi pura paisa / Advance Jama hai
+                        </span>
+                        <span className="text-[11px] text-indigo-800/90">
+                          Isse receipt aur Khatabook me saaf dikhega ki parent ne advance ya poora paisa ek saath jama kar diya hai.
+                        </span>
+                      </span>
+                    </label>
 
                     {/* Input Fields */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1207,26 +1378,55 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                     </div>
 
                     {/* Live Automatic Calculation Box */}
-                    <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                      <div>
+                    <div
+                      className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
+                        projectedAdvance > 0
+                          ? 'bg-indigo-50/80 border-indigo-200'
+                          : 'bg-blue-50/70 border-blue-200'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-bold text-[#0b245b]">
-                          Automatic Balance Calculation
+                          Live Jama &amp; Baki Hisab
                         </p>
-                        <p className="text-slate-600 mt-0.5">
-                          {fmtInr(selectedRow.totalFee)} − ({fmtInr(selectedRow.paidFee)} +{' '}
-                          {fmtInr(enteredAmount)}) ={' '}
-                          <span className="font-extrabold text-[#0b245b]">
-                            {fmtInr(projectedRemaining)}
-                          </span>
-                        </p>
+                        <span
+                          className={`inline-block rounded-lg px-2.5 py-1 font-bold text-[11px] w-fit ${
+                            projectedAdvance > 0
+                              ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
+                              : feeStatusBadgeClass(projectedStatus)
+                          }`}
+                        >
+                          {projectedAdvance > 0
+                            ? `Advance Jama: ${fmtInr(projectedAdvance)}`
+                            : `New Status: ${projectedStatus}`}
+                        </span>
                       </div>
-                      <span
-                        className={`inline-block rounded-lg px-2.5 py-1 font-bold text-[11px] w-fit ${feeStatusBadgeClass(
-                          projectedStatus
-                        )}`}
-                      >
-                        New Status: {projectedStatus}
-                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                        <div className="rounded-lg bg-white/90 border border-slate-200/80 px-2 py-1.5">
+                          <p className="text-[10px] font-bold uppercase text-slate-500">Total Fee</p>
+                          <p className="text-xs font-extrabold text-slate-900">
+                            {fmtInr(selectedRow.totalFee)}
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-white/90 border border-emerald-200 px-2 py-1.5">
+                          <p className="text-[10px] font-bold uppercase text-emerald-700">Abhi Jama</p>
+                          <p className="text-xs font-extrabold text-emerald-700">
+                            {fmtInr(enteredAmount)}
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-white/90 border border-rose-200 px-2 py-1.5">
+                          <p className="text-[10px] font-bold uppercase text-rose-700">Baki Rahega</p>
+                          <p className="text-xs font-extrabold text-rose-700">
+                            {fmtInr(projectedRemaining)}
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-white/90 border border-indigo-200 px-2 py-1.5">
+                          <p className="text-[10px] font-bold uppercase text-indigo-700">Advance Credit</p>
+                          <p className="text-xs font-extrabold text-indigo-700">
+                            {fmtInr(projectedAdvance)}
+                          </p>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Mandatory Verification Gate */}
@@ -1509,6 +1709,22 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                 })}
               </div>
             </div>
+          )}
+
+          {/* 1B. KHATABOOK (ALL STUDENTS & CLASS-WISE LEDGER) */}
+          {activeTab === 'khatabook' && (
+            <KhatabookView
+              mode="fee-portal"
+              students={students}
+              orderedClasses={classOptions}
+              classFees={classFees}
+              studentFees={studentFees}
+              schoolFees={schoolFeeData}
+              schoolName={settings.schoolName}
+              session={settings.defaultSession || '2026-27'}
+              onDataUpdated={onRefreshData}
+              onToast={showToast}
+            />
           )}
 
           {/* 4. MANAGE STUDENT FEES */}

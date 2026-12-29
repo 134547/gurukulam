@@ -712,3 +712,294 @@ export function exportFeeCollectionClassWiseExcel(params: {
   return { fileName, totalStudents: rows.length, classCount: sortedClasses.length };
 }
 
+// ============================================================================
+// 5. KHATABOOK EXCEL EXPORTERS (Class-Wise Summary & Single Student Passbook)
+// ============================================================================
+
+export interface KhatabookSummaryExcelRow {
+  rollNo: string;
+  admissionNo: string;
+  studentName: string;
+  className: string;
+  fatherName: string;
+  phone: string;
+  monthlyRate: number;
+  totalBilled: number;
+  totalPaid: number;
+  balanceDue: number;
+  advanceCredit: number;
+  lastEntryDate: string;
+  lastEntryLabel: string;
+  statusLabel: string;
+}
+
+export function exportKhatabookSummaryExcel(params: {
+  entries: KhatabookSummaryExcelRow[];
+  schoolName?: string;
+  scopeLabel?: string;
+}): { fileName: string; totalStudents: number; classCount: number } {
+  const {
+    entries,
+    schoolName = 'S.V.N. Gurukulam Residential School',
+    scopeLabel = 'All Classes',
+  } = params;
+
+  const grouped = new Map<string, KhatabookSummaryExcelRow[]>();
+  for (const e of entries) {
+    const cls = normalizeClassName(e.className || 'Unassigned') || 'Unassigned';
+    const arr = grouped.get(cls) ?? [];
+    arr.push(e);
+    grouped.set(cls, arr);
+  }
+  const sortedClasses = Array.from(grouped.keys()).sort(compareClassNames);
+
+  const wb = XLSX.utils.book_new();
+  const usedNames = new Set<string>();
+
+  const buildSheet = (list: KhatabookSummaryExcelRow[], title: string) => {
+    const headers = [
+      'SN',
+      'Roll No',
+      'Adm No',
+      'Student Name',
+      'Class',
+      'Father Name',
+      'Phone',
+      'Monthly Fee (₹)',
+      'Kul Bill / You Gave (₹)',
+      'Kul Jama / You Got (₹)',
+      'Baki / Due (₹)',
+      'Advance Credit (₹)',
+      'Status',
+      'Last Entry Date',
+      'Last Entry Detail',
+    ];
+    const sheetRows: (string | number)[][] = [
+      [schoolName.toUpperCase()],
+      [`KHATABOOK — ${title}  |  Students: ${list.length}  |  Date: ${fmtDateShortOrDash(new Date().toISOString().slice(0, 10))}`],
+      [],
+      headers,
+    ];
+    const sorted = list
+      .slice()
+      .sort(
+        (a, b) =>
+          (a.rollNo || '').localeCompare(b.rollNo || '', undefined, { numeric: true }) ||
+          a.studentName.localeCompare(b.studentName)
+      );
+    sorted.forEach((e, i) => {
+      sheetRows.push([
+        i + 1,
+        e.rollNo || '',
+        e.admissionNo || '',
+        e.studentName || '',
+        e.className || '',
+        e.fatherName || '',
+        e.phone || '',
+        Math.round(e.monthlyRate || 0),
+        Math.round(e.totalBilled || 0),
+        Math.round(e.totalPaid || 0),
+        Math.round(e.balanceDue || 0),
+        Math.round(e.advanceCredit || 0),
+        e.statusLabel || '',
+        e.lastEntryDate ? fmtDateShortOrDash(e.lastEntryDate) : '',
+        e.lastEntryLabel || '',
+      ]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(sheetRows);
+    const lastCol = headers.length - 1;
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: lastCol } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: lastCol } },
+    ];
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 8 },
+      { wch: 13 },
+      { wch: 24 },
+      { wch: 13 },
+      { wch: 22 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 17 },
+      { wch: 17 },
+      { wch: 14 },
+      { wch: 15 },
+      { wch: 13 },
+      { wch: 14 },
+      { wch: 26 },
+    ];
+    return ws;
+  };
+
+  // Summary Sheet
+  const sumHeaders = [
+    'SN',
+    'Class',
+    'Total Students',
+    'Kul Bill / You Gave (₹)',
+    'Kul Jama / You Got (₹)',
+    'Lena Hai / Total Baki (₹)',
+    'Advance Credit (₹)',
+  ];
+  const sumRows: (string | number)[][] = [
+    [schoolName.toUpperCase()],
+    [`KHATABOOK CLASS-WISE SUMMARY (${scopeLabel})  |  Date: ${fmtDateShortOrDash(new Date().toISOString().slice(0, 10))}`],
+    [],
+    sumHeaders,
+  ];
+  let tBill = 0;
+  let tPaid = 0;
+  let tDue = 0;
+  let tAdv = 0;
+  sortedClasses.forEach((cls, idx) => {
+    const list = grouped.get(cls) ?? [];
+    const bill = Math.round(list.reduce((s, r) => s + r.totalBilled, 0));
+    const paid = Math.round(list.reduce((s, r) => s + r.totalPaid, 0));
+    const due = Math.round(list.reduce((s, r) => s + r.balanceDue, 0));
+    const adv = Math.round(list.reduce((s, r) => s + r.advanceCredit, 0));
+    tBill += bill;
+    tPaid += paid;
+    tDue += due;
+    tAdv += adv;
+    sumRows.push([idx + 1, cls, list.length, bill, paid, due, adv]);
+  });
+  sumRows.push(['', 'TOTAL', entries.length, tBill, tPaid, tDue, tAdv]);
+  const sumWs = XLSX.utils.aoa_to_sheet(sumRows);
+  sumWs['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: sumHeaders.length - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: sumHeaders.length - 1 } },
+  ];
+  sumWs['!cols'] = [
+    { wch: 6 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 19 },
+    { wch: 19 },
+    { wch: 20 },
+    { wch: 17 },
+  ];
+  XLSX.utils.book_append_sheet(wb, sumWs, sanitizeSheetName('Summary', usedNames));
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildSheet(entries, `All Students (${scopeLabel})`),
+    sanitizeSheetName('All Students', usedNames)
+  );
+  for (const cls of sortedClasses) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      buildSheet(grouped.get(cls) ?? [], `Class ${cls}`),
+      sanitizeSheetName(cls, usedNames)
+    );
+  }
+
+  const fileName = `Khatabook_${safeFilePart(scopeLabel)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  return { fileName, totalStudents: entries.length, classCount: sortedClasses.length };
+}
+
+export interface StudentKhataStatementRow {
+  date: string;
+  type: 'BILL' | 'JAMA';
+  particulars: string;
+  modeOrRef: string;
+  debit: number;
+  credit: number;
+  runningBalance: number;
+  note?: string;
+}
+
+export function exportStudentKhataStatementExcel(params: {
+  studentName: string;
+  className: string;
+  fatherName?: string;
+  phone?: string;
+  schoolName?: string;
+  rows: StudentKhataStatementRow[];
+  totalBilled: number;
+  totalPaid: number;
+  netBalance: number;
+}): { fileName: string } {
+  const {
+    studentName,
+    className,
+    fatherName = '',
+    phone = '',
+    schoolName = 'S.V.N. Gurukulam Residential School',
+    rows,
+    totalBilled,
+    totalPaid,
+    netBalance,
+  } = params;
+
+  const wb = XLSX.utils.book_new();
+  const headers = [
+    'SN',
+    'Date',
+    'Type',
+    'Details / Month',
+    'Mode / Ref',
+    'You Gave / Bill (₹)',
+    'You Got / Jama (₹)',
+    'Balance (₹)',
+    'Note',
+  ];
+  const netLabel =
+    netBalance > 0
+      ? `Baki (Due): ₹${Math.round(netBalance)}`
+      : netBalance < 0
+        ? `Advance Credit: ₹${Math.round(Math.abs(netBalance))}`
+        : 'Clear (₹0)';
+  const aoa: (string | number)[][] = [
+    [schoolName.toUpperCase()],
+    [`KHATABOOK STATEMENT — ${studentName} (${className}) | Father: ${fatherName || '—'} | Phone: ${phone || '—'}`],
+    [`Kul Bill: ₹${Math.round(totalBilled)} | Kul Jama: ₹${Math.round(totalPaid)} | Net: ${netLabel}`],
+    [],
+    headers,
+  ];
+  rows.forEach((r, idx) => {
+    const balTxt =
+      r.runningBalance > 0
+        ? `₹${Math.round(r.runningBalance)} Baki`
+        : r.runningBalance < 0
+          ? `₹${Math.round(Math.abs(r.runningBalance))} Adv`
+          : '₹0 Clear';
+    aoa.push([
+      idx + 1,
+      r.date ? fmtDateShortOrDash(r.date) : '',
+      r.type === 'BILL' ? 'Bill (You Gave)' : 'Jama (You Got)',
+      r.particulars || '',
+      r.modeOrRef || '',
+      r.debit > 0 ? Math.round(r.debit) : '',
+      r.credit > 0 ? Math.round(r.credit) : '',
+      balTxt,
+      r.note || '',
+    ]);
+  });
+  aoa.push(['', '', '', 'TOTAL', '', Math.round(totalBilled), Math.round(totalPaid), netLabel, '']);
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const lastCol = headers.length - 1;
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: lastCol } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: lastCol } },
+    { s: { r: 2, c: 0 }, e: { r: 2, c: lastCol } },
+  ];
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 13 },
+    { wch: 15 },
+    { wch: 28 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 28 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Khata Statement');
+  const fileName = `Khata_${safeFilePart(studentName)}_${safeFilePart(className)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  return { fileName };
+}
+
+

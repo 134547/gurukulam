@@ -63,9 +63,11 @@ import {
   PendingFeeReportView,
 } from './fees/FeeDashboardBillsReportsSettings';
 import { AutoMonthlySmsPanel } from './AutoMonthlySmsPanel';
+import { KhatabookView } from './fees/KhatabookView';
 
 export type SchoolFeeNavTab =
   | 'dashboard'
+  | 'khatabook'
   | 'generate-bills'
   | 'student-ledger'
   | 'all-bills'
@@ -107,6 +109,7 @@ export const FEE_NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'dashboard', label: 'Fee Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
+  { id: 'khatabook', label: 'Khatabook (All Students)', shortLabel: 'Khatabook', icon: BookOpen },
   { id: 'fee-settings', label: 'Fee Settings (Class Bills)', shortLabel: 'Fee Settings', icon: Settings },
   { id: 'generate-bills', label: 'Generate Fee Bills', shortLabel: 'Generate Bills', icon: FilePlus2 },
   { id: 'student-ledger', label: 'Student Fee Ledger', shortLabel: 'Student Ledger', icon: BookOpen },
@@ -124,6 +127,7 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
   students,
   classes,
   classFees,
+  studentFees,
   schoolFeeData,
   settings,
   onRefreshData,
@@ -528,6 +532,25 @@ export const FeesManagementSection: React.FC<FeesManagementSectionProps> = ({
                     setActiveTab('student-ledger');
                   }}
                   onOpenReceipt={(p) => setOpenReceipt(p)}
+                />
+              )}
+
+              {activeTab === 'khatabook' && (
+                <KhatabookView
+                  mode="school-portal"
+                  students={students}
+                  orderedClasses={orderedClasses}
+                  classFees={classFees}
+                  studentFees={studentFees}
+                  schoolFees={localFeeData}
+                  schoolName={settings.schoolName}
+                  session={localFeeData.settings.defaultSession || settings.defaultSession || '2026-27'}
+                  onDataUpdated={async () => {
+                    await reloadSchoolFees();
+                    await onRefreshData();
+                  }}
+                  onToast={(t, m) => showToast(t, m)}
+                  onOpenSchoolReceipt={(p) => setOpenReceipt(p)}
                 />
               )}
 
