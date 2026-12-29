@@ -7,7 +7,10 @@ import { startAutoMonthlySmsScheduler } from './src/server/autoSmsEngine.ts';
 import { isTursoConfigured } from './src/db/tursoMedia.ts';
 import { isImageKitConfigured } from './src/db/imagekitMedia.ts';
 import { ensureTursoDataTables } from './src/db/tursoTables.ts';
-import { ensureTeacherDocsTables } from './src/db/tursoTeacherDocs.ts';
+import {
+  ensureTeacherDocsTables,
+  isDedicatedTeacherDocsTursoConfigured,
+} from './src/db/tursoTeacherDocs.ts';
 import { syncStudentsAndAdmissionsToTurso } from './src/server/tursoMigrationService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -97,9 +100,6 @@ export class ErrorOverlay extends HTMLElement {}
         .then(async (ready) => {
           if (!ready) return;
           console.log('Turso primary tables (students, online_admissions, online_admission_config, media_assets) and 10 v_ik_* views verified.');
-          await ensureTeacherDocsTables().catch((err) => {
-            console.warn('Turso teacher_documents init warning:', err instanceof Error ? err.message : err);
-          });
           const res = await syncStudentsAndAdmissionsToTurso('Startup Auto-Sync');
           if (res.errorCount > 0) {
             console.warn(
@@ -113,6 +113,19 @@ export class ErrorOverlay extends HTMLElement {}
         })
         .catch((err) => {
           console.error('Turso startup table sync warning:', err instanceof Error ? err.message : err);
+        });
+    }
+    if (isDedicatedTeacherDocsTursoConfigured() || isTursoConfigured()) {
+      ensureTeacherDocsTables()
+        .then(() => {
+          console.log(
+            isDedicatedTeacherDocsTursoConfigured()
+              ? 'Dedicated Teacher Docs Turso database tables verified.'
+              : 'Teacher Docs tables verified on primary Turso database.'
+          );
+        })
+        .catch((err) => {
+          console.warn('Turso teacher_documents init warning:', err instanceof Error ? err.message : err);
         });
     }
   });

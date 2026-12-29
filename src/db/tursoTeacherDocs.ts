@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { createClient, type Client } from '@libsql/client';
 import { getTursoClient, isTursoConfigured } from './tursoMedia.ts';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient.ts';
 import {
@@ -16,8 +17,68 @@ const SUPABASE_DOCS_META_PATH = 'teacher-docs/metadata.json';
 const SUPABASE_QUALS_PATH = 'teacher-docs/qualifications.json';
 const SUPABASE_FILE_PREFIX = 'teacher-docs/files/';
 
-let schemaEnsured = false;
+let cachedDedicatedClient: Client | null = null;
+let cachedDedicatedKey = '';
+let schemaEnsuredForKey = '';
 let supabaseQueue: Promise<unknown> = Promise.resolve();
+
+function cleanEnvSecret(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function getTeacherDocsTursoConfig(): {
+  url: string;
+  authToken: string;
+  configured: boolean;
+} {
+  const url = cleanEnvSecret(process.env.TEACHER_DOCS_TURSO_DATABASE_URL);
+  const authToken = cleanEnvSecret(process.env.TEACHER_DOCS_TURSO_AUTH_TOKEN);
+  const validUrl =
+    url.startsWith('libsql://') || url.startsWith('https://') || url.startsWith('http://');
+  return {
+    url,
+    authToken,
+    configured: Boolean(validUrl && (authToken || url.startsWith('http://127.0.0.1'))),
+  };
+}
+
+export function isDedicatedTeacherDocsTursoConfigured(): boolean {
+  return getTeacherDocsTursoConfig().configured;
+}
+
+function getDedicatedTeacherDocsTursoClient(): Client | null {
+  const cfg = getTeacherDocsTursoConfig();
+  if (!cfg.configured) return null;
+  const key = `${cfg.url}::${cfg.authToken.slice(0, 8)}`;
+  if (!cachedDedicatedClient || cachedDedicatedKey !== key) {
+    cachedDedicatedClient = createClient({
+      url: cfg.url,
+      authToken: cfg.authToken || undefined,
+    });
+    cachedDedicatedKey = key;
+    schemaEnsuredForKey = '';
+  }
+  return cachedDedicatedClient;
+}
+
+function getActiveDocsTursoClient(): { client: Client; key: string } | null {
+  const dedicated = getDedicatedTeacherDocsTursoClient();
+  if (dedicated) {
+    return { client: dedicated, key: `dedicated:${cachedDedicatedKey}` };
+  }
+  if (isTursoConfigured()) {
+    const primary = getTursoClient();
+    if (primary) return { client: primary, key: 'primary' };
+  }
+  return null;
+}
 
 function enqueueSupabase<T>(task: () => Promise<T>): Promise<T> {
   const next = supabaseQueue.then(task, task);
@@ -25,7 +86,8 @@ function enqueueSupabase<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-export function getTeacherDocsStorageBackend(): 'turso' | 'supabase' | 'none' {
+export function getTeacherDocsStorageBackend(): 'teacher_docs_turso' | 'turso' | 'supabase' | 'none' {
+  if (isDedicatedTeacherDocsTursoConfigured()) return 'teacher_docs_turso';
   if (isTursoConfigured()) return 'turso';
   if (isSupabaseConfigured()) return 'supabase';
   return 'none';
@@ -36,9 +98,10 @@ export function isTeacherDocsStorageReady(): boolean {
 }
 
 export async function ensureTeacherDocsTables(): Promise<void> {
-  if (schemaEnsured) return;
-  const client = getTursoClient();
-  if (!client) return;
+  const active = getActiveDocsTursoClient();
+  if (!active) return;
+  if (schemaEnsuredForKey === active.key) return;
+  const { client, key } = active;
   try {
     await client.batch(
       [
@@ -89,9 +152,9 @@ export async function ensureTeacherDocsTables(): Promise<void> {
       ],
       'write'
     );
-    schemaEnsured = true;
+    schemaEnsuredForKey = key;
   } catch (err) {
-    schemaEnsured = false;
+    schemaEnsuredForKey = '';
     throw err;
   }
 }
@@ -198,7 +261,7 @@ async function listQualsSupabase(): Promise<Record<string, TeacherQualificationP
 export async function listTeacherDocumentsFromTurso(opts?: {
   teacherId?: string;
 }): Promise<TeacherDocumentRecord[]> {
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -234,7 +297,7 @@ export async function listTeacherDocumentsFromTurso(opts?: {
       });
       return res.rows.map((r) => rowToDocRecord(r as unknown as Record<string, unknown>));
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       console.warn('Turso listTeacherDocuments warning:', err instanceof Error ? err.message : err);
       if (!isSupabaseConfigured()) throw err;
     }
@@ -248,7 +311,7 @@ export async function listTeacherDocumentsFromTurso(opts?: {
 export async function getTeacherDocumentMetaFromTurso(
   id: string
 ): Promise<TeacherDocumentRecord | null> {
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -269,7 +332,7 @@ export async function getTeacherDocumentMetaFromTurso(
       }
       if (!isSupabaseConfigured()) return null;
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       if (!isSupabaseConfigured()) throw err;
     }
   }
@@ -283,7 +346,7 @@ export async function getTeacherDocumentMetaFromTurso(
 export async function getTeacherDocumentWithFileFromTurso(
   id: string
 ): Promise<(TeacherDocumentRecord & { fileData: string }) | null> {
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -308,7 +371,7 @@ export async function getTeacherDocumentWithFileFromTurso(
       }
       if (!isSupabaseConfigured()) return null;
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       if (!isSupabaseConfigured()) throw err;
     }
   }
@@ -330,7 +393,7 @@ export async function insertTeacherDocumentInTurso(
   record: TeacherDocumentRecord & { fileData: string }
 ): Promise<TeacherDocumentRecord> {
   const { fileData, ...meta } = record;
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -367,7 +430,7 @@ export async function insertTeacherDocumentInTurso(
       });
       return meta;
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       console.warn('Turso insertTeacherDocument fallback:', err instanceof Error ? err.message : err);
       if (!isSupabaseConfigured()) throw err;
     }
@@ -393,7 +456,7 @@ export async function setTeacherDocumentVerifiedInTurso(
   verifiedBy: string
 ): Promise<TeacherDocumentRecord | null> {
   const nowIso = new Date().toISOString();
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -410,7 +473,7 @@ export async function setTeacherDocumentVerifiedInTurso(
       }
       if (!isSupabaseConfigured()) return null;
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       if (!isSupabaseConfigured()) throw err;
     }
   }
@@ -439,7 +502,7 @@ export async function setTeacherDocumentVerifiedInTurso(
 
 export async function softDeleteTeacherDocumentInTurso(id: string): Promise<boolean> {
   const nowIso = new Date().toISOString();
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -450,7 +513,7 @@ export async function softDeleteTeacherDocumentInTurso(id: string): Promise<bool
       if (Number(res.rowsAffected || 0) > 0) return true;
       if (!isSupabaseConfigured()) return false;
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       if (!isSupabaseConfigured()) throw err;
     }
   }
@@ -479,7 +542,7 @@ export async function softDeleteTeacherDocumentInTurso(id: string): Promise<bool
 export async function listTeacherQualificationsFromTurso(): Promise<
   Record<string, TeacherQualificationProfile>
 > {
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -499,7 +562,7 @@ export async function listTeacherQualificationsFromTurso(): Promise<
       }
       return map;
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       console.warn('Turso listTeacherQualifications warning:', err instanceof Error ? err.message : err);
       if (!isSupabaseConfigured()) throw err;
     }
@@ -513,7 +576,7 @@ export async function listTeacherQualificationsFromTurso(): Promise<
 export async function upsertTeacherQualificationInTurso(
   profile: TeacherQualificationProfile
 ): Promise<TeacherQualificationProfile> {
-  const client = isTursoConfigured() ? getTursoClient() : null;
+  const client = getActiveDocsTursoClient()?.client || null;
   if (client) {
     try {
       await ensureTeacherDocsTables();
@@ -554,7 +617,7 @@ export async function upsertTeacherQualificationInTurso(
       });
       return profile;
     } catch (err) {
-      schemaEnsured = false;
+      schemaEnsuredForKey = '';
       console.warn('Turso upsertTeacherQualification fallback:', err instanceof Error ? err.message : err);
       if (!isSupabaseConfigured()) throw err;
     }

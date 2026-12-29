@@ -211,6 +211,7 @@ import { registerVideoRoutes } from './videoRoutes.ts';
 import { registerStudentAuthRoutes } from './studentAuthRoutes.ts';
 import { registerTeacherDocsRoutes } from './teacherDocsRoutes.ts';
 import { registerModulePermissionsRoutes } from './modulePermissionsRoutes.ts';
+import { isDedicatedTeacherDocsTursoConfigured } from '../db/tursoTeacherDocs.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -666,6 +667,7 @@ app.get('/api/health', (_req, res) => {
     uptimeSec: Math.round(process.uptime()),
     dbConfigured: isSupabaseConfigured(),
     tursoConfigured: isTursoConfigured(),
+    teacherDocsTursoConfigured: isDedicatedTeacherDocsTursoConfigured(),
     imagekitConfigured: isImageKitConfigured(),
     encryptionConfigured: isEncryptionConfigured(),
     timestamp: new Date().toISOString(),
@@ -5138,6 +5140,8 @@ app.get('/api/storage/status', requireAuth, requireSuperAdmin, async (_req, res)
       supabaseServiceRoleKey: hasEnv('SUPABASE_SERVICE_ROLE_KEY') || hasEnv('SUPABASE_SECRET_KEY'),
       tursoDatabaseUrl: hasEnv('TURSO_DATABASE_URL'),
       tursoAuthToken: hasEnv('TURSO_AUTH_TOKEN'),
+      teacherDocsTursoDatabaseUrl: hasEnv('TEACHER_DOCS_TURSO_DATABASE_URL'),
+      teacherDocsTursoAuthToken: hasEnv('TEACHER_DOCS_TURSO_AUTH_TOKEN'),
       imagekitPublicKey: hasEnv('IMAGEKIT_PUBLIC_KEY'),
       imagekitPrivateKey: hasEnv('IMAGEKIT_PRIVATE_KEY'),
       imagekitUrlEndpoint: hasEnv('IMAGEKIT_URL_ENDPOINT'),
