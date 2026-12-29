@@ -207,6 +207,7 @@ import {
 } from '../types/biometricAndTests.ts';
 import { registerImageManagementRoutes } from './imageManagementRoutes.ts';
 import { registerVideoRoutes } from './videoRoutes.ts';
+import { registerStudentAuthRoutes } from './studentAuthRoutes.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -229,7 +230,7 @@ interface TokenPayload {
   jti?: string;
   role: UserRole;
   username: string;
-  accountType?: 'primary_super_admin' | 'staff' | 'class_admin' | 'fee_controller';
+  accountType?: 'primary_super_admin' | 'staff' | 'class_admin' | 'fee_controller' | 'student';
   loginMode?: 'school' | 'fee';
   exp: number;
 }
@@ -291,6 +292,7 @@ const LEGACY_CLASS_ADMIN_PERMISSIONS: PermissionKey[] = [
 ];
 
 async function resolveUserFromToken(tokenPayload: TokenPayload): Promise<AuthUser | null> {
+  if (tokenPayload.accountType === 'student') return null;
   if (tokenPayload.accountType === 'staff' || tokenPayload.accountType === 'fee_controller') {
     let staff = await getStaffById(tokenPayload.sub);
     if (!staff && tokenPayload.accountType === 'fee_controller') {
@@ -5020,6 +5022,33 @@ registerVideoRoutes(app, {
   requireAuth,
   appendActivityLog,
   sendRouteError,
+});
+
+registerStudentAuthRoutes(app, {
+  requireAuth,
+  appendActivityLog,
+  sendRouteError,
+  signStudentToken: (studentId, username) =>
+    signToken({
+      sub: studentId,
+      role: 'class_admin',
+      username,
+      accountType: 'student',
+    }),
+  verifyStudentToken: (token) => {
+    const parsed = verifyToken(token);
+    if (!parsed || parsed.accountType !== 'student') return null;
+    return {
+      sub: parsed.sub,
+      jti: parsed.jti,
+      username: parsed.username,
+      exp: parsed.exp,
+      accountType: 'student',
+    };
+  },
+  persistImageToTurso: (rawDataUrl, opts) => persistImageToTurso(rawDataUrl, opts),
+  parseImageDataUrl,
+  isAllowedMediaUrl,
 });
 
 // ---------- IMAGEKIT + TURSO DATA STORAGE ROUTES ----------

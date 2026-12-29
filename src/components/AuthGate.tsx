@@ -5,6 +5,7 @@ import {
   BookOpen,
   Eye,
   EyeOff,
+  GraduationCap,
   IndianRupee,
   KeyRound,
   Lock,
@@ -12,6 +13,8 @@ import {
   User,
 } from 'lucide-react';
 import { AuthUser, SCHOOL_EMBLEM_URL } from '../types/school';
+import type { StudentAuthUser } from '../types/studentAuth';
+import { loginStudentApi } from '../services/studentPortalApiClient';
 import {
   AuthStatusResponse,
   fetchAuthStatus,
@@ -23,12 +26,14 @@ import { WhatsAppActionLink } from './WhatsAppActionLink';
 
 interface AuthGateProps {
   onAuthenticated: (user: AuthUser) => void;
+  onStudentAuthenticated?: (payload: { token: string; student: StudentAuthUser }) => void;
   onBackToHome?: () => void;
-  initialLoginMode?: 'school' | 'fee';
+  initialLoginMode?: 'school' | 'fee' | 'student';
 }
 
 export const AuthGate: React.FC<AuthGateProps> = ({
   onAuthenticated,
+  onStudentAuthenticated,
   onBackToHome,
   initialLoginMode = 'school',
 }) => {
@@ -36,7 +41,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  const [loginMode, setLoginMode] = useState<'school' | 'fee'>(initialLoginMode);
+  const [loginMode, setLoginMode] = useState<'school' | 'fee' | 'student'>(initialLoginMode);
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('Shamshad Ansari');
   const [password, setPassword] = useState('');
@@ -78,7 +83,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
   const isSetupMode = Boolean(status?.needsSuperAdminSetup) && loginMode === 'school';
 
-  const handleSwitchMode = (nextMode: 'school' | 'fee') => {
+  const handleSwitchMode = (nextMode: 'school' | 'fee' | 'student') => {
     setLoginMode(nextMode);
     setError(null);
     setPassword('');
@@ -126,11 +131,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     }
     setSubmitting(true);
     try {
-      const res =
-        loginMode === 'fee'
-          ? await loginToFeePortal({ username: username.trim(), password })
-          : await loginWithPassword({ username: username.trim(), password });
-      onAuthenticated(res.user);
+      if (loginMode === 'student') {
+        const res = await loginStudentApi({ username: username.trim(), password });
+        onStudentAuthenticated?.(res);
+      } else {
+        const res =
+          loginMode === 'fee'
+            ? await loginToFeePortal({ username: username.trim(), password })
+            : await loginWithPassword({ username: username.trim(), password });
+        onAuthenticated(res.user);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid username or password.');
     } finally {
@@ -160,7 +170,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           className={`relative px-6 pt-12 pb-7 text-center text-white ${
             loginMode === 'fee'
               ? 'bg-gradient-to-br from-[#0f2042] via-[#0b245b] to-[#064e3b]'
-              : 'sibaq-hero-pattern'
+              : loginMode === 'student'
+                ? 'bg-gradient-to-br from-[#0b245b] via-[#173b82] to-[#1d4ed8]'
+                : 'sibaq-hero-pattern'
           }`}
         >
           <div className="absolute top-0 left-1/2 -translate-x-1/2">
@@ -169,13 +181,19 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 ? 'Admin Setup'
                 : loginMode === 'fee'
                   ? 'Fee Dashboard Login'
-                  : 'Portal Login'}
+                  : loginMode === 'student'
+                    ? 'Student Login'
+                    : 'Portal Login'}
             </div>
           </div>
 
           <div
             className={`w-20 h-20 mx-auto mb-3 rounded-full bg-white p-1 border-2 flex items-center justify-center overflow-hidden shadow-md ${
-              loginMode === 'fee' ? 'border-emerald-400' : 'border-[#e5a91f]'
+              loginMode === 'fee'
+                ? 'border-emerald-400'
+                : loginMode === 'student'
+                  ? 'border-amber-300'
+                  : 'border-[#e5a91f]'
             }`}
           >
             {!emblemErr ? (
@@ -198,7 +216,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               ? 'One-Time Super Admin Account Setup'
               : loginMode === 'fee'
                 ? 'Dedicated Student-Wise Fee Control, Bills & Ledger Dashboard'
-                : 'President, Vice President, Director, Principal, Hostel & Staff Login'}
+                : loginMode === 'student'
+                  ? 'View My Results, Achievements, Attendance, Class Videos, Fees & Profile'
+                  : 'President, Vice President, Director, Principal, Hostel & Staff Login'}
           </p>
         </div>
 
@@ -218,33 +238,55 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Portal Mode Switcher: School Portal vs Standalone Fee Dashboard */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white border border-stone-200 shadow-2xs">
+              {/* Portal Mode Switcher: School Portal vs Fee Dashboard vs Student */}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-white border border-stone-200 shadow-2xs">
                 <button
                   type="button"
                   onClick={() => handleSwitchMode('school')}
-                  className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1 min-h-[42px] px-2 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     loginMode === 'school'
                       ? 'bg-[#0b245b] text-white shadow-xs'
                       : 'text-stone-600 hover:text-[#0f1b33]'
                   }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  School Portal
+                  School
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSwitchMode('fee')}
-                  className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1 min-h-[42px] px-2 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     loginMode === 'fee'
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-stone-600 hover:text-emerald-700'
                   }`}
                 >
                   <IndianRupee className="w-3.5 h-3.5 shrink-0" />
-                  Fee Dashboard
+                  Fees
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('student')}
+                  className={`inline-flex items-center justify-center gap-1 min-h-[42px] px-2 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    loginMode === 'student'
+                      ? 'bg-[#1d4ed8] text-white shadow-xs'
+                      : 'text-stone-600 hover:text-[#1d4ed8]'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                  Student
                 </button>
               </div>
+
+              {loginMode === 'student' && (
+                <div className="p-3 rounded-2xl bg-blue-50/90 border border-blue-200 text-[11px] text-[#0b245b] leading-relaxed">
+                  <strong className="font-bold">Student Login Hint:</strong> Username ={' '}
+                  <span className="font-mono font-bold">apna naam</span> (e.g.{' '}
+                  <code className="font-mono font-bold">rahulkumar</code>). Default password ={' '}
+                  <span className="font-bold">naam ke pehle 4 letter + admission no ke pehle 2 digit</span>{' '}
+                  (e.g. <code className="font-mono font-bold">rahu56</code>). Bhool gaye to apni Class Teacher se poochhein.
+                </div>
+              )}
 
               {isSetupMode && (
                 <div className="p-3.5 rounded-2xl bg-[#fff8e6] border border-[#e5a91f] text-xs text-[#0f1b33] space-y-1">
@@ -287,7 +329,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     maxLength={50}
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Enter username"
+                    placeholder={
+                      loginMode === 'student' ? 'Enter student name (e.g. rahulkumar)' : 'Enter username'
+                    }
                     className="w-full h-11 pl-10 pr-3.5 text-sm bg-white border border-stone-300 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
                   />
                 </div>
@@ -353,7 +397,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 className={`w-full h-12 px-5 rounded-full text-white text-sm font-extrabold transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2.5 ${
                   loginMode === 'fee'
                     ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : 'bg-[#0b245b] hover:bg-[#081b45]'
+                    : loginMode === 'student'
+                      ? 'bg-[#1d4ed8] hover:bg-[#1e40af]'
+                      : 'bg-[#0b245b] hover:bg-[#081b45]'
                 }`}
               >
                 <span>
@@ -365,7 +411,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       ? 'Activate Super Admin & Enter Portal'
                       : loginMode === 'fee'
                         ? 'Enter Fee Control Dashboard'
-                        : 'Sign In to Portal'}
+                        : loginMode === 'student'
+                          ? 'Enter My Student Dashboard'
+                          : 'Sign In to Portal'}
                 </span>
                 {!submitting && (
                   <span className="w-6 h-6 rounded-full bg-[#e5a91f] text-[#0f1b33] flex items-center justify-center">

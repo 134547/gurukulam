@@ -33,6 +33,7 @@ export type NavTab =
   | 'online-admissions'
   | 'videos'
   | 'profiles'
+  | 'student-users'
   | 'settings'
   | 'profile';
 

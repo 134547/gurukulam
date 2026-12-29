@@ -107,6 +107,9 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { WhatsAppActionLink } from './components/WhatsAppActionLink';
 import { SchoolVideosView } from './components/videos/SchoolVideosView';
 import { ProfilesDirectoryView } from './components/profiles/ProfilesDirectoryView';
+import { StudentPortalWorkspace } from './components/student/StudentPortalWorkspace';
+import { StudentUsersView } from './components/student/StudentUsersView';
+import type { StudentAuthUser } from './types/studentAuth';
 import { initGoogleDriveAuth } from './services/googleDriveService';
 import type { SettingsModuleKey } from './types/portalSettings';
 import {
@@ -191,6 +194,15 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
         'manage_exams',
         'manage_hostel',
       ]),
+  },
+  {
+    id: 'student-users',
+    label: 'User',
+    icon: KeyRound,
+    canAccess: (u) =>
+      isUserSuper(u) ||
+      u.role === 'class_admin' ||
+      hasAnyPermission(u, ['manage_students', 'manage_school']),
   },
   {
     id: 'staff-attendance',
@@ -383,7 +395,11 @@ function SchoolPortalApp() {
       return null;
     }
   });
-  const [loginModeTarget, setLoginModeTarget] = useState<'school' | 'fee'>('school');
+  const [loginModeTarget, setLoginModeTarget] = useState<'school' | 'fee' | 'student'>('school');
+  const [studentSession, setStudentSession] = useState<{
+    token: string;
+    student: StudentAuthUser;
+  } | null>(null);
   const [inFeeWorkspace, setInFeeWorkspace] = useState(false);
   const [data, setData] = useState<SchoolBootstrapData | null>(null);
   const [loadingData, setLoadingData] = useState(false);
@@ -470,6 +486,21 @@ function SchoolPortalApp() {
     }
   };
 
+  if (studentSession && !authUser) {
+    return (
+      <StudentPortalWorkspace
+        student={studentSession.student}
+        onStudentUpdated={(nextStudent) =>
+          setStudentSession((prev) => (prev ? { ...prev, student: nextStudent } : null))
+        }
+        onLogout={() => {
+          setStudentSession(null);
+          setShowLogin(false);
+        }}
+      />
+    );
+  }
+
   if (!authUser) {
     if (legalTabView) {
       return (
@@ -518,10 +549,16 @@ function SchoolPortalApp() {
         initialLoginMode={loginModeTarget}
         onBackToHome={() => setShowLogin(false)}
         onAuthenticated={(user) => {
+          setStudentSession(null);
           setAuthUser(user);
           setShowLogin(false);
           setInFeeWorkspace(user.accountType === 'fee_controller' || user.loginMode === 'fee');
           setActiveTab('dashboard');
+        }}
+        onStudentAuthenticated={(payload) => {
+          setAuthUser(null);
+          setStudentSession(payload);
+          setShowLogin(false);
         }}
       />
     );
@@ -1208,6 +1245,8 @@ function SchoolPortalApp() {
               onRefreshData={refreshData}
             />
           )}
+
+          {activeTab === 'student-users' && <StudentUsersView currentUser={authUser} />}
 
           {activeTab === 'profiles' && (
             <ProfilesDirectoryView
