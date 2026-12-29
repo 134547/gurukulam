@@ -224,7 +224,12 @@ export async function persistImageToTurso(
   if (isImageKitUrl(trimmed) || isTursoMediaUrl(trimmed)) return trimmed;
 
   const parsed = parseImageDataUrl(trimmed);
-  if (!parsed) return '';
+  if (!parsed) {
+    if (trimmed.startsWith('data:')) {
+      throw new Error('Invalid image format or file exceeds 5 MB limit.');
+    }
+    return '';
+  }
 
   if (!isImageKitConfigured()) {
     throw new Error(

@@ -593,10 +593,14 @@ function canonicalSubjectKey(name: string): string {
 }
 
 function parseImageDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
-  const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  const trimmed = String(dataUrl || '').trim();
+  const match = trimmed.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
   if (!match) return null;
-  const mimeType = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
-  return { mimeType, data: match[2] };
+  const rawMime = match[1].toLowerCase();
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  const cleanData = match[2].replace(/\s+/g, '');
+  if (!cleanData) return null;
+  return { mimeType, data: cleanData };
 }
 
 function safeDecodeUriComponent(value: string): string {
@@ -613,16 +617,54 @@ function sendRouteError(res: Response, label: string, err: unknown): void {
     res.status(503).json({ error: err.message });
     return;
   }
-  const errObj = err as { status?: number; statusCode?: number; message?: string } | null;
+  const errObj = err as { status?: number; statusCode?: number; message?: string; name?: string } | null;
   const msg = String(errObj?.message || '');
   const status = Number(errObj?.status || errObj?.statusCode || 0);
-  if (status === 413 || /payload too large|entity\.too\.large|exceeded the maximum allowed size/i.test(msg)) {
+  if (status === 413 || /payload too large|entity\.too\.large|exceeded the maximum allowed size|SQLITE_TOOBIG|too big/i.test(msg)) {
     res.status(413).json({
       error: 'Uploaded file or data exceeds the maximum allowed size. Please upload a smaller file.',
     });
     return;
   }
   console.error(`Route error (${label}):`, err);
+  if (/Invalid image format|exceeds 5 MB|A valid HTTPS or \/api\/media\/ image URL/i.test(msg)) {
+    res.status(400).json({ error: msg.slice(0, 220) });
+    return;
+  }
+  if (/ImageKit is not configured/i.test(msg)) {
+    res.status(503).json({ error: msg.slice(0, 260) });
+    return;
+  }
+  if (/ImageKit authentication failed/i.test(msg)) {
+    res.status(502).json({ error: msg.slice(0, 260) });
+    return;
+  }
+  if (/ImageKit upload/i.test(msg)) {
+    res.status(502).json({ error: msg.slice(0, 260) });
+    return;
+  }
+  if (/timed out|AbortError|TimeoutError|ETIMEDOUT/i.test(msg) || /TimeoutError|AbortError/i.test(String(errObj?.name || ''))) {
+    res.status(504).json({ error: 'Upload or database request timed out. Please try a smaller file or retry.' });
+    return;
+  }
+  if (/Turso|libsql|HRANA|SERVER_ERROR|SQLITE_/i.test(msg)) {
+    if (/401|403|unauthorized|forbidden|invalid token|jwt/i.test(msg)) {
+      res.status(502).json({
+        error: 'Turso database authentication failed. Please check TURSO_AUTH_TOKEN / TEACHER_DOCS_TURSO_AUTH_TOKEN in Settings -> Secrets.',
+      });
+      return;
+    }
+    res.status(502).json({
+      error: 'Turso database error while saving data. Please check Turso connection/limits and retry.',
+    });
+    return;
+  }
+  if (/fetch failed|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(msg)) {
+    res.status(502).json({
+      error: 'Network error while connecting to cloud storage/database. Please try again.',
+    });
+    return;
+  }
   res.status(500).json({
     error: /supabase|database|storage|bucket/i.test(msg)
       ? 'Database or storage request failed. Please try again in a moment.'
@@ -1348,12 +1390,12 @@ app.put('/api/auth/profile-photo', requireAuth, async (req: AuthedRequest, res) 
     if (rawPhoto !== '') {
       const isExistingMediaUrl = isAllowedMediaUrl(rawPhoto);
       if (!isExistingMediaUrl) {
-        if (rawPhoto.length > 450_000) {
-          res.status(400).json({ error: 'Profile image is too large. Please choose a smaller photo.' });
+        if (rawPhoto.length > 3_500_000) {
+          res.status(400).json({ error: 'Profile image is too large. Please choose a smaller photo (under 2.5 MB).' });
           return;
         }
-        if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawPhoto)) {
-          res.status(400).json({ error: 'Invalid image format. Please upload a JPG, PNG, or WebP photo.' });
+        if (!parseImageDataUrl(rawPhoto)) {
+          res.status(400).json({ error: 'Invalid image format. Please upload a JPG, PNG, WebP, or GIF photo.' });
           return;
         }
       }

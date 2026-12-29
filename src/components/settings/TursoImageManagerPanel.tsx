@@ -74,6 +74,57 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
+async function prepareImageForUpload(file: File, maxDim = 1800, quality = 0.85): Promise<string> {
+  const isGif = file.type.toLowerCase() === 'image/gif' || /\.gif$/i.test(file.name);
+  if (isGif || file.size < 350 * 1024) {
+    return fileToDataUrl(file);
+  }
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+        if (!srcW || !srcH) {
+          URL.revokeObjectURL(objectUrl);
+          void fileToDataUrl(file).then(resolve);
+          return;
+        }
+        const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+        const outW = Math.max(1, Math.round(srcW * scale));
+        const outH = Math.max(1, Math.round(srcH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          void fileToDataUrl(file).then(resolve);
+          return;
+        }
+        const outMime = file.type.toLowerCase() === 'image/png' ? 'image/png' : 'image/jpeg';
+        if (outMime === 'image/jpeg') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, outW, outH);
+        }
+        ctx.drawImage(img, 0, 0, outW, outH);
+        const compressed = canvas.toDataURL(outMime, quality);
+        URL.revokeObjectURL(objectUrl);
+        resolve(compressed.length > 0 ? compressed : '');
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        void fileToDataUrl(file).then(resolve);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      void fileToDataUrl(file).then(resolve);
+    };
+    img.src = objectUrl;
+  });
+}
+
 const SafeThumb: React.FC<{ src: string; alt: string; className?: string }> = ({ src, alt, className }) => {
   const [broken, setBroken] = useState(false);
   if (broken || !isSafeHttpOrRelativeImageUrl(src)) {
@@ -226,21 +277,33 @@ export const TursoImageManagerPanel: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    if (!/^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type)) {
+    const isValidType =
+      /^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type) ||
+      (!file.type && /\.(jpe?g|png|webp|gif)$/i.test(file.name));
+    if (!isValidType) {
       setError('Please select a JPG, PNG, WebP, or GIF image.');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Image size must be 5 MB or less.');
+    if (file.size > 12 * 1024 * 1024) {
+      setError('Image size must be 12 MB or less.');
       return;
     }
-    const dataUrl = await fileToDataUrl(file);
-    setUploadPreview(dataUrl);
-    setUploadForm((p) => ({
-      ...p,
-      fileName: file.name,
-      altText: p.altText || file.name.replace(/\.[^.]+$/, ''),
-    }));
+    try {
+      const dataUrl = await prepareImageForUpload(file);
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+        setError('Could not read the selected image file. Please try another photo.');
+        return;
+      }
+      setError(null);
+      setUploadPreview(dataUrl);
+      setUploadForm((p) => ({
+        ...p,
+        fileName: file.name,
+        altText: p.altText || file.name.replace(/\.[^.]+$/, ''),
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to prepare image for upload.');
+    }
   };
 
   const handleUploadSubmit = async (e: React.FormEvent) => {

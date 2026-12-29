@@ -20,10 +20,21 @@ export interface ImageKitConfig {
   configured: boolean;
 }
 
+function cleanEnvSecret(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 export function getImageKitConfig(): ImageKitConfig {
-  const publicKey = (process.env.IMAGEKIT_PUBLIC_KEY || '').trim();
-  const privateKey = (process.env.IMAGEKIT_PRIVATE_KEY || '').trim();
-  const urlEndpoint = (process.env.IMAGEKIT_URL_ENDPOINT || '').trim().replace(/\/+$/, '');
+  const publicKey = cleanEnvSecret(process.env.IMAGEKIT_PUBLIC_KEY);
+  const privateKey = cleanEnvSecret(process.env.IMAGEKIT_PRIVATE_KEY);
+  const urlEndpoint = cleanEnvSecret(process.env.IMAGEKIT_URL_ENDPOINT).replace(/\/+$/, '');
   const validEndpoint = urlEndpoint.startsWith('https://');
   return {
     publicKey,
@@ -50,13 +61,20 @@ export function isImageKitUrl(value: unknown): boolean {
     if (parsed.protocol !== 'https:') return false;
     const cfg = getImageKitConfig();
     if (cfg.urlEndpoint) {
-      const expected = new URL(cfg.urlEndpoint);
-      if (parsed.origin === expected.origin && parsed.pathname.startsWith(expected.pathname.replace(/\/+$/, '') + '/')) {
-        return true;
+      try {
+        const expected = new URL(cfg.urlEndpoint);
+        if (parsed.origin === expected.origin && parsed.pathname.length > 1) {
+          return true;
+        }
+      } catch {
+        // fall through to ik.imagekit.io check
       }
     }
-    // Also recognize valid ik.imagekit.io URLs if endpoint env changed or was not set yet
-    return parsed.hostname === 'ik.imagekit.io' && parsed.pathname.length > 4;
+    // Also recognize valid ik.imagekit.io URLs if endpoint env changed or uses custom path
+    return (
+      (parsed.hostname === 'ik.imagekit.io' || parsed.hostname.endsWith('.imagekit.io')) &&
+      parsed.pathname.length > 4
+    );
   } catch {
     return false;
   }
@@ -139,8 +157,10 @@ export async function uploadImageToImageKitWithMetadata(
       .slice(0, 40) || safeCat;
   const finalName = `${safeBase}_${randId}.${parsed.ext}`;
 
+  const fileBuffer = Buffer.from(parsed.base64, 'base64');
+  const fileBlob = new Blob([fileBuffer], { type: parsed.mimeType });
   const form = new FormData();
-  form.append('file', `data:${parsed.mimeType};base64,${parsed.base64}`);
+  form.append('file', fileBlob, finalName);
   form.append('fileName', finalName);
   form.append('folder', `/svn-gurukulam/${safeCat}`);
   form.append('useUniqueFileName', 'true');
@@ -148,18 +168,41 @@ export async function uploadImageToImageKitWithMetadata(
   form.append('isPrivateFile', 'false');
   form.append('tags', `${safeCat}${options.isPrivate ? ',sensitive' : ''}`);
 
-  const response = await fetch(IMAGEKIT_UPLOAD_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: buildBasicAuthHeader(cfg.privateKey),
-    },
-    body: form,
-    signal: AbortSignal.timeout(20000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(IMAGEKIT_UPLOAD_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: buildBasicAuthHeader(cfg.privateKey),
+      },
+      body: form,
+      signal: AbortSignal.timeout(25000),
+    });
+  } catch (netErr) {
+    const msg = netErr instanceof Error ? netErr.message : 'Network error';
+    if (/timeout|abort/i.test(msg)) {
+      throw new Error('ImageKit upload timed out. Please try a smaller image or retry.');
+    }
+    throw new Error(`ImageKit upload network error: ${msg.slice(0, 140)}`);
+  }
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    throw new Error(`ImageKit upload failed (HTTP ${response.status}): ${errText.slice(0, 200)}`);
+    let apiMessage = '';
+    try {
+      const parsedErr = JSON.parse(errText) as { message?: string; error?: string };
+      apiMessage = String(parsedErr?.message || parsedErr?.error || '').trim();
+    } catch {
+      apiMessage = errText.replace(/\s+/g, ' ').trim();
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(
+        `ImageKit authentication failed (HTTP ${response.status}). Please verify IMAGEKIT_PRIVATE_KEY and IMAGEKIT_URL_ENDPOINT in Settings -> Secrets.`
+      );
+    }
+    throw new Error(
+      `ImageKit upload failed (HTTP ${response.status})${apiMessage ? `: ${apiMessage.slice(0, 160)}` : ''}`
+    );
   }
 
   const data = (await response.json()) as {

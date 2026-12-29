@@ -106,13 +106,14 @@ function countClassesList(raw: string, fallbackAssigned: string): number {
 function parseDocDataUrl(raw: unknown): { mimeType: string; base64: string; byteSize: number } | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > MAX_BASE64_LENGTH) return null;
-  const match = trimmed.match(/^data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)$/);
+  if (!trimmed || trimmed.length > MAX_BASE64_LENGTH + 40_000) return null;
+  const match = trimmed.match(/^data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=\s]+)$/);
   if (!match) return null;
   const mimeRaw = match[1].toLowerCase();
   const normalizedMime = mimeRaw === 'image/jpg' ? 'image/jpeg' : mimeRaw;
   if (!VALID_MIMES.has(normalizedMime)) return null;
-  const base64 = match[2];
+  const base64 = match[2].replace(/\s+/g, '');
+  if (!base64 || base64.length > MAX_BASE64_LENGTH) return null;
   const byteSize = Math.floor((base64.length * 3) / 4);
   if (byteSize <= 0 || byteSize > 2_700_000) return null;
   return { mimeType: normalizedMime, base64, byteSize };

@@ -165,21 +165,71 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const okMime = [
-      'application/pdf',
-      'image/jpeg',
-      'image/jpg',
-      'image/png',
-      'image/webp',
-    ].includes(file.type);
-    if (!okMime) {
+    const isPdf =
+      file.type === 'application/pdf' || (!file.type && /\.pdf$/i.test(file.name));
+    const isImage =
+      ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.type) ||
+      (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name));
+    if (!isPdf && !isImage) {
       setError('Only PDF, JPG, PNG, or WebP files are allowed.');
       return;
     }
-    if (file.size > 2_500_000) {
-      setError('Document file must be smaller than 2.5 MB.');
+    if (isPdf && file.size > 2_500_000) {
+      setError('PDF document must be smaller than 2.5 MB.');
       return;
     }
+    if (isImage && file.size > 10_000_000) {
+      setError('Image file must be smaller than 10 MB.');
+      return;
+    }
+
+    if (isImage) {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const srcW = img.naturalWidth || img.width;
+          const srcH = img.naturalHeight || img.height;
+          const maxDim = 1500;
+          const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(srcW * scale));
+          canvas.height = Math.max(1, Math.round(srcH * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas unavailable');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          let compressed = canvas.toDataURL('image/jpeg', 0.82);
+          if (compressed.length > 2_400_000) {
+            compressed = canvas.toDataURL('image/jpeg', 0.65);
+          }
+          setUploadDataUrl(compressed);
+          setUploadFileName(file.name.replace(/\.[^.]+$/, '') + '.jpg');
+          setError(null);
+        } catch {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            if (result) {
+              setUploadDataUrl(result);
+              setUploadFileName(file.name);
+              setError(null);
+            }
+          };
+          reader.readAsDataURL(file);
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        setError('Could not read the selected image file.');
+      };
+      img.src = objectUrl;
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : '';

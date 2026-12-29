@@ -303,7 +303,11 @@ export function registerImageManagementRoutes(
         return;
       }
       const body = req.body ?? {};
-      const dataUrl = String(body.dataUrl || '');
+      const dataUrl = String(body.dataUrl || '').trim();
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+        res.status(400).json({ error: 'Please select a valid JPG, PNG, WebP, or GIF image to upload.' });
+        return;
+      }
       const categoryId = sanitizeText(body.categoryId || 'cat_other_images', 64) || 'cat_other_images';
       if (isHostelScopedUser(user) && !HOSTEL_CATEGORY_IDS.has(categoryId)) {
         res.status(403).json({ error: 'Hostel-scoped accounts may only upload into Hostel, Documents, or Other Images categories.' });
@@ -348,12 +352,16 @@ export function registerImageManagementRoutes(
         'Uploaded Image',
         'Image Manager',
         `Uploaded "${saved.asset.originalFileName}" (${saved.asset.categoryName || categoryId}) to ImageKit & indexed in Turso.`
-      );
+      ).catch(() => {});
       res.status(201).json(saved);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (/Invalid image format|exceeds 5 MB/i.test(msg)) {
         res.status(400).json({ error: msg });
+        return;
+      }
+      if (/ImageKit/i.test(msg)) {
+        res.status(502).json({ error: msg.slice(0, 260) });
         return;
       }
       sendRouteError(res, 'POST /api/images/upload', err);

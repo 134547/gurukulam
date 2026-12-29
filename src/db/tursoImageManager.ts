@@ -372,7 +372,20 @@ export async function registerImageAssetInTurso(input: {
     });
   }
 
-  await client.batch(stmts, 'write');
+  try {
+    await client.batch(stmts, 'write');
+  } catch (batchErr) {
+    ready = false;
+    initPromise = null;
+    // Retry inserting the core image_assets record alone if optional log/usage caused a constraint error
+    const errMsg = batchErr instanceof Error ? batchErr.message : '';
+    if (/no such table|FOREIGN KEY|UNIQUE/i.test(errMsg)) {
+      await ensureTursoImageManagementSchema();
+      await client.execute(stmts[0]);
+    } else {
+      throw batchErr;
+    }
+  }
 
   return {
     duplicate: false,
