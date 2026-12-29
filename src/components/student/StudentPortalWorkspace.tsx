@@ -281,11 +281,13 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
     visibleNavItems.some((item) => item.id === tabId)
   );
   const mobileBottomGridCols =
-    visibleMobileBottomTabs.length === 3
-      ? 'grid-cols-3'
-      : visibleMobileBottomTabs.length === 4
-        ? 'grid-cols-4'
-        : 'grid-cols-5';
+    visibleMobileBottomTabs.length <= 2
+      ? 'grid-cols-2'
+      : visibleMobileBottomTabs.length === 3
+        ? 'grid-cols-3'
+        : visibleMobileBottomTabs.length === 4
+          ? 'grid-cols-4'
+          : 'grid-cols-5';
 
   useEffect(() => {
     if (!data) return;
@@ -297,9 +299,9 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
   }, [data, activeTab, showResultsTab, showChatTab]);
 
   return (
-    <div className="min-h-screen sibaq-page-canvas flex flex-col lg:flex-row">
+    <div className="min-h-dvh sibaq-page-canvas flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-[#0b245b] text-white shrink-0 border-r border-[#e5a91f]/25">
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 xl:w-64 lg:sticky lg:top-0 lg:h-dvh bg-[#0b245b] text-white shrink-0 border-r border-[#e5a91f]/25 overflow-y-auto">
         <div className="p-5 border-b border-white/10">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-full bg-white p-0.5 border-2 border-[#e5a91f] shrink-0 overflow-hidden flex items-center justify-center">
@@ -405,9 +407,9 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-6">
+      <div className="flex-1 flex flex-col min-w-0 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pb-6">
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-stone-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 print:hidden">
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-stone-200 px-3 sm:px-6 py-2.5 sm:py-3 pt-safe flex items-center justify-between gap-2 sm:gap-3 print:hidden">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -460,7 +462,7 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
         </header>
 
         {/* Secondary Horizontal Tab Strip on Tablet/Mobile for all tabs */}
-        <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto px-4 py-2 bg-white/80 border-b border-stone-200 print:hidden">
+        <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 sm:px-4 py-2 bg-white/90 border-b border-stone-200 print:hidden">
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -469,7 +471,7 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-[#0b245b] text-white'
                     : 'bg-stone-100 text-stone-600'
@@ -482,7 +484,7 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
           })}
         </div>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl w-full mx-auto min-w-0">
           {loading && !data ? (
             <div className="py-20 text-center text-sm font-semibold text-stone-500">
               Loading your dashboard...
@@ -1342,7 +1344,8 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-stone-200 grid ${mobileBottomGridCols} px-1 py-1.5 print:hidden`}
+        aria-label="Student mobile navigation"
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-stone-200 grid ${mobileBottomGridCols} px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))] shadow-[0_-4px_20px_rgba(11,36,91,0.06)] print:hidden`}
       >
         {visibleMobileBottomTabs.map((tabId) => {
           const item = visibleNavItems.find((n) => n.id === tabId)!;
@@ -1353,12 +1356,12 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
               key={tabId}
               type="button"
               onClick={() => setActiveTab(tabId)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl text-[10px] font-bold cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-0.5 min-h-[46px] py-1 rounded-xl text-[10px] font-bold cursor-pointer ${
                 active ? 'text-[#0b245b] bg-blue-50' : 'text-stone-500'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="truncate max-w-full">{item.label.split(' ')[0]}</span>
+              <span className="truncate max-w-full px-0.5">{item.label.split(' ')[0]}</span>
             </button>
           );
         })}

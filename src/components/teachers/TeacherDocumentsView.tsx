@@ -807,7 +807,7 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
                 </p>
               </div>
               {activeSummary && (
-                <div className="rounded-2xl bg-white border border-amber-200 px-4 py-3 text-xs space-y-1 shrink-0 min-w-[220px]">
+                <div className="rounded-2xl bg-white border border-amber-200 px-4 py-3 text-xs space-y-1 w-full sm:w-auto sm:shrink-0 sm:min-w-[220px]">
                   <div className="font-extrabold text-[#0b245b]">{activeSummary.teacherName}</div>
                   <div className="text-stone-600">
                     Qualification: <strong>{activeSummary.profile?.highestQualification || activeSummary.baseQualification || 'Not set'}</strong>
@@ -826,21 +826,21 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
               <h3 className="font-display text-sm font-black text-[#0b245b]">
                 Uploaded Certificates &amp; Documents ({filteredDocs.length})
               </h3>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:flex-none min-w-[160px]">
                   <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search title / board / year..."
-                    className="h-8 pl-8 pr-2.5 text-xs border border-stone-200 rounded-lg w-48"
+                    className="h-9 sm:h-8 pl-8 pr-2.5 text-xs border border-stone-200 rounded-lg w-full sm:w-48"
                   />
                 </div>
                 <select
                   value={catFilter}
                   onChange={(e) => setCatFilter(e.target.value)}
-                  className="h-8 px-2 text-xs font-bold border border-stone-200 rounded-lg text-[#0b245b]"
+                  className="h-9 sm:h-8 px-2 text-xs font-bold border border-stone-200 rounded-lg text-[#0b245b] flex-1 sm:flex-none"
                 >
                   <option value="ALL">All Categories</option>
                   {TEACHER_DOCUMENT_CATEGORIES.map((c) => (

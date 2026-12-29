@@ -410,9 +410,9 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   );
 
   return (
-    <div className="min-h-screen sibaq-page-canvas flex flex-col lg:flex-row text-slate-800 print:bg-white">
+    <div className="min-h-dvh sibaq-page-canvas flex flex-col lg:flex-row text-slate-800 print:bg-white">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-[#0b245b] text-white shrink-0 sticky top-0 h-screen border-r border-[#081b44] print:hidden">
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 xl:w-64 bg-[#0b245b] text-white shrink-0 sticky top-0 h-dvh border-r border-[#081b44] print:hidden">
         <div className="px-4 py-4 border-b border-white/10 flex items-center gap-3">
           {!logoErr ? (
             <img
@@ -500,7 +500,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
             className="fixed inset-0 bg-slate-900/50"
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative z-10 w-72 max-w-[85vw] bg-[#0b245b] text-white flex flex-col h-full shadow-2xl">
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-[#0b245b] text-white flex flex-col h-dvh shadow-2xl pt-safe pb-safe">
             <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-[#e5a91f] text-[#0b245b] font-extrabold text-xs flex items-center justify-center">
@@ -565,15 +565,15 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-6">
+      <div className="flex-1 flex flex-col min-w-0 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pb-6">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-3 sm:px-6 py-2.5 sm:py-3 pt-safe flex items-center justify-between gap-2 sm:gap-3 print:hidden">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open menu"
-              className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -636,7 +636,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
         )}
 
         {/* Active View Content */}
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-5">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-[1440px] w-full mx-auto min-w-0 space-y-5">
           {/* 1. STUDENT FEES DASHBOARD */}
           {activeTab === 'dashboard' && (
             <>
@@ -1575,7 +1575,10 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 h-16 print:hidden">
+      <nav
+        aria-label="Fees mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 px-1 pt-1 pb-[calc(0.35rem+env(safe-area-inset-bottom,0px))] shadow-[0_-4px_20px_rgba(11,36,91,0.06)] print:hidden"
+      >
         {NAV_ITEMS.slice(0, 5).map((item) => {
           const Icon = item.icon;
           const active =
@@ -1586,12 +1589,12 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer ${
-                active ? 'text-[#0b245b]' : 'text-slate-400'
+              className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-xl text-[10px] font-bold cursor-pointer ${
+                active ? 'text-[#0b245b] bg-blue-50/80' : 'text-slate-500'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span>{item.shortLabel}</span>
+              <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
             </button>
           );
         })}

@@ -623,8 +623,8 @@ function SchoolPortalApp() {
 
   if (loadingData || !data) {
     return (
-      <div className="min-h-screen sibaq-page-canvas flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-[28px] p-7 text-center max-w-sm w-full space-y-3 shadow-sm">
+      <div className="min-h-dvh sibaq-page-canvas flex items-center justify-center p-4 sm:p-6">
+        <div className="bg-white border border-slate-200 rounded-[28px] p-6 sm:p-7 text-center max-w-sm w-full space-y-3 shadow-sm">
           {loadError ? (
             <>
               <div className="text-sm font-bold text-red-700">{loadError}</div>
@@ -682,12 +682,17 @@ function SchoolPortalApp() {
   const mobilePrimaryTabs = rawMobilePrimaryTabs.filter((tab) =>
     isNavTabModuleEnabled(tab.id, modulePermissions)
   );
+  const mobileTabCount = mobilePrimaryTabs.length + 1;
   const mobileGridColsClass =
-    mobilePrimaryTabs.length + 1 === 4
-      ? 'grid-cols-4'
-      : mobilePrimaryTabs.length + 1 === 3
-        ? 'grid-cols-3'
-        : 'grid-cols-5';
+    mobileTabCount === 1
+      ? 'grid-cols-1'
+      : mobileTabCount === 2
+        ? 'grid-cols-2'
+        : mobileTabCount === 3
+          ? 'grid-cols-3'
+          : mobileTabCount === 4
+            ? 'grid-cols-4'
+            : 'grid-cols-5';
 
   const activeScreenTitle =
     activeTab === 'result-maker'
@@ -866,9 +871,9 @@ function SchoolPortalApp() {
   }
 
   return (
-    <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex">
+    <div className="min-h-dvh sibaq-page-canvas text-[#0f1b33] flex">
       {/* Desktop Framed Sibaq-Style Royal Navy + Flame Gold Left Sidebar */}
-      <aside className="no-print hidden lg:flex lg:sticky top-0 left-0 z-40 h-screen w-[258px] shrink-0 p-3">
+      <aside className="no-print hidden lg:flex lg:sticky top-0 left-0 z-40 h-dvh w-[240px] xl:w-[264px] shrink-0 p-2.5 xl:p-3">
         <div className="w-full h-full rounded-[28px] sibaq-hero-pattern text-white flex flex-col justify-between overflow-hidden shadow-lg border border-white/15">
           <div className="flex flex-col min-h-0 flex-1">
             {/* School Crest & Identity Header */}
@@ -1021,17 +1026,19 @@ function SchoolPortalApp() {
               </div>
             </button>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <div className="hidden sm:inline-flex">
                 <PWAInstallButton variant="mobile-bar" />
               </div>
-              <WhatsAppActionLink variant="mobile-header" />
+              <div className="hidden sm:inline-flex">
+                <WhatsAppActionLink variant="mobile-header" />
+              </div>
               <button
                 type="button"
                 onClick={() => handleSelectTab('profile')}
                 title="Open Profile"
                 aria-label="Open Profile"
-                className={`w-9 h-9 rounded-full border-2 bg-[#0b245b] text-white flex items-center justify-center shrink-0 overflow-hidden cursor-pointer ${
+                className={`w-10 h-10 rounded-full border-2 bg-[#0b245b] text-white flex items-center justify-center shrink-0 overflow-hidden cursor-pointer ${
                   activeTab === 'profile' ? 'border-[#0b245b] ring-2 ring-[#e5a91f]' : 'border-[#e5a91f]'
                 }`}
               >
@@ -1050,18 +1057,19 @@ function SchoolPortalApp() {
                   type="button"
                   onClick={handleCreateResult}
                   title={resultCreationEnabled ? 'Create Result Card' : 'Create Result is currently OFF'}
-                  className={`inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 sm:px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  aria-label={resultCreationEnabled ? 'Create Result Card' : 'Create Result is currently OFF'}
+                  className={`inline-flex items-center justify-center gap-1 min-h-[40px] min-w-[40px] px-2 sm:px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     resultCreationEnabled
                       ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
                       : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
                   }`}
                 >
                   {resultCreationEnabled ? (
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   ) : (
-                    <Lock className="w-3.5 h-3.5" />
+                    <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   )}
-                  {resultCreationEnabled ? 'Result' : 'OFF'}
+                  <span className="hidden sm:inline">{resultCreationEnabled ? 'Result' : 'OFF'}</span>
                 </button>
               )}
               <button
@@ -1083,7 +1091,7 @@ function SchoolPortalApp() {
 
         {/* Compact Sibaq-Style Royal Navy Notched Top Banner (Desktop — No Horizontal Nav Bar!) */}
         <div className="no-print hidden lg:block px-4 xl:px-6 pt-3">
-          <div className="max-w-[1280px] mx-auto">
+          <div className="max-w-[1440px] mx-auto">
             <div className="relative rounded-[26px] sibaq-hero-pattern text-white overflow-hidden px-5 xl:px-6 pt-11 pb-4">
               {/* Signature Sibaq Concave Top-Center White Cutout Notch */}
               <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10 max-w-[60%]">
@@ -1163,7 +1171,7 @@ function SchoolPortalApp() {
         </div>
 
         {/* Main Workspace Viewport */}
-        <main className="flex-1 px-3 sm:px-5 lg:px-5 xl:px-6 py-3.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1280px] w-full mx-auto min-w-0">
+        <main className="flex-1 px-3 sm:px-5 lg:px-5 xl:px-6 py-3.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-8 max-w-[1440px] w-full mx-auto min-w-0">
           {activeTab === 'dashboard' && (
             <DashboardView
               authUser={authUser}
@@ -1695,8 +1703,8 @@ function SchoolPortalApp() {
         </main>
 
         {/* Fingerprint Security-Paper Institutional Footer (Desktop) */}
-        <footer className="no-print hidden lg:block px-6 pb-5 mt-auto">
-          <div className="max-w-[1280px] mx-auto rounded-[22px] svn-security-paper border-2 border-[#0b245b]/15 shadow-xs text-[#0f1b33] px-6 py-4 flex items-center justify-between gap-4">
+        <footer className="no-print hidden lg:block px-4 xl:px-6 pb-5 mt-auto">
+          <div className="max-w-[1440px] mx-auto rounded-[22px] svn-security-paper border-2 border-[#0b245b]/15 shadow-xs text-[#0f1b33] px-5 xl:px-6 py-4 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-8 h-8 rounded-full bg-white p-0.5 border-2 border-[#e5a91f] flex items-center justify-center shrink-0 overflow-hidden">
                 {!logoErr ? (
@@ -1822,7 +1830,11 @@ function SchoolPortalApp() {
             className="relative w-full max-w-2xl max-h-[90dvh] rounded-t-[28px] sm:rounded-[30px] sibaq-hero-pattern text-white shadow-2xl border border-white/25 flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 sm:px-8 pt-5 sm:pt-6 pb-4 flex items-center justify-between gap-3 border-b border-white/15">
+            {/* Mobile bottom-sheet drag handle affordance */}
+            <div className="sm:hidden flex justify-center pt-2.5">
+              <span className="w-10 h-1 rounded-full bg-white/35" />
+            </div>
+            <div className="px-5 sm:px-8 pt-3 sm:pt-6 pb-4 flex items-center justify-between gap-3 border-b border-white/15">
               <button
                 type="button"
                 onClick={() => handleSelectTab('profile')}

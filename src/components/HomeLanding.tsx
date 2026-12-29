@@ -75,10 +75,10 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
   };
 
   return (
-    <div className="min-h-screen sibaq-page-canvas text-[#0f1b33] flex flex-col">
+    <div className="min-h-dvh sibaq-page-canvas text-[#0f1b33] flex flex-col">
       {/* Top Bar — Strict 3-Zone Contract in Sibaq Editorial Aesthetic */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-stone-200/70 pt-safe">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
+        <div className="max-w-[1360px] mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2.5 sm:gap-8">
           {/* Zone 1: Official Crest + Single-Line Wordmark */}
           <a
             href="#campus"
@@ -146,7 +146,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
 
       {/* Sibaq-Style Framed Vermilion Hero with Top-Center Concave White Notch & 4-Diamond Menu Ring */}
       <section id="campus" className="px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-6 sm:pb-8">
-        <div className="max-w-[1200px] mx-auto">
+        <div className="max-w-[1360px] mx-auto">
           <div className="relative rounded-[24px] sm:rounded-[34px] sibaq-hero-pattern text-white overflow-hidden px-4 sm:px-8 lg:px-10 pt-14 sm:pt-16 pb-7 sm:pb-10 lg:pb-12">
             {/* Concave Top-Center White Page Notch (Signature Sibaq.in Cutout) */}
             <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10 max-w-[68%]">
@@ -295,7 +295,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
 
       {/* Section 1: Signature Sibaq Concave-Tabbed Grey Panel with Alternating Red & Yellow Cards */}
       <section id="highlights" className="px-4 sm:px-6 lg:px-8 py-6">
-        <div className="max-w-[1200px] mx-auto">
+        <div className="max-w-[1360px] mx-auto">
           <div className="flex justify-center">
             <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33]">
               School At a Glance
@@ -361,7 +361,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
 
       {/* Section 2: About the School, Management, Hostel Facilities, Fee Structure & Mission */}
       <section id="about" className="px-4 sm:px-6 lg:px-8 py-6">
-        <div className="max-w-[1200px] mx-auto">
+        <div className="max-w-[1360px] mx-auto">
           <div className="flex justify-center">
             <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33]">
               About Our Gurukulam
@@ -600,7 +600,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
 
       {/* Section 3: Examination Schedule */}
       <section id="examinations" className="px-4 sm:px-6 lg:px-8 py-8">
-        <div className="max-w-[1200px] mx-auto space-y-5">
+        <div className="max-w-[1360px] mx-auto space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <div className="text-xs font-extrabold text-[#0b245b]">Academic Calendar</div>
@@ -759,7 +759,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
 
       {/* Quiet Institutional Footer on Fingerprint Security Paper */}
       <footer id="contact" className="mt-auto px-3.5 sm:px-6 lg:px-8 pb-6 pt-4 pb-safe">
-        <div className="max-w-[1200px] mx-auto rounded-[24px] sm:rounded-[28px] svn-security-paper border-2 border-[#0b245b]/15 shadow-sm text-[#0f1b33] px-5 sm:px-10 py-7 sm:py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 sm:gap-6">
+        <div className="max-w-[1360px] mx-auto rounded-[24px] sm:rounded-[28px] svn-security-paper border-2 border-[#0b245b]/15 shadow-sm text-[#0f1b33] px-5 sm:px-10 py-7 sm:py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 sm:gap-6">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-full overflow-hidden bg-white p-0.5 border-2 border-[#e5a91f] shrink-0 shadow-xs">
               {!logoErr ? (
@@ -834,11 +834,11 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
       {/* Signature Sibaq Overlay Navigation Menu */}
       {menuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#071940]/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#071940]/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setMenuOpen(false)}
         >
           <div
-            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[26px] sm:rounded-[30px] sibaq-hero-pattern text-white p-5 sm:p-8 shadow-2xl border border-white/25"
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[30px] sibaq-hero-pattern text-white p-5 sm:p-8 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-8 shadow-2xl border border-white/25"
             onClick={(e) => e.stopPropagation()}
           >
             <button

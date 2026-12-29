@@ -149,13 +149,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen sibaq-page-canvas flex flex-col items-center justify-center p-3.5 sm:p-6 pt-safe pb-safe">
+    <div className="min-h-dvh sibaq-page-canvas flex flex-col items-center justify-center p-3 sm:p-6 pt-safe pb-safe">
       {onBackToHome && (
         <div className="w-full max-w-[460px] mb-3.5 sm:mb-4 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBackToHome}
-            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#eef1f6] hover:bg-stone-200 text-xs font-bold text-[#0f1b33] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#eef1f6] hover:bg-stone-200 text-xs font-bold text-[#0f1b33] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-[#0b245b]" />
             Back to School Home
@@ -164,10 +164,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         </div>
       )}
 
-      <div className="w-full max-w-[460px] rounded-[30px] overflow-hidden shadow-xl border border-stone-200 bg-white">
+      <div className="w-full max-w-[460px] rounded-[26px] sm:rounded-[30px] overflow-hidden shadow-xl border border-stone-200 bg-white">
         {/* Top Notched Header */}
         <div
-          className={`relative px-6 pt-12 pb-7 text-center text-white ${
+          className={`relative px-4 sm:px-6 pt-12 pb-6 sm:pb-7 text-center text-white ${
             loginMode === 'fee'
               ? 'bg-gradient-to-br from-[#0f2042] via-[#0b245b] to-[#064e3b]'
               : loginMode === 'student'

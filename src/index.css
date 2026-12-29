@@ -29,7 +29,15 @@
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     overscroll-behavior-y: contain;
-    max-width: 100vw;
+    max-width: 100%;
+    min-height: 100%;
+  }
+
+  /* Ensure dynamic viewport height works cleanly on mobile browsers */
+  @supports (min-height: 100dvh) {
+    body {
+      min-height: 100dvh;
+    }
   }
 
   img,
@@ -187,6 +195,21 @@
 /* Smooth momentum touch scrolling for wide data tables on phones & tablets */
 .overflow-x-auto {
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+/* Prevent flex/grid children from forcing horizontal page overflow */
+main,
+section {
+  min-width: 0;
+}
+
+/* Improve tap ergonomics on touch screens without changing desktop sizing */
+@media (max-width: 1023px) {
+  .overflow-x-auto table th,
+  .overflow-x-auto table td {
+    white-space: nowrap;
+  }
 }
 
 /* Hide scrollbars cleanly */

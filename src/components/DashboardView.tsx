@@ -667,7 +667,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {orderedClassNames.length} Classes
           </span>
         </div>
-        <div className="w-full h-[270px]">
+        <div className="w-full h-[220px] sm:h-[270px] lg:h-[310px]">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 8, right: 12, left: -16, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
@@ -716,15 +716,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:flex-none min-w-[160px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={gradeSearch}
                 onChange={(e) => setGradeSearch(e.target.value)}
                 placeholder="Search student or roll..."
-                className="pl-8 pr-3 py-1.5 rounded-full border border-stone-200 text-xs text-stone-700 bg-white focus:outline-none focus:border-[#0b245b] w-44"
+                className="pl-8 pr-3 py-2 sm:py-1.5 rounded-full border border-stone-200 text-xs text-stone-700 bg-white focus:outline-none focus:border-[#0b245b] w-full sm:w-44 min-h-[38px] sm:min-h-0"
               />
             </div>
 
@@ -733,7 +733,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 value={gradeClassFilter}
                 onChange={(e) => setGradeClassFilter(e.target.value)}
                 aria-label="Filter Grade by Class"
-                className="px-3 py-1.5 rounded-full border border-stone-200 text-xs font-medium text-stone-700 bg-white focus:outline-none focus:border-[#0b245b]"
+                className="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-full border border-stone-200 text-xs font-medium text-stone-700 bg-white focus:outline-none focus:border-[#0b245b] min-h-[38px] sm:min-h-0"
               >
                 <option value="ALL">All Classes</option>
                 {orderedClassNames.map((cn) => (
@@ -771,7 +771,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* 6 Columns: A+, A, B+, B, C, D */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
           {ALL_GRADES.map((grade) => {
             const meta = GRADE_COLUMN_META[grade];
             const list = gradeBuckets.buckets[grade];
@@ -863,11 +863,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Expanded Grade Modal */}
       {isModOn('grades') && expandedGrade && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setExpandedGrade(null)}
         >
           <div
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div
