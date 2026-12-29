@@ -57,6 +57,16 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const canManageDocs = useMemo(() => {
+    const role = (currentUser.role || '').trim().toLowerCase();
+    const designation = (currentUser.designation || '').trim().toLowerCase();
+    return (
+      role === 'super_admin' ||
+      Boolean(currentUser.isDirectorOrPrincipal) ||
+      /principal|director|super\s*admin/.test(designation)
+    );
+  }, [currentUser.role, currentUser.isDirectorOrPrincipal, currentUser.designation]);
+
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>(initialTeacherId || '');
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('ALL');
@@ -306,15 +316,16 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#fff1b8] uppercase tracking-wider">
             <GraduationCap className="w-4 h-4" />
-            {overview?.isAdmin ? 'Admin View · All Teachers' : 'Teacher Private Vault'} · Turso Storage
+            {canManageDocs ? 'Super Admin / Principal · Full Control' : 'Teacher Read-Only Vault'} · Turso Storage
           </div>
           <h2 className="font-display text-xl sm:text-2xl font-black tracking-tight">
             Teacher Documents, Certificates &amp; Qualifications
           </h2>
           <p className="text-xs text-blue-100 max-w-2xl">
-            Sirf teachers aur admin hi access kar sakte hain. 10th, 12th, Degree, PG, B.Ed, Experience &amp;
-            ID certificates upload karke <strong className="text-[#fff1b8]">Turso Database</strong> me safe
-            rakhein — saath hi har teacher ka qualification aur padhaye jaane wale classes yahan dekhein.
+            Sirf <strong className="text-[#fff1b8]">Super Admin ya Principal</strong> hi 10th, 12th, Degree,
+            PG, B.Ed, Experience &amp; ID certificates upload, verify ya delete kar sakte hain aur saare files{' '}
+            <strong className="text-[#fff1b8]">Turso Database</strong> me safe rehte hain. Teachers apne
+            uploaded documents yahan dekh aur download kar sakte hain.
           </p>
         </div>
         <button
@@ -406,7 +417,9 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
                     Teachers Qualification, Classes &amp; Certificates Overview
                   </h3>
                   <p className="text-[11px] text-stone-500">
-                    Kisi bhi teacher par click karke unka qualification aur uploaded documents dekhein / upload karein.
+                    {canManageDocs
+                      ? 'Kisi bhi teacher par click karke unka qualification aur uploaded documents dekhein, upload ya verify karein.'
+                      : 'Apna qualification aur uploaded certificates dekhne ya download karne ke liye niche scroll karein.'}
                   </p>
                 </div>
               </div>
@@ -482,7 +495,8 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
             </div>
           )}
 
-          {/* Forms Grid: Upload Certificate + Qualification Profile */}
+          {/* Forms Grid (Super Admin / Principal Only) or Read-Only Notice (Teachers) */}
+          {canManageDocs ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Upload Form */}
             <form
@@ -780,6 +794,31 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
               </button>
             </form>
           </div>
+          ) : (
+            <div className="rounded-3xl bg-amber-50/90 border border-amber-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-black text-[#0b245b]">
+                  <ShieldCheck className="w-4 h-4 text-amber-600" />
+                  Read-Only Access (Teachers View &amp; Download Only)
+                </div>
+                <p className="text-xs text-stone-700 leading-relaxed">
+                  Sirf <strong>Super Admin ya Principal</strong> hi documents upload, edit ya delete kar sakte hain.
+                  Aap apne uploaded certificates yahan dekh aur download kar sakte hain.
+                </p>
+              </div>
+              {activeSummary && (
+                <div className="rounded-2xl bg-white border border-amber-200 px-4 py-3 text-xs space-y-1 shrink-0 min-w-[220px]">
+                  <div className="font-extrabold text-[#0b245b]">{activeSummary.teacherName}</div>
+                  <div className="text-stone-600">
+                    Qualification: <strong>{activeSummary.profile?.highestQualification || activeSummary.baseQualification || 'Not set'}</strong>
+                  </div>
+                  <div className="text-stone-600">
+                    Classes: <strong>{activeSummary.profile?.classesTaught || activeSummary.assignedClass || '—'}</strong>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Uploaded Documents List */}
           <div className="rounded-2xl bg-white border border-stone-200 overflow-hidden shadow-2xs">
@@ -815,7 +854,9 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
 
             {filteredDocs.length === 0 ? (
               <div className="py-12 text-center text-xs text-stone-500">
-                Abhi koi certificate upload nahi hua hai. Upar form se 10th, 12th, Degree, PG ya B.Ed certificate upload karein.
+                {canManageDocs
+                  ? 'Abhi koi certificate upload nahi hua hai. Upar form se 10th, 12th, Degree, PG ya B.Ed certificate upload karein.'
+                  : 'Abhi aapke liye koi certificate upload nahi hua hai. Super Admin ya Principal upload karenge to yahan dikhega.'}
               </div>
             ) : (
               <div className="divide-y divide-stone-100">
@@ -864,7 +905,7 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
                       >
                         <Download className="w-3.5 h-3.5" /> Download
                       </button>
-                      {overview.isAdmin && (
+                      {canManageDocs && (
                         <button
                           type="button"
                           onClick={() => void handleVerify(doc)}
@@ -878,31 +919,33 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
                           {doc.verified ? 'Unverify' : 'Verify'}
                         </button>
                       )}
-                      {confirmDeleteId === doc.id ? (
-                        <div className="inline-flex items-center gap-1">
+                      {canManageDocs && (
+                        confirmDeleteId === doc.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(doc)}
+                              className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Confirm?
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-1.5 rounded-lg bg-stone-200 text-stone-700 text-[11px] font-bold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => void handleDelete(doc)}
-                            className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-bold cursor-pointer"
+                            onClick={() => setConfirmDeleteId(doc.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold cursor-pointer"
                           >
-                            Confirm?
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="px-2 py-1.5 rounded-lg bg-stone-200 text-stone-700 text-[11px] font-bold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(doc.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        )
                       )}
                     </div>
                   </div>

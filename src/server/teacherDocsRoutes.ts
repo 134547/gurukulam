@@ -45,10 +45,20 @@ function sanitizeFileName(raw: unknown): string {
   return cleaned || 'document';
 }
 
+function isSuperAdminOrPrincipal(user: AuthUser): boolean {
+  if (user.role === 'super_admin') return true;
+  if (user.isDirectorOrPrincipal) return true;
+  const desig = String(user.designation || '').trim().toLowerCase();
+  return (
+    desig.includes('principal') ||
+    desig.includes('director') ||
+    desig.includes('super admin')
+  );
+}
+
 function isAdminViewer(user: AuthUser): boolean {
   return (
-    user.role === 'super_admin' ||
-    Boolean(user.isDirectorOrPrincipal) ||
+    isSuperAdminOrPrincipal(user) ||
     (Array.isArray(user.permissions) && user.permissions.includes('manage_teachers'))
   );
 }
@@ -231,10 +241,10 @@ export function registerTeacherDocsRoutes(
         return;
       }
 
-      const isAdmin = isAdminViewer(actor);
-      const matched = findMatchingTeacherForUser(actor, teachers);
-      if (!isAdmin && (!matched || matched.id !== teacherId)) {
-        res.status(403).json({ error: 'You can only update your own qualification profile.' });
+      if (!isSuperAdminOrPrincipal(actor)) {
+        res.status(403).json({
+          error: 'Sirf Super Admin ya Principal hi teacher qualification profile update kar sakte hain.',
+        });
         return;
       }
 
@@ -267,38 +277,32 @@ export function registerTeacherDocsRoutes(
     }
   });
 
-  // Upload teacher document/certificate directly into Turso (strictly teachers/admins only)
+  // Upload teacher document/certificate directly into Turso (STRICTLY Super Admin or Principal only)
   app.post('/api/teacher-documents', requireAuth, async (req: AuthedReq, res) => {
     try {
       const actor = req.authUser!;
+      if (!isSuperAdminOrPrincipal(actor)) {
+        res.status(403).json({
+          error: 'Sirf Super Admin ya Principal hi documents upload kar sakte hain. Teachers upload nahi kar sakte.',
+        });
+        return;
+      }
       if (!isTursoConfigured()) {
         res.status(503).json({ error: 'Turso database is not configured.' });
         return;
       }
 
       const b = req.body ?? {};
-      const isAdmin = isAdminViewer(actor);
       const teachers = await listTeachers();
       const requestedTeacherId = sanitizeText(b.teacherId, 80);
-      const matched = findMatchingTeacherForUser(actor, teachers);
 
       let targetTeacher: TeacherRecord | null = null;
-      if (isAdmin && requestedTeacherId) {
+      if (requestedTeacherId) {
         targetTeacher = teachers.find((t) => t.id === requestedTeacherId) || null;
-      } else if (matched) {
-        if (requestedTeacherId && requestedTeacherId !== matched.id && !isAdmin) {
-          res.status(403).json({ error: 'Teachers can only upload documents to their own profile.' });
+        if (!targetTeacher) {
+          res.status(404).json({ error: 'Selected teacher not found.' });
           return;
         }
-        targetTeacher = matched;
-      } else if (!isAdmin) {
-        // Fallback: allow teacher account to save under own user ID if not yet linked to Teachers roster
-        targetTeacher = null;
-      }
-
-      if (isAdmin && requestedTeacherId && !targetTeacher) {
-        res.status(404).json({ error: 'Selected teacher not found.' });
-        return;
       }
 
       const categoryRaw = sanitizeText(b.category, 80);
@@ -397,8 +401,8 @@ export function registerTeacherDocsRoutes(
   app.post('/api/teacher-documents/:id/verify', requireAuth, async (req: AuthedReq, res) => {
     try {
       const actor = req.authUser!;
-      if (!isAdminViewer(actor)) {
-        res.status(403).json({ error: 'Only Super Admin / Principal can verify teacher certificates.' });
+      if (!isSuperAdminOrPrincipal(actor)) {
+        res.status(403).json({ error: 'Only Super Admin or Principal can verify teacher certificates.' });
         return;
       }
       const id = sanitizeText(req.params.id, 60);
@@ -439,15 +443,11 @@ export function registerTeacherDocsRoutes(
         return;
       }
 
-      const isAdmin = isAdminViewer(actor);
-      const isOwner = existing.ownerUserId === actor.id;
-      if (!isAdmin && !isOwner) {
-        const teachers = await listTeachers();
-        const matched = findMatchingTeacherForUser(actor, teachers);
-        if (!matched || matched.id !== existing.teacherId) {
-          res.status(403).json({ error: 'You can only delete your own uploaded documents.' });
-          return;
-        }
+      if (!isSuperAdminOrPrincipal(actor)) {
+        res.status(403).json({
+          error: 'Sirf Super Admin ya Principal hi documents delete kar sakte hain.',
+        });
+        return;
       }
 
       await softDeleteTeacherDocumentInTurso(id);

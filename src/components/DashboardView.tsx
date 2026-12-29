@@ -53,6 +53,10 @@ import {
   RoleDashboardHeader,
   shouldHideSchoolAcademicSections,
 } from './RoleDashboards';
+import type {
+  ModulePermissionKey,
+  StoredModulePermissions,
+} from '../types/modulePermissions';
 
 const GRADE_COLUMN_META: Record<
   GradeValue,
@@ -128,6 +132,7 @@ interface DashboardViewProps {
   classFees?: ClassFeeConfig[];
   studentFees?: StudentFeeRecord[];
   erp?: ErpBootstrapPayload;
+  modulePermissions?: StoredModulePermissions | null;
   seeding: boolean;
   onNavigate: (tab: NavTab) => void;
   onCreateResult: () => void;
@@ -148,12 +153,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   classFees = [],
   studentFees = [],
   erp,
+  modulePermissions = null,
   seeding,
   onNavigate,
   onCreateResult,
   onOpenResult,
   onSeedSampleData,
 }) => {
+  const isModOn = (key: ModulePermissionKey): boolean =>
+    modulePermissions ? modulePermissions.permissions[key] !== false : true;
   const today = todayIsoDate();
   const isSuperAdmin =
     authUser.role === 'super_admin' ||
@@ -372,15 +380,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {seeding ? 'Loading Sample Data...' : 'Load Sample Data'}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onNavigate('result-view')}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Trophy className="w-3.5 h-3.5 text-[#0b245b]" />
-                Result View (Bulk A4 PDF)
-              </button>
-              {isSuperAdmin && (
+              {isModOn('results') && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('result-view')}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#0f1b33] border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-[#0b245b]" />
+                  Result View (Bulk A4 PDF)
+                </button>
+              )}
+              {isSuperAdmin && isModOn('uploadPdf') && (
                 <button
                   type="button"
                   onClick={() => onNavigate('upload')}
@@ -390,22 +400,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Upload PDF
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onCreateResult}
-                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
-                  resultCreationEnabled
-                    ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
-                    : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
-                }`}
-              >
-                {resultCreationEnabled ? (
-                  <Plus className="w-3.5 h-3.5" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5" />
-                )}
-                {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
-              </button>
+              {isModOn('results') && (
+                <button
+                  type="button"
+                  onClick={onCreateResult}
+                  className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-4 py-2 rounded-full text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                    resultCreationEnabled
+                      ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
+                      : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
+                  }`}
+                >
+                  {resultCreationEnabled ? (
+                    <Plus className="w-3.5 h-3.5" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -453,39 +465,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-white">Total Classes</div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('results')}
-              className="sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#e5a91f] p-3.5 sm:p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
-            >
-              <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#5cbf7b] text-white flex items-center justify-center">
-                <CheckCircle2 className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-xl sm:text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
-                {passCount}
-              </div>
-              <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-[#0f1b33]">
-                Pass (&ge;{settings.passPercentage}%)
-              </div>
-            </button>
+            {isModOn('results') && (
+              <button
+                type="button"
+                onClick={() => onNavigate('results')}
+                className="sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#e5a91f] p-3.5 sm:p-4 text-[#0f1b33] flex flex-col items-center text-center cursor-pointer"
+              >
+                <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#5cbf7b] text-white flex items-center justify-center">
+                  <CheckCircle2 className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/45 font-display text-xl sm:text-2xl font-black text-[#0f1b33] tabular-nums leading-tight">
+                  {passCount}
+                </div>
+                <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-[#0f1b33]">
+                  Pass (&ge;{settings.passPercentage}%)
+                </div>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => onNavigate('reports')}
-              className="col-span-2 sm:col-span-1 sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#0f1b33] p-3.5 sm:p-4 text-white flex flex-col items-center text-center cursor-pointer"
-            >
-              <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center">
-                <Percent className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/15 font-display text-xl sm:text-2xl font-black text-[#e5a91f] tabular-nums leading-tight">
-                {schoolAverage}%
-              </div>
-              <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-white">School Average</div>
-            </button>
+            {isModOn('reports') && (
+              <button
+                type="button"
+                onClick={() => onNavigate('reports')}
+                className="col-span-2 sm:col-span-1 sibaq-card-lift rounded-[20px] sm:rounded-[24px] bg-[#0f1b33] p-3.5 sm:p-4 text-white flex flex-col items-center text-center cursor-pointer"
+              >
+                <div className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-[#0b245b] text-[#e5a91f] flex items-center justify-center">
+                  <Percent className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div className="mt-2 sm:mt-2.5 w-full py-1 rounded-md bg-white/15 font-display text-xl sm:text-2xl font-black text-[#e5a91f] tabular-nums leading-tight">
+                  {schoolAverage}%
+                </div>
+                <div className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs font-extrabold text-white">School Average</div>
+              </button>
+            )}
           </div>
 
           {/* Super Admin Dedicated Upload Highlight inside Sibaq Panel */}
-          {isSuperAdmin && (
+          {isSuperAdmin && isModOn('uploadPdf') && (
             <div className="bg-white border border-stone-200/90 rounded-[22px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5 min-w-0">
                 <div className="w-11 h-11 rounded-2xl bg-[#0b245b] text-white flex items-center justify-center shrink-0">
@@ -516,7 +532,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* Middle Row: Today's Attendance (Students & Teachers) & Upcoming Exams */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className={`grid grid-cols-1 ${isModOn('examination') ? 'lg:grid-cols-2' : ''} gap-4`}>
         {/* Today's Attendance */}
         <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -603,6 +619,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Upcoming Exams */}
+        {isModOn('examination') && (
         <div className="bg-white border border-stone-200/90 rounded-2xl p-5">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
@@ -639,6 +656,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Students Per Class Bar Chart */}
@@ -681,6 +699,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Grade Section (A+ to D Columns) for Super Admin & Class Admin */}
+      {isModOn('grades') && (
       <div className="bg-white border border-stone-200/90 rounded-[24px] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -839,9 +858,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           })}
         </div>
       </div>
+      )}
 
       {/* Expanded Grade Modal */}
-      {expandedGrade && (
+      {isModOn('grades') && expandedGrade && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
           onClick={() => setExpandedGrade(null)}
@@ -928,7 +948,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {/* Class Toppers Grid in Sibaq Concave-Tabbed Grey Panel (Super Admin Only) */}
-      {isSuperAdmin && (
+      {isSuperAdmin && isModOn('rankHolders') && (
         <section>
           <div className="flex justify-center">
             <div className="sibaq-sec-tab px-8 sm:px-12 pt-3 pb-2 font-display text-lg sm:text-xl font-black tracking-tight text-[#0f1b33] inline-flex items-center gap-2">

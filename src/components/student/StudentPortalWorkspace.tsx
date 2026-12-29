@@ -265,6 +265,36 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
   const profile = data?.profile;
   const activePhoto = profile?.photoDataUrl || student.photoDataUrl || '';
   const latestPct = data?.results[0]?.percentage;
+  const showResultsTab = Boolean(
+    data &&
+      (data.resultsTabEnabled === undefined
+        ? data.resultsPublished
+        : data.resultsTabEnabled && data.resultsPublished)
+  );
+  const showChatTab = Boolean(data?.chatEnabled);
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (item.id === 'results') return showResultsTab;
+    if (item.id === 'chat') return showChatTab;
+    return true;
+  });
+  const visibleMobileBottomTabs = MOBILE_BOTTOM_TABS.filter((tabId) =>
+    visibleNavItems.some((item) => item.id === tabId)
+  );
+  const mobileBottomGridCols =
+    visibleMobileBottomTabs.length === 3
+      ? 'grid-cols-3'
+      : visibleMobileBottomTabs.length === 4
+        ? 'grid-cols-4'
+        : 'grid-cols-5';
+
+  useEffect(() => {
+    if (!data) return;
+    if (activeTab === 'results' && !showResultsTab) {
+      setActiveTab('overview');
+    } else if (activeTab === 'chat' && !showChatTab) {
+      setActiveTab('overview');
+    }
+  }, [data, activeTab, showResultsTab, showChatTab]);
 
   return (
     <div className="min-h-screen sibaq-page-canvas flex flex-col lg:flex-row">
@@ -341,7 +371,7 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -431,7 +461,7 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
 
         {/* Secondary Horizontal Tab Strip on Tablet/Mobile for all tabs */}
         <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto px-4 py-2 bg-white/80 border-b border-stone-200 print:hidden">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -516,7 +546,11 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
                   </div>
 
                   {/* Real KPI Cards */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                  <div
+                    className={`grid grid-cols-2 ${
+                      showResultsTab ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+                    } gap-3 sm:gap-4`}
+                  >
                     <div className="rounded-2xl bg-white border border-stone-200 p-4 shadow-2xs">
                       <div className="text-[11px] font-bold text-stone-500">Attendance</div>
                       <div className="mt-1 font-display text-2xl font-black text-[#0b245b]">
@@ -526,15 +560,17 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
                         {data.attendance.present} Present / {data.attendance.total} Days
                       </div>
                     </div>
-                    <div className="rounded-2xl bg-white border border-stone-200 p-4 shadow-2xs">
-                      <div className="text-[11px] font-bold text-stone-500">Latest Result</div>
-                      <div className="mt-1 font-display text-2xl font-black text-emerald-700">
-                        {latestPct !== undefined ? `${Number(latestPct).toFixed(1)}%` : '—'}
+                    {showResultsTab && (
+                      <div className="rounded-2xl bg-white border border-stone-200 p-4 shadow-2xs">
+                        <div className="text-[11px] font-bold text-stone-500">Latest Result</div>
+                        <div className="mt-1 font-display text-2xl font-black text-emerald-700">
+                          {latestPct !== undefined ? `${Number(latestPct).toFixed(1)}%` : '—'}
+                        </div>
+                        <div className="text-[11px] text-stone-500 mt-0.5 truncate">
+                          {data.results[0]?.examName || 'No result published yet'}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-stone-500 mt-0.5 truncate">
-                        {data.results[0]?.examName || 'No result published yet'}
-                      </div>
-                    </div>
+                    )}
                     <div className="rounded-2xl bg-white border border-stone-200 p-4 shadow-2xs">
                       <div className="text-[11px] font-bold text-stone-500">Achievements</div>
                       <div className="mt-1 font-display text-2xl font-black text-amber-600">
@@ -1305,9 +1341,11 @@ export const StudentPortalWorkspace: React.FC<StudentPortalWorkspaceProps> = ({
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-stone-200 grid grid-cols-5 px-1 py-1.5 print:hidden">
-        {MOBILE_BOTTOM_TABS.map((tabId) => {
-          const item = NAV_ITEMS.find((n) => n.id === tabId)!;
+      <nav
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-stone-200 grid ${mobileBottomGridCols} px-1 py-1.5 print:hidden`}
+      >
+        {visibleMobileBottomTabs.map((tabId) => {
+          const item = visibleNavItems.find((n) => n.id === tabId)!;
           const Icon = item.icon;
           const active = activeTab === tabId;
           return (

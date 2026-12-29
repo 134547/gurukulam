@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -64,6 +64,11 @@ export const ModulePermissionsPanel: React.FC<ModulePermissionsPanelProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const onChangedRef = useRef(onPermissionsChanged);
+  useEffect(() => {
+    onChangedRef.current = onPermissionsChanged;
+  }, [onPermissionsChanged]);
+
   const notify = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
     window.setTimeout(() => {
@@ -76,13 +81,13 @@ export const ModulePermissionsPanel: React.FC<ModulePermissionsPanelProps> = ({
     try {
       const fresh = await fetchModulePermissionsApi();
       setState(fresh);
-      onPermissionsChanged?.(fresh);
+      onChangedRef.current?.(fresh);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Permissions load nahi ho payi.');
     } finally {
       setLoading(false);
     }
-  }, [onPermissionsChanged]);
+  }, []);
 
   useEffect(() => {
     void loadPermissions();

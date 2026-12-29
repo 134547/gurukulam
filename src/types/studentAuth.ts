@@ -173,6 +173,7 @@ export interface StudentPortalPayload {
   results: ResultCardRecord[];
   uploadedResultPdfs: StudentUploadedResultPdfSummary[];
   resultsPublished?: boolean;
+  resultsTabEnabled?: boolean;
   chatEnabled: boolean;
   achievements: StudentAchievementItem[];
   videos: StudentPortalVideoItem[];

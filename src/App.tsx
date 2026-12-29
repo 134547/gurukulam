@@ -403,10 +403,12 @@ TAB_TO_MODULE_MAP['online-admissions'] = 'onlineAdmission';
 
 function isNavTabModuleEnabled(
   tabId: NavTab,
-  perms: StoredModulePermissions | null,
-  isSuper: boolean
+  perms: StoredModulePermissions | null
 ): boolean {
-  if (isSuper || !perms) return true;
+  if (tabId === 'dashboard' || tabId === 'settings' || tabId === 'profile') {
+    return true;
+  }
+  if (!perms) return true;
   const key = TAB_TO_MODULE_MAP[tabId];
   if (!key) return true;
   return perms.permissions[key] !== false;
@@ -493,6 +495,16 @@ function SchoolPortalApp() {
       .then((perms) => setModulePermissions(perms))
       .catch(() => {});
   }, [authUserId, refreshData]);
+
+  const handlePermissionsChanged = useCallback((next: StoredModulePermissions) => {
+    setModulePermissions(next);
+  }, []);
+
+  useEffect(() => {
+    if (modulePermissions && !isNavTabModuleEnabled(activeTab, modulePermissions)) {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, modulePermissions]);
 
   useEffect(() => {
     const label = data?.settings?.schoolName || data?.settings?.shortName;
@@ -638,20 +650,21 @@ function SchoolPortalApp() {
   }
 
   const isSuperAdmin = isUserSuper(authUser);
+  const resultsModuleOn = modulePermissions ? modulePermissions.permissions.results !== false : true;
   const visibleNavItems = PORTAL_NAV_ITEMS.filter(
-    (item) =>
-      item.canAccess(authUser) && isNavTabModuleEnabled(item.id, modulePermissions, isSuperAdmin)
+    (item) => item.canAccess(authUser) && isNavTabModuleEnabled(item.id, modulePermissions)
   );
-  const activeTabModuleDisabled = !isNavTabModuleEnabled(activeTab, modulePermissions, isSuperAdmin);
+  const activeTabModuleDisabled = !isNavTabModuleEnabled(activeTab, modulePermissions);
   const roleBadgeLabel =
     authUser.designation || (isSuperAdmin ? 'Super Admin' : `${authUser.assignedClass} Admin`);
   const canCreateOrManageResults =
-    isSuperAdmin ||
-    authUser.role === 'class_admin' ||
-    hasAnyPermission(authUser, ['manage_exams', 'manage_school']);
+    resultsModuleOn &&
+    (isSuperAdmin ||
+      authUser.role === 'class_admin' ||
+      hasAnyPermission(authUser, ['manage_exams', 'manage_school']));
 
   const isHostelAdmin = (authUser.designation || '').trim().toLowerCase() === 'hostel admin';
-  const mobilePrimaryTabs: Array<{
+  const rawMobilePrimaryTabs: Array<{
     id: NavTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -663,6 +676,15 @@ function SchoolPortalApp() {
       : { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
     { id: 'results', label: 'Results', icon: Trophy },
   ];
+  const mobilePrimaryTabs = rawMobilePrimaryTabs.filter((tab) =>
+    isNavTabModuleEnabled(tab.id, modulePermissions)
+  );
+  const mobileGridColsClass =
+    mobilePrimaryTabs.length + 1 === 4
+      ? 'grid-cols-4'
+      : mobilePrimaryTabs.length + 1 === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-5';
 
   const activeScreenTitle =
     activeTab === 'result-maker'
@@ -995,23 +1017,25 @@ function SchoolPortalApp() {
                 <PWAInstallButton variant="mobile-bar" />
               </div>
               <WhatsAppActionLink variant="mobile-header" />
-              <button
-                type="button"
-                onClick={handleCreateResult}
-                title={resultCreationEnabled ? 'Create Result Card' : 'Create Result is currently OFF'}
-                className={`inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 sm:px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  resultCreationEnabled
-                    ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
-                    : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
-                }`}
-              >
-                {resultCreationEnabled ? (
-                  <Plus className="w-3.5 h-3.5" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5" />
-                )}
-                {resultCreationEnabled ? 'Result' : 'OFF'}
-              </button>
+              {resultsModuleOn && (
+                <button
+                  type="button"
+                  onClick={handleCreateResult}
+                  title={resultCreationEnabled ? 'Create Result Card' : 'Create Result is currently OFF'}
+                  className={`inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 sm:px-3 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    resultCreationEnabled
+                      ? 'bg-[#0b245b] hover:bg-[#081b45] text-white'
+                      : 'bg-red-100 hover:bg-red-200 text-red-800 border border-red-200'
+                  }`}
+                >
+                  {resultCreationEnabled ? (
+                    <Plus className="w-3.5 h-3.5" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  {resultCreationEnabled ? 'Result' : 'OFF'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSibaqMenuOpen(true)}
@@ -1126,6 +1150,7 @@ function SchoolPortalApp() {
               classFees={classFees}
               studentFees={studentFees}
               erp={erp}
+              modulePermissions={modulePermissions}
               seeding={seeding}
               onNavigate={handleNavigate}
               onCreateResult={handleCreateResult}
@@ -1588,7 +1613,7 @@ function SchoolPortalApp() {
               onClearInitialModule={() => setSettingsInitialModule(null)}
               logsCount={logs.length}
               modulePermissions={modulePermissions}
-              onPermissionsChanged={(next) => setModulePermissions(next)}
+              onPermissionsChanged={handlePermissionsChanged}
               onNavigate={handleNavigate}
               onRefreshData={refreshData}
             />
@@ -1674,13 +1699,15 @@ function SchoolPortalApp() {
               >
                 Dashboard
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectTab('result-view')}
-                className="hover:text-[#0b245b] transition-colors cursor-pointer"
-              >
-                Result View
-              </button>
+              {resultsModuleOn && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('result-view')}
+                  className="hover:text-[#0b245b] transition-colors cursor-pointer"
+                >
+                  Result View
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleSelectTab('profile')}
@@ -1706,7 +1733,7 @@ function SchoolPortalApp() {
         aria-label="Mobile navigation"
         className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-4px_20px_rgba(11,36,91,0.06)]"
       >
-        <div className="grid grid-cols-5 h-[58px] items-center">
+        <div className={`grid ${mobileGridColsClass} h-[58px] items-center`}>
           {mobilePrimaryTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive =
@@ -1868,22 +1895,24 @@ function SchoolPortalApp() {
                 <WhatsAppActionLink variant="menu" onClick={() => setSibaqMenuOpen(false)} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCreateResult}
-                  className={`inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer ${
-                    resultCreationEnabled
-                      ? 'bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b]'
-                      : 'bg-red-500/90 hover:bg-red-600 text-white'
-                  }`}
-                >
-                  {resultCreationEnabled ? (
-                    <Plus className="w-3.5 h-3.5" />
-                  ) : (
-                    <Lock className="w-3.5 h-3.5" />
-                  )}
-                  {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
-                </button>
+                {resultsModuleOn && (
+                  <button
+                    type="button"
+                    onClick={handleCreateResult}
+                    className={`inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer ${
+                      resultCreationEnabled
+                        ? 'bg-[#e5a91f] hover:bg-[#f2ba34] text-[#0b245b]'
+                        : 'bg-red-500/90 hover:bg-red-600 text-white'
+                    }`}
+                  >
+                    {resultCreationEnabled ? (
+                      <Plus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                    {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleSignOut}

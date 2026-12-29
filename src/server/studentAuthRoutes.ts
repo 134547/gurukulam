@@ -664,10 +664,13 @@ export function registerStudentAuthRoutes(
         }))
         .sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
 
-      const chatEnabled = isChatEnabledForClass(chatSettings, baseStudent.className);
+      const chatEnabled =
+        Boolean(modulePerms.permissions.chat) &&
+        isChatEnabledForClass(chatSettings, baseStudent.className);
 
+      const resultsTabEnabled = Boolean(modulePerms.permissions.results);
       const resultsPublished = Boolean(
-        modulePerms.permissions.results && modulePerms.studentResultPublished
+        resultsTabEnabled && modulePerms.studentResultPublished
       );
       const visibleResults = resultsPublished ? studentResults : [];
       const visibleUploadedPdfs = resultsPublished ? uploadedResultPdfs : [];
@@ -702,6 +705,7 @@ export function registerStudentAuthRoutes(
         results: visibleResults,
         uploadedResultPdfs: visibleUploadedPdfs,
         resultsPublished,
+        resultsTabEnabled,
         chatEnabled,
         achievements,
         videos,
