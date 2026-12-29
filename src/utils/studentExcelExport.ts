@@ -70,6 +70,7 @@ function buildStudentSheet(
     'SN',
     'Roll No',
     'Admission No',
+    'Admission Date',
     'Student Name',
     'Class',
     'Section',
@@ -102,6 +103,7 @@ function buildStudentSheet(
       index + 1,
       s.rollNo || '',
       s.admissionNo || '',
+      s.admissionDate || '',
       s.name || '',
       s.className || '',
       s.section || '',
@@ -122,7 +124,7 @@ function buildStudentSheet(
 
   const ws = XLSX.utils.aoa_to_sheet(rows);
 
-  // Merge institutional header rows across all 18 columns
+  // Merge institutional header rows across all 19 columns
   const lastColIdx = headers.length - 1;
   ws['!merges'] = [
     { s: { r: 0, c: 0 }, e: { r: 0, c: lastColIdx } },
@@ -131,7 +133,7 @@ function buildStudentSheet(
   ];
 
   // Auto-fit readable column widths based on actual cell lengths
-  const minWidths = [6, 10, 15, 24, 13, 9, 10, 22, 20, 15, 11, 10, 20, 14, 11, 14, 8, 10];
+  const minWidths = [6, 10, 15, 14, 24, 13, 9, 10, 22, 20, 15, 11, 10, 20, 14, 11, 14, 8, 10];
   ws['!cols'] = headers.map((h, colIdx) => {
     let maxLen = Math.max(h.length + 2, minWidths[colIdx] ?? 12);
     for (let r = 5; r < rows.length; r += 1) {
@@ -144,7 +146,7 @@ function buildStudentSheet(
     return { wch: Math.min(maxLen, 36) };
   });
 
-  // Enable Excel AutoFilter on the column header row (Row 5 -> A5:R{end})
+  // Enable Excel AutoFilter on the column header row (Row 5 -> A5:S{end})
   if (studentList.length > 0) {
     const endColLetter = XLSX.utils.encode_col(lastColIdx);
     ws['!autofilter'] = { ref: `A5:${endColLetter}${5 + studentList.length}` };
