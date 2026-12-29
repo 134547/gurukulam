@@ -489,25 +489,38 @@ export function downloadSchoolReceiptPdf(settings: SchoolSettings, payment: Scho
   doc.setFont('helvetica', 'normal');
   doc.text(`Date: ${fmtFeeDate(payment.date)}`, w - m, y, { align: 'right' });
   y += 18;
-  doc.text(`Student: ${payment.studentName} (${payment.className} · Adm: ${payment.admissionNo || '—'})`, m, y);
+  doc.text(
+    `Student: ${payment.studentName} (${payment.className}${payment.rollNo ? ` · Roll: ${payment.rollNo}` : ''} · Adm: ${payment.admissionNo || '—'})`,
+    m,
+    y
+  );
   doc.text(`Session: ${payment.session}`, w - m, y, { align: 'right' });
   y += 18;
   doc.text(`Fee Type: ${payment.billKind === 'monthly' ? 'Monthly School Fee' : 'External Fee'}`, m, y);
   doc.text(`Bill No: ${payment.billNo}`, w - m, y, { align: 'right' });
   y += 18;
   doc.text(`Months / Items: ${payment.monthsLabel}`, m, y);
-  doc.text(`Status: ${payment.status}`, w - m, y, { align: 'right' });
-  y += 24;
+  doc.text(`Status: ${payment.status}${payment.verifiedPayment ? ' (Verified)' : ''}`, w - m, y, { align: 'right' });
+  y += 22;
 
   doc.setFillColor(238, 242, 255);
-  doc.roundedRect(m, y, w - m * 2, 42, 6, 6, 'F');
+  doc.roundedRect(m, y, w - m * 2, 46, 6, 6, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(11, 36, 91);
-  doc.text(`Amount Paid (${payment.method}${payment.reference ? ` · Ref: ${payment.reference}` : ''})`, m + 14, y + 25);
+  doc.text(`Amount Paid (${payment.method}${payment.reference ? ` · Ref: ${payment.reference}` : ''})`, m + 14, y + 20);
   doc.setFontSize(14);
-  doc.text(fmtPdfInr(payment.amount), w - m - 14, y + 26, { align: 'right' });
-  y += 66;
+  doc.text(fmtPdfInr(payment.amount), w - m - 14, y + 21, { align: 'right' });
+  if (typeof payment.remainingBalanceAfter === 'number') {
+    doc.setFontSize(9.5);
+    doc.setTextColor(payment.remainingBalanceAfter > 0 ? 190 : 5, payment.remainingBalanceAfter > 0 ? 18 : 150, payment.remainingBalanceAfter > 0 ? 60 : 105);
+    doc.text(
+      `Remaining Balance on Bill: ${fmtPdfInr(payment.remainingBalanceAfter)}`,
+      m + 14,
+      y + 38
+    );
+  }
+  y += 70;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);

@@ -3605,8 +3605,16 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       const method: FeePaymentMode = ALLOWED_FEE_MODES.includes(body.method)
         ? (body.method as FeePaymentMode)
         : 'Cash';
+      if (body.verified === false) {
+        res.status(400).json({ error: 'Please verify that this payment has been received before confirming.' });
+        return;
+      }
       const reference = sanitizeStr(String(body.reference || ''), 80);
       const notes = sanitizeStr(String(body.notes || ''), 240);
+      const verifiedPayment = true;
+      const studentLookup = await listStudents().catch(() => []);
+      const findRoll = (studentId: string) =>
+        studentLookup.find((s) => s.id === studentId)?.rollNo || '';
 
       type PayOutcome =
         | { error: string; status: number }
@@ -3629,6 +3637,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
               },
             };
           }
+          const remainingAfter = roundFeeMoney(Math.max(0, bill.remainingBalance - amount));
           const payment: SchoolFeePaymentRecord = {
             id: makeSafeId('sfp'),
             receiptNo: generateFeeCode(prefix, date),
@@ -3638,11 +3647,14 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
             studentId: bill.studentId,
             studentName: bill.studentName,
             admissionNo: bill.admissionNo,
+            rollNo: findRoll(bill.studentId),
             className: bill.className,
             session: bill.session,
             monthsLabel: bill.month,
             date,
             amount,
+            remainingBalanceAfter: remainingAfter,
+            verifiedPayment,
             method,
             reference,
             notes,
@@ -3667,6 +3679,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
               },
             };
           }
+          const remainingAfter = roundFeeMoney(Math.max(0, bill.balanceAmount - amount));
           const payment: SchoolFeePaymentRecord = {
             id: makeSafeId('sfp'),
             receiptNo: generateFeeCode(prefix, date),
@@ -3676,11 +3689,14 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
             studentId: bill.studentId,
             studentName: bill.studentName,
             admissionNo: bill.admissionNo,
+            rollNo: findRoll(bill.studentId),
             className: bill.className,
             session: bill.session,
             monthsLabel: bill.itemsSummary,
             date,
             amount,
+            remainingBalanceAfter: remainingAfter,
+            verifiedPayment,
             method,
             reference,
             notes,

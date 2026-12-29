@@ -34,6 +34,7 @@ export type NavTab =
   | 'videos'
   | 'profiles'
   | 'student-users'
+  | 'teacher-documents'
   | 'settings'
   | 'profile';
 

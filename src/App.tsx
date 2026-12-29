@@ -109,6 +109,7 @@ import { SchoolVideosView } from './components/videos/SchoolVideosView';
 import { ProfilesDirectoryView } from './components/profiles/ProfilesDirectoryView';
 import { StudentPortalWorkspace } from './components/student/StudentPortalWorkspace';
 import { StudentUsersView } from './components/student/StudentUsersView';
+import { TeacherDocumentsView } from './components/teachers/TeacherDocumentsView';
 import type { StudentAuthUser } from './types/studentAuth';
 import { initGoogleDriveAuth } from './services/googleDriveService';
 import type { SettingsModuleKey } from './types/portalSettings';
@@ -178,6 +179,12 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     icon: Users,
     canAccess: (u) =>
       isUserSuper(u) || hasAnyPermission(u, ['manage_teachers', 'manage_school', 'manage_staff']),
+  },
+  {
+    id: 'teacher-documents',
+    label: 'Teacher Docs',
+    icon: BookMarked,
+    canAccess: () => true,
   },
   {
     id: 'profiles',
@@ -1247,6 +1254,8 @@ function SchoolPortalApp() {
           )}
 
           {activeTab === 'student-users' && <StudentUsersView currentUser={authUser} />}
+
+          {activeTab === 'teacher-documents' && <TeacherDocumentsView currentUser={authUser} />}
 
           {activeTab === 'profiles' && (
             <ProfilesDirectoryView

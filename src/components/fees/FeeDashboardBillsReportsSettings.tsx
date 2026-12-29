@@ -123,6 +123,54 @@ export const FeeDashboardView: React.FC<FeeDashboardViewProps> = ({
     });
   }, [orderedClasses, students, schoolFees]);
 
+  const [stuQuery, setStuQuery] = useState('');
+  const [stuStatusFilter, setStuStatusFilter] = useState<'ALL' | 'Paid' | 'Partially Paid' | 'Pending'>('ALL');
+  const [stuClassFilter, setStuClassFilter] = useState('ALL');
+
+  const studentFeeSummary = useMemo(() => {
+    const q = stuQuery.trim().toLowerCase();
+    return students
+      .map((stu) => {
+        const mBills = schoolFees.monthlyBills.filter((b) => b.studentId === stu.id);
+        const eBills = schoolFees.externalBills.filter((b) => b.studentId === stu.id);
+        const totalFee =
+          mBills.reduce((s, b) => s + (b.feeDue || 0), 0) +
+          eBills.reduce((s, b) => s + (b.totalAmount || 0), 0);
+        const paidFee = schoolFees.payments
+          .filter((p) => p.studentId === stu.id && p.status === 'Confirmed')
+          .reduce((s, p) => s + (p.amount || 0), 0);
+        const remainingFee = Math.max(
+          0,
+          mBills.reduce((s, b) => s + (b.remainingBalance || 0), 0) +
+            eBills.reduce((s, b) => s + (b.balanceAmount || 0), 0)
+        );
+        const status: 'Paid' | 'Partially Paid' | 'Pending' =
+          totalFee > 0 && remainingFee === 0
+            ? 'Paid'
+            : paidFee > 0 && remainingFee > 0
+              ? 'Partially Paid'
+              : totalFee === 0 && paidFee > 0
+                ? 'Paid'
+                : 'Pending';
+        return { stu, totalFee, paidFee, remainingFee, status };
+      })
+      .filter((row) => {
+        if (stuClassFilter !== 'ALL' && normalizeClassName(row.stu.className) !== stuClassFilter) {
+          return false;
+        }
+        if (stuStatusFilter !== 'ALL' && row.status !== stuStatusFilter) return false;
+        if (!q) return true;
+        return `${row.stu.name} ${row.stu.admissionNo} ${row.stu.className} ${row.stu.rollNo}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => {
+        const c = a.stu.className.localeCompare(b.stu.className, undefined, { numeric: true });
+        if (c !== 0) return c;
+        return (a.stu.rollNo || '').localeCompare(b.stu.rollNo || '', undefined, { numeric: true }) || a.stu.name.localeCompare(b.stu.name);
+      });
+  }, [students, schoolFees, stuQuery, stuStatusFilter, stuClassFilter]);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -318,6 +366,116 @@ export const FeeDashboardView: React.FC<FeeDashboardViewProps> = ({
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      {/* All Students Fees Overview Table */}
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+        <div className="px-4 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-[#0b245b]">
+              All Students Fee Status ({studentFeeSummary.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Remaining Fees = Total Billed Fees − Total Paid Fees (Paid, Partially Paid &amp; Pending)
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={stuQuery}
+                onChange={(e) => setStuQuery(e.target.value)}
+                placeholder="Search name / admission no..."
+                className="h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 text-xs w-48"
+              />
+            </div>
+            <select
+              value={stuClassFilter}
+              onChange={(e) => setStuClassFilter(e.target.value)}
+              className="h-8 px-2 rounded-lg border border-slate-200 text-xs font-bold text-[#0b245b]"
+            >
+              <option value="ALL">All Classes</option>
+              {orderedClasses.map((cn) => (
+                <option key={cn} value={cn}>
+                  {cn}
+                </option>
+              ))}
+            </select>
+            <select
+              value={stuStatusFilter}
+              onChange={(e) => setStuStatusFilter(e.target.value as 'ALL' | 'Paid' | 'Partially Paid' | 'Pending')}
+              className="h-8 px-2 rounded-lg border border-slate-200 text-xs font-bold text-[#0b245b]"
+            >
+              <option value="ALL">All Status</option>
+              <option value="Paid">Paid</option>
+              <option value="Partially Paid">Partially Paid</option>
+              <option value="Pending">Pending</option>
+            </select>
+          </div>
+        </div>
+        <div className="overflow-x-auto max-h-96 overflow-y-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                <th className="py-2.5 px-4">Student</th>
+                <th className="py-2.5 px-3">Adm No</th>
+                <th className="py-2.5 px-3">Class / Roll</th>
+                <th className="py-2.5 px-3 text-right">Total Fees</th>
+                <th className="py-2.5 px-3 text-right">Paid Fees</th>
+                <th className="py-2.5 px-3 text-right">Remaining</th>
+                <th className="py-2.5 px-3 text-center">Status</th>
+                <th className="py-2.5 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {studentFeeSummary.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                    No matching students found.
+                  </td>
+                </tr>
+              ) : (
+                studentFeeSummary.map(({ stu, totalFee, paidFee, remainingFee, status }) => (
+                  <tr key={stu.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-4 font-bold text-[#0b245b]">{stu.name}</td>
+                    <td className="py-2.5 px-3 font-mono-num text-slate-600">{stu.admissionNo || '—'}</td>
+                    <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                      {stu.className} · Roll {stu.rollNo || '—'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-700">
+                      {fmtInr2(totalFee)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-bold text-emerald-700">
+                      {fmtInr2(paidFee)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-bold text-rose-600">
+                      {fmtInr2(remainingFee)}
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${billStatusBadgeClass(
+                          status
+                        )}`}
+                      >
+                        {status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudentLedger(stu.id)}
+                        className="px-2.5 py-1 rounded-lg bg-[#0b245b] text-white text-[11px] font-bold hover:bg-[#081b45] cursor-pointer"
+                      >
+                        Ledger / Pay
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -1951,6 +2109,7 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                 <th className="py-2.5 px-4">Class</th>
                 <th className="py-2.5 px-3 text-right">Monthly Fee (₹)</th>
+                <th className="py-2.5 px-3 text-right">Quarterly (3 Mo)</th>
                 <th className="py-2.5 px-3 text-right">Annual / Other (₹)</th>
                 <th className="py-2.5 px-3 text-right">12-Mo Total (₹)</th>
                 <th className="py-2.5 px-4">Notes</th>
@@ -1959,7 +2118,9 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
             <tbody className="divide-y divide-slate-100">
               {orderedClasses.map((cn) => {
                 const d = classDrafts[cn] || { monthlyFee: '0', annualFee: '0', notes: '' };
-                const total = (Number(d.monthlyFee) || 0) * 12 + (Number(d.annualFee) || 0);
+                const monthlyVal = Number(d.monthlyFee) || 0;
+                const quarterlyVal = monthlyVal * 3;
+                const total = monthlyVal * 12 + (Number(d.annualFee) || 0);
                 return (
                   <tr key={cn}>
                     <td className="py-2 px-4 font-bold text-[#0b245b]">{cn}</td>
@@ -1976,6 +2137,9 @@ export const FeeSettingsView: React.FC<FeeSettingsViewProps> = ({
                         }
                         className="w-28 h-8 px-2.5 rounded-lg border border-slate-200 text-right font-bold"
                       />
+                    </td>
+                    <td className="py-2 px-3 text-right tabular-nums font-bold text-[#0b245b]">
+                      {fmtInr2(quarterlyVal)}
                     </td>
                     <td className="py-2 px-3 text-right">
                       <input

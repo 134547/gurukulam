@@ -208,6 +208,7 @@ import {
 import { registerImageManagementRoutes } from './imageManagementRoutes.ts';
 import { registerVideoRoutes } from './videoRoutes.ts';
 import { registerStudentAuthRoutes } from './studentAuthRoutes.ts';
+import { registerTeacherDocsRoutes } from './teacherDocsRoutes.ts';
 
 interface AuthedRequest extends Request {
   authUser?: AuthUser;
@@ -5049,6 +5050,12 @@ registerStudentAuthRoutes(app, {
   persistImageToTurso: (rawDataUrl, opts) => persistImageToTurso(rawDataUrl, opts),
   parseImageDataUrl,
   isAllowedMediaUrl,
+});
+
+registerTeacherDocsRoutes(app, {
+  requireAuth,
+  appendActivityLog,
+  sendRouteError,
 });
 
 // ---------- IMAGEKIT + TURSO DATA STORAGE ROUTES ----------

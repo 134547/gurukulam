@@ -577,6 +577,7 @@ interface RecordPaymentsViewProps {
     method: FeePaymentMode;
     reference?: string;
     notes?: string;
+    verified?: boolean;
   }) => Promise<SchoolFeePaymentRecord>;
   onOpenReceipt: (payment: SchoolFeePaymentRecord) => void;
 }
@@ -610,6 +611,7 @@ export const RecordPaymentsView: React.FC<RecordPaymentsViewProps> = ({
   const [method, setMethod] = useState<FeePaymentMode>('Cash');
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
+  const [verified, setVerified] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const studentChoices = useMemo(() => {
@@ -644,7 +646,7 @@ export const RecordPaymentsView: React.FC<RecordPaymentsViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeBill) return;
+    if (!activeBill || !verified) return;
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0) return;
     setSaving(true);
@@ -657,10 +659,12 @@ export const RecordPaymentsView: React.FC<RecordPaymentsViewProps> = ({
         method,
         reference: reference.trim(),
         notes: notes.trim(),
+        verified: true,
       });
       setAmount('');
       setReference('');
       setNotes('');
+      setVerified(false);
       onClearPreselected?.();
       onOpenReceipt(payment);
     } finally {
@@ -895,13 +899,37 @@ export const RecordPaymentsView: React.FC<RecordPaymentsViewProps> = ({
                 />
               </div>
 
+              {Number(amount) > 0 && (
+                <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-center justify-between text-xs font-bold text-[#0b245b]">
+                  <span>Remaining Balance After Payment</span>
+                  <span className="font-black tabular-nums">
+                    {fmtInr2(Math.max(0, activeRemaining - Math.max(0, Number(amount) || 0)))}
+                  </span>
+                </div>
+              )}
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] font-semibold text-amber-950 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={verified}
+                  onChange={(e) => setVerified(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-[#0b245b] rounded"
+                />
+                <span>
+                  I verify that this payment of{' '}
+                  <strong>{Number(amount) > 0 ? fmtInr2(Number(amount)) : '₹0'}</strong> via{' '}
+                  <strong>{method}</strong> has actually been received and matched before marking it
+                  successful.
+                </span>
+              </label>
+
               <button
                 type="submit"
-                disabled={saving}
-                className="w-full h-11 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                disabled={saving || !verified}
+                className="w-full h-11 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4 text-[#e5a91f]" />
-                {saving ? 'Recording Payment...' : 'Confirm Payment & Generate Receipt'}
+                {saving ? 'Recording Payment...' : 'Confirm Verified Payment & Generate Receipt'}
               </button>
             </>
           )}

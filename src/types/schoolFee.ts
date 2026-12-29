@@ -93,6 +93,9 @@ export interface SchoolFeePaymentRecord {
   voidedBy?: string;
   voidedAt?: string;
   voidReason?: string;
+  rollNo?: string;
+  remainingBalanceAfter?: number;
+  verifiedPayment?: boolean;
 }
 
 export interface SchoolFeeModuleSettings {

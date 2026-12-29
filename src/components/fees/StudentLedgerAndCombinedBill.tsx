@@ -1723,20 +1723,28 @@ export const SchoolPaymentReceiptModal: React.FC<ReceiptModalProps> = ({
 
         <div className="p-6 space-y-4 text-xs">
           <div className="flex items-start justify-between gap-3 pb-3 border-b-2 border-[#0b245b]">
-            <div>
-              <div className="font-display text-lg font-black text-[#0b245b]">
-                {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+            <div className="flex items-start gap-3">
+              <img
+                src={SCHOOL_EMBLEM_URL}
+                alt="School Logo"
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 rounded-full object-contain border border-[#e5a91f] bg-white p-0.5 shrink-0"
+              />
+              <div>
+                <div className="font-display text-lg font-black text-[#0b245b]">
+                  {settings.schoolName || 'Swami Vivekanand Gurukulam Residential School'}
+                </div>
+                {settings.address && <div className="text-slate-500 mt-0.5">{settings.address}</div>}
               </div>
-              {settings.address && <div className="text-slate-500 mt-0.5">{settings.address}</div>}
             </div>
             <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 ${
                 payment.status === 'Confirmed'
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   : 'bg-rose-50 text-rose-700 border border-rose-200'
               }`}
             >
-              {payment.status}
+              {payment.status === 'Confirmed' && payment.verifiedPayment ? 'Verified & Paid' : payment.status}
             </span>
           </div>
 
@@ -1753,7 +1761,8 @@ export const SchoolPaymentReceiptModal: React.FC<ReceiptModalProps> = ({
               <div className="text-slate-500">Student</div>
               <div className="font-black text-[#0f1b33] uppercase">{payment.studentName}</div>
               <div className="text-slate-500">
-                {payment.className} · Adm: {payment.admissionNo || '—'}
+                {payment.className}
+                {payment.rollNo ? ` · Roll: ${payment.rollNo}` : ''} · Adm: {payment.admissionNo || '—'}
               </div>
             </div>
             <div className="text-right">
@@ -1763,18 +1772,32 @@ export const SchoolPaymentReceiptModal: React.FC<ReceiptModalProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#eef1f6] p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-bold uppercase text-slate-500">
-                Amount Received ({payment.method})
+          <div className="rounded-xl bg-[#eef1f6] p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-500">
+                  Amount Received ({payment.method})
+                </div>
+                {payment.reference && (
+                  <div className="text-[11px] text-slate-600 mt-0.5">Ref / UTR: {payment.reference}</div>
+                )}
               </div>
-              {payment.reference && (
-                <div className="text-[11px] text-slate-600 mt-0.5">Ref / UTR: {payment.reference}</div>
-              )}
+              <div className="font-display text-2xl font-black text-[#0b245b] tabular-nums">
+                {fmtInr2(payment.amount)}
+              </div>
             </div>
-            <div className="font-display text-2xl font-black text-[#0b245b] tabular-nums">
-              {fmtInr2(payment.amount)}
-            </div>
+            {typeof payment.remainingBalanceAfter === 'number' && (
+              <div className="pt-2 border-t border-slate-300/70 flex items-center justify-between text-[11px] font-bold">
+                <span className="text-slate-600">Remaining Balance on This Bill</span>
+                <span
+                  className={
+                    payment.remainingBalanceAfter > 0 ? 'text-rose-600 font-black' : 'text-emerald-700 font-black'
+                  }
+                >
+                  {fmtInr2(payment.remainingBalanceAfter)}
+                </span>
+              </div>
+            )}
           </div>
 
           {payment.status === 'Void' && (

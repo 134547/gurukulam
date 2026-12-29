@@ -756,6 +756,7 @@ export function recordSchoolFeePaymentV2Api(payload: {
   method: FeePaymentMode;
   reference?: string;
   notes?: string;
+  verified?: boolean;
 }): Promise<{ payment: SchoolFeePaymentRecord; schoolFees: SchoolFeeModuleData }> {
   return erpRequest('/api/school-fees/payments', {
     method: 'POST',
