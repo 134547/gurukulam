@@ -1696,13 +1696,32 @@ export function fetchModulePermissionsApi(): Promise<StoredModulePermissions> {
 }
 
 export function updateModulePermissionsApi(payload: {
-  permissions?: Partial<Record<ModulePermissionKey, boolean>>;
+  permissions?: Partial<Record<ModulePermissionKey | string, boolean>>;
   studentResultPublished?: boolean;
 }): Promise<StoredModulePermissions> {
   return apiRequest<StoredModulePermissions>('/api/module-permissions', {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+}
+
+export function addModulePermissionApi(payload: {
+  label: string;
+  description?: string;
+  navTabId?: string;
+  enabled?: boolean;
+}): Promise<StoredModulePermissions> {
+  return apiRequest<StoredModulePermissions>('/api/module-permissions/modules', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function removeModulePermissionApi(key: string): Promise<StoredModulePermissions> {
+  return apiRequest<StoredModulePermissions>(
+    `/api/module-permissions/modules/${encodeURIComponent(key)}`,
+    { method: 'DELETE' }
+  );
 }
 
 export function setStudentResultPublishApi(published: boolean): Promise<{

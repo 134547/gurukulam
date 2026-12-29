@@ -409,8 +409,12 @@ function isNavTabModuleEnabled(
   }
   if (!perms) return true;
   const key = TAB_TO_MODULE_MAP[tabId];
-  if (!key) return true;
-  return perms.permissions[key] !== false;
+  if (key && perms.permissions[key] === false) return false;
+  if (Array.isArray(perms.customModules)) {
+    const matched = perms.customModules.find((m) => m.navTabId === tabId);
+    if (matched && perms.permissions[matched.key] === false) return false;
+  }
+  return true;
 }
 
 function SchoolPortalApp() {

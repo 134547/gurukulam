@@ -19,6 +19,108 @@ export interface ModulePermissionMeta {
   navTabId?: string;
 }
 
+export interface CustomModulePermission {
+  key: string;
+  label: string;
+  description: string;
+  navTabId?: string;
+  isCustom: true;
+}
+
+export const PROTECTED_NAV_TABS = new Set<string>(['dashboard', 'settings', 'profile']);
+
+export const EXTRA_PORTAL_MODULE_CATALOG: Array<{
+  navTabId: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    navTabId: 'students',
+    label: 'Students',
+    description: 'Student directory, admissions & student profile records.',
+  },
+  {
+    navTabId: 'teachers',
+    label: 'Teachers',
+    description: 'Teachers list, staff info & faculty management.',
+  },
+  {
+    navTabId: 'teacher-documents',
+    label: 'Teacher Docs',
+    description: 'Teachers certificates, degrees & qualification documents vault.',
+  },
+  {
+    navTabId: 'profiles',
+    label: 'Profiles',
+    description: 'Combined Students & Teachers profile cards directory.',
+  },
+  {
+    navTabId: 'student-users',
+    label: 'Student Users',
+    description: 'Student login usernames & passwords directory.',
+  },
+  {
+    navTabId: 'staff-attendance',
+    label: 'Staff Attendance',
+    description: 'Teachers & staff daily attendance register.',
+  },
+  {
+    navTabId: 'attendance',
+    label: 'Student Attendance',
+    description: 'Class-wise daily student attendance register.',
+  },
+  {
+    navTabId: 'classes',
+    label: 'Classes',
+    description: 'School classes & class teacher assignments.',
+  },
+  {
+    navTabId: 'subjects',
+    label: 'Subjects',
+    description: 'Class-wise subjects & marking scheme setup.',
+  },
+  {
+    navTabId: 'timetable',
+    label: 'Timetable',
+    description: 'Daily & weekly class period timetable.',
+  },
+  {
+    navTabId: 'homework',
+    label: 'Homework',
+    description: 'Daily homework assignments for classes.',
+  },
+  {
+    navTabId: 'syllabus',
+    label: 'Syllabus',
+    description: 'Class-wise syllabus & course tracker.',
+  },
+  {
+    navTabId: 'videos',
+    label: 'Videos',
+    description: 'Class-wise & school-wide learning video uploads.',
+  },
+  {
+    navTabId: 'monthly-tests',
+    label: 'Monthly Tests',
+    description: 'Monthly test records & subject marks management.',
+  },
+  {
+    navTabId: 'academic-calendar',
+    label: 'Academic Calendar',
+    description: 'School events, holidays & exam calendar.',
+  },
+  {
+    navTabId: 'hostel',
+    label: 'Hostel Management',
+    description: 'Hostel rooms, attendance, meals, visitors & expenses.',
+  },
+  {
+    navTabId: 'activity-logs',
+    label: 'Activity Logs',
+    description: 'Portal audit history & staff action logs.',
+  },
+];
+
 export const MODULE_PERMISSION_LIST: ModulePermissionMeta[] = [
   {
     key: 'roles',
@@ -92,10 +194,11 @@ export const MODULE_PERMISSION_LIST: ModulePermissionMeta[] = [
   },
 ];
 
-export type ModulePermissionMap = Record<ModulePermissionKey, boolean>;
+export type ModulePermissionMap = Record<ModulePermissionKey, boolean> & Record<string, boolean>;
 
 export interface StoredModulePermissions {
   permissions: ModulePermissionMap;
+  customModules?: CustomModulePermission[];
   /** Separate publish button so Student Dashboard shows results ONLY after upload + ON */
   studentResultPublished: boolean;
   updatedBy?: string;
@@ -117,5 +220,6 @@ export const DEFAULT_MODULE_PERMISSIONS: StoredModulePermissions = {
     chat: false, // Locked OFF until Super Admin grants permission
     examination: true,
   },
+  customModules: [],
   studentResultPublished: false, // Locked OFF until Super Admin / Teacher uploads & turns ON
 };
