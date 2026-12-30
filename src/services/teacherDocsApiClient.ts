@@ -1,7 +1,7 @@
 import { apiRequest, getAuthToken } from './apiClient';
 import type {
+  AnyStaffDocumentCategory,
   TeacherDocsOverviewPayload,
-  TeacherDocumentCategory,
   TeacherDocumentRecord,
   TeacherQualificationProfile,
 } from '../types/teacherDocs';
@@ -34,7 +34,7 @@ export function saveTeacherQualificationApi(
 
 export function uploadTeacherDocumentApi(payload: {
   teacherId?: string;
-  category: TeacherDocumentCategory;
+  category: AnyStaffDocumentCategory;
   title: string;
   institutionOrBoard?: string;
   passingYear?: string;

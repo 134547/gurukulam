@@ -192,7 +192,7 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'teacher-documents',
-    label: 'Teacher Docs',
+    label: 'Teacher & Officer Docs',
     icon: BookMarked,
     canAccess: () => true,
   },
@@ -1255,6 +1255,8 @@ function SchoolPortalApp() {
               <StaffAttendancePageView
                 authUser={authUser}
                 teachers={teachers}
+                staffAccounts={erp.staffAccounts}
+                classAdmins={classAdmins}
                 teacherAttendance={teacherAttendance}
                 attendanceCorrections={erp.attendanceCorrections}
                 settings={settings}
@@ -1438,6 +1440,8 @@ function SchoolPortalApp() {
             <TeachersView
               authUser={authUser}
               teachers={teachers}
+              staffAccounts={erp.staffAccounts}
+              classAdmins={classAdmins}
               teacherAttendance={teacherAttendance}
               classes={classes}
               settings={settings}
@@ -1450,6 +1454,11 @@ function SchoolPortalApp() {
                 await refreshData();
               }}
               onRefreshData={refreshData}
+              onOpenStaffModule={
+                hasUserPermission(authUser, 'manage_staff')
+                  ? () => handleSelectTab('staff')
+                  : undefined
+              }
             />
           )}
 

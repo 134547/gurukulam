@@ -13,6 +13,22 @@ export const TEACHER_DOCUMENT_CATEGORIES = [
 
 export type TeacherDocumentCategory = (typeof TEACHER_DOCUMENT_CATEGORIES)[number];
 
+export const OFFICER_DOCUMENT_CATEGORIES = [
+  'Appointment / Joining Letter',
+  'Designation / Authorization Letter',
+  'ID Proof (Aadhaar / PAN / Voter ID)',
+  'Educational Certificate / Degree',
+  'Experience Letter',
+  'Address Proof',
+  'Passport / Photo ID',
+  'Bank Passbook / Cancelled Cheque',
+  'Other Officer Document',
+] as const;
+
+export type OfficerDocumentCategory = (typeof OFFICER_DOCUMENT_CATEGORIES)[number];
+
+export type AnyStaffDocumentCategory = TeacherDocumentCategory | OfficerDocumentCategory;
+
 export const TEACHER_HIGHEST_QUALIFICATIONS = [
   '12th / Intermediate',
   'D.El.Ed / JBT / BTC',
@@ -52,7 +68,7 @@ export interface TeacherDocumentRecord {
   teacherId: string;
   teacherName: string;
   ownerUserId: string;
-  category: TeacherDocumentCategory;
+  category: AnyStaffDocumentCategory;
   title: string;
   institutionOrBoard: string;
   passingYear: string;
@@ -88,9 +104,29 @@ export interface TeacherQualificationSummaryItem {
   classesTaughtCount: number;
 }
 
+export interface OfficerDocSummaryItem {
+  officerId: string;
+  officerName: string;
+  designation: string;
+  department: string;
+  employeeId: string;
+  username: string;
+  status: string;
+  photoDataUrl: string;
+  email: string;
+  phone: string;
+  joiningDate: string;
+  isSuperOfficer: boolean;
+  profile: TeacherQualificationProfile | null;
+  documentCount: number;
+  verifiedCount: number;
+  categoriesUploaded: string[];
+}
+
 export interface TeacherDocsOverviewPayload {
   isAdmin: boolean;
   matchedTeacherId: string | null;
+  matchedOfficerId?: string | null;
   summaries: TeacherQualificationSummaryItem[];
   documents: TeacherDocumentRecord[];
   stats: {
@@ -99,5 +135,14 @@ export interface TeacherDocsOverviewPayload {
     verifiedDocuments: number;
     teachersWithDocs: number;
     pgOrAboveCount: number;
+  };
+  officerSummaries?: OfficerDocSummaryItem[];
+  officerDocuments?: TeacherDocumentRecord[];
+  officerStats?: {
+    totalOfficers: number;
+    totalDocuments: number;
+    verifiedDocuments: number;
+    officersWithDocs: number;
+    activeOfficers: number;
   };
 }

@@ -1,6 +1,17 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { AuthUser, TeacherRecord } from '../types/school.ts';
-import { listTeachers } from '../db/schoolRepo.ts';
+import {
+  getSuperAdmin,
+  getUserProfilePhoto,
+  listClassAdmins,
+  listTeachers,
+} from '../db/schoolRepo.ts';
+import { listStoredStaffAccounts } from '../db/erpRepo.ts';
+import {
+  buildOfficerDirectoryEntries,
+  isOfficerId,
+  type OfficerDirectoryEntry,
+} from '../utils/officerHelpers.ts';
 import {
   generateTeacherDocId,
   getTeacherDocumentMetaFromTurso,
@@ -15,8 +26,10 @@ import {
 } from '../db/tursoTeacherDocs.ts';
 import {
   ALLOWED_TEACHER_DOC_MIME_TYPES,
+  OFFICER_DOCUMENT_CATEGORIES,
   TEACHER_DOCUMENT_CATEGORIES,
-  type TeacherDocumentCategory,
+  type AnyStaffDocumentCategory,
+  type OfficerDocSummaryItem,
   type TeacherDocsOverviewPayload,
   type TeacherQualificationProfile,
   type TeacherQualificationSummaryItem,
@@ -26,7 +39,10 @@ interface AuthedReq extends Request {
   authUser?: AuthUser;
 }
 
-const VALID_CATEGORIES = new Set<string>(TEACHER_DOCUMENT_CATEGORIES);
+const VALID_CATEGORIES = new Set<string>([
+  ...TEACHER_DOCUMENT_CATEGORIES,
+  ...OFFICER_DOCUMENT_CATEGORIES,
+]);
 const VALID_MIMES = new Set<string>(ALLOWED_TEACHER_DOC_MIME_TYPES);
 const MAX_BASE64_LENGTH = 3_600_000; // ~2.6 MB raw file stored safely inside Turso
 
@@ -135,6 +151,57 @@ function isPgOrAbove(qual: string): boolean {
   );
 }
 
+async function loadCanonicalOfficers(): Promise<OfficerDirectoryEntry[]> {
+  const [staffAccounts, classAdmins, superAdmin] = await Promise.all([
+    listStoredStaffAccounts().catch(() => []),
+    listClassAdmins().catch(() => []),
+    getSuperAdmin().catch(() => null),
+  ]);
+  let superPhoto = '';
+  if (superAdmin?.id) {
+    superPhoto = await getUserProfilePhoto(superAdmin.id).catch(() => '');
+  }
+  return buildOfficerDirectoryEntries({
+    staffAccounts,
+    classAdmins,
+    primarySuperAdmin: superAdmin
+      ? {
+          id: superAdmin.id,
+          username: superAdmin.username,
+          name: superAdmin.name,
+          designation: 'Super Admin',
+          photoDataUrl: superPhoto,
+        }
+      : null,
+  });
+}
+
+function findMatchingOfficerForUser(
+  user: AuthUser,
+  officers: OfficerDirectoryEntry[]
+): OfficerDirectoryEntry | null {
+  const uId = String(user.id || '').trim();
+  const uUser = String(user.username || '').trim().toLowerCase();
+  const uName = String(user.name || '').trim().toLowerCase();
+  if (uId) {
+    const byId = officers.find(
+      (o) => o.rawId === uId || o.rawId === `primary_${uId}` || o.rawId === `ca_${uId}`
+    );
+    if (byId) return byId;
+  }
+  if (uUser) {
+    const byUser = officers.find(
+      (o) => o.username && o.username.trim().toLowerCase() === uUser
+    );
+    if (byUser) return byUser;
+  }
+  if (uName) {
+    const byName = officers.find((o) => o.name.trim().toLowerCase() === uName);
+    if (byName) return byName;
+  }
+  return null;
+}
+
 export function registerTeacherDocsRoutes(
   app: Express,
   deps: {
@@ -155,27 +222,39 @@ export function registerTeacherDocsRoutes(
       }
 
       const isAdmin = isAdminViewer(actor);
-      const [teachers, qualMap, allDocs] = await Promise.all([
+      const [teachers, officers, qualMap, allDocs] = await Promise.all([
         listTeachers(),
+        loadCanonicalOfficers(),
         listTeacherQualificationsFromTurso(),
         listTeacherDocumentsFromTurso(),
       ]);
 
+      const teacherDocsAll = allDocs.filter((d) => !isOfficerId(d.teacherId));
+      const officerDocsAll = allDocs.filter((d) => isOfficerId(d.teacherId));
+
       const matched = findMatchingTeacherForUser(actor, teachers);
       const matchedTeacherId = matched?.id || null;
 
-      // Non-admin teachers see only their own profile & uploaded docs
-      const visibleTeachers = isAdmin
-        ? teachers
-        : matched
-          ? [matched]
-          : [];
+      const matchedOfficer = findMatchingOfficerForUser(actor, officers);
+      const matchedOfficerId = matchedOfficer?.id || null;
 
+      // Non-admin teachers see only their own profile & uploaded docs
+      const visibleTeachers = isAdmin ? teachers : matched ? [matched] : [];
       const visibleDocs = isAdmin
-        ? allDocs
-        : allDocs.filter(
+        ? teacherDocsAll
+        : teacherDocsAll.filter(
             (d) =>
               (matchedTeacherId && d.teacherId === matchedTeacherId) ||
+              (d.ownerUserId && d.ownerUserId === actor.id)
+          );
+
+      // Non-admin officers see only their own officer profile & uploaded docs
+      const visibleOfficers = isAdmin ? officers : matchedOfficer ? [matchedOfficer] : [];
+      const visibleOfficerDocs = isAdmin
+        ? officerDocsAll
+        : officerDocsAll.filter(
+            (d) =>
+              (matchedOfficerId && d.teacherId === matchedOfficerId) ||
               (d.ownerUserId && d.ownerUserId === actor.id)
           );
 
@@ -203,12 +282,37 @@ export function registerTeacherDocsRoutes(
         };
       });
 
+      const officerSummaries: OfficerDocSummaryItem[] = visibleOfficers.map((o) => {
+        const docsForOfficer = visibleOfficerDocs.filter((d) => d.teacherId === o.id);
+        const profile = qualMap[o.id] || null;
+        return {
+          officerId: o.id,
+          officerName: o.name,
+          designation: o.designation,
+          department: o.department,
+          employeeId: o.employeeId,
+          username: o.username,
+          status: o.status,
+          photoDataUrl: o.photoDataUrl || '',
+          email: o.email || '',
+          phone: o.phone || '',
+          joiningDate: o.joiningDate || '',
+          isSuperOfficer: o.isSuperOfficer,
+          profile,
+          documentCount: docsForOfficer.length,
+          verifiedCount: docsForOfficer.filter((d) => d.verified).length,
+          categoriesUploaded: Array.from(new Set(docsForOfficer.map((d) => d.category))),
+        };
+      });
+
       const teachersWithDocs = summaries.filter((s) => s.documentCount > 0).length;
       const pgOrAboveCount = summaries.filter((s) => isPgOrAbove(s.baseQualification)).length;
+      const officersWithDocs = officerSummaries.filter((s) => s.documentCount > 0).length;
 
       const payload: TeacherDocsOverviewPayload = {
         isAdmin,
         matchedTeacherId,
+        matchedOfficerId,
         summaries,
         documents: visibleDocs,
         stats: {
@@ -217,6 +321,15 @@ export function registerTeacherDocsRoutes(
           verifiedDocuments: visibleDocs.filter((d) => d.verified).length,
           teachersWithDocs,
           pgOrAboveCount,
+        },
+        officerSummaries,
+        officerDocuments: visibleOfficerDocs,
+        officerStats: {
+          totalOfficers: officerSummaries.length,
+          totalDocuments: visibleOfficerDocs.length,
+          verifiedDocuments: visibleOfficerDocs.filter((d) => d.verified).length,
+          officersWithDocs,
+          activeOfficers: officerSummaries.filter((o) => o.status === 'Active').length,
         },
       };
 
@@ -234,17 +347,32 @@ export function registerTeacherDocsRoutes(
         res.status(503).json({ error: 'Document storage is not configured on the server.' });
         return;
       }
-      const teacherId = sanitizeText(req.params.teacherId, 80);
-      const teachers = await listTeachers();
-      const target = teachers.find((t) => t.id === teacherId);
-      if (!target) {
-        res.status(404).json({ error: 'Teacher profile not found.' });
-        return;
+      const teacherId = sanitizeText(req.params.teacherId, 120);
+      let targetName = '';
+      let isOfficerTarget = false;
+
+      if (isOfficerId(teacherId)) {
+        const officers = await loadCanonicalOfficers();
+        const officer = officers.find((o) => o.id === teacherId);
+        if (!officer) {
+          res.status(404).json({ error: 'Officer profile not found.' });
+          return;
+        }
+        targetName = officer.name;
+        isOfficerTarget = true;
+      } else {
+        const teachers = await listTeachers();
+        const target = teachers.find((t) => t.id === teacherId);
+        if (!target) {
+          res.status(404).json({ error: 'Teacher profile not found.' });
+          return;
+        }
+        targetName = target.name;
       }
 
       if (!isSuperAdminOrPrincipal(actor)) {
         res.status(403).json({
-          error: 'Sirf Super Admin ya Principal hi teacher qualification profile update kar sakte hain.',
+          error: 'Sirf Super Admin ya Principal hi profile details update kar sakte hain.',
         });
         return;
       }
@@ -267,9 +395,9 @@ export function registerTeacherDocsRoutes(
 
       await appendActivityLog(
         actor.name,
-        'Updated Teacher Qualification',
-        'Teacher Docs',
-        `${target.name} · ${saved.highestQualification || 'Profile updated'}`
+        isOfficerTarget ? 'Updated Officer Profile Details' : 'Updated Teacher Qualification',
+        isOfficerTarget ? 'Officer Docs' : 'Teacher Docs',
+        `${targetName} · ${saved.highestQualification || 'Profile updated'}`
       ).catch(() => {});
 
       res.json({ ok: true, profile: saved });
@@ -294,22 +422,40 @@ export function registerTeacherDocsRoutes(
       }
 
       const b = req.body ?? {};
-      const teachers = await listTeachers();
-      const requestedTeacherId = sanitizeText(b.teacherId, 80);
+      const requestedTeacherId = sanitizeText(b.teacherId, 120);
 
-      let targetTeacher: TeacherRecord | null = null;
-      if (requestedTeacherId) {
-        targetTeacher = teachers.find((t) => t.id === requestedTeacherId) || null;
+      let targetId = `staff:${actor.id}`;
+      let targetName = actor.name;
+      let isOfficerTarget = false;
+
+      if (requestedTeacherId && isOfficerId(requestedTeacherId)) {
+        const officers = await loadCanonicalOfficers();
+        const officer = officers.find((o) => o.id === requestedTeacherId);
+        if (!officer) {
+          res.status(404).json({ error: 'Selected officer not found.' });
+          return;
+        }
+        targetId = officer.id;
+        targetName = officer.name;
+        isOfficerTarget = true;
+      } else if (requestedTeacherId) {
+        const teachers = await listTeachers();
+        const targetTeacher: TeacherRecord | null =
+          teachers.find((t) => t.id === requestedTeacherId) || null;
         if (!targetTeacher) {
           res.status(404).json({ error: 'Selected teacher not found.' });
           return;
         }
+        targetId = targetTeacher.id;
+        targetName = targetTeacher.name;
       }
 
       const categoryRaw = sanitizeText(b.category, 80);
-      const category: TeacherDocumentCategory = VALID_CATEGORIES.has(categoryRaw)
-        ? (categoryRaw as TeacherDocumentCategory)
-        : 'Other Certificate / Document';
+      const category: AnyStaffDocumentCategory = VALID_CATEGORIES.has(categoryRaw)
+        ? (categoryRaw as AnyStaffDocumentCategory)
+        : isOfficerTarget
+          ? 'Other Officer Document'
+          : 'Other Certificate / Document';
 
       const title = sanitizeText(b.title, 140) || category;
       const parsedFile = parseDocDataUrl(b.fileDataUrl);
@@ -323,8 +469,8 @@ export function registerTeacherDocsRoutes(
       const nowIso = new Date().toISOString();
       const doc = await insertTeacherDocumentInTurso({
         id: generateTeacherDocId(),
-        teacherId: targetTeacher?.id || `staff:${actor.id}`,
-        teacherName: targetTeacher?.name || actor.name,
+        teacherId: targetId,
+        teacherName: targetName,
         ownerUserId: actor.id,
         category,
         title,
@@ -347,8 +493,8 @@ export function registerTeacherDocsRoutes(
 
       await appendActivityLog(
         actor.name,
-        'Uploaded Teacher Document',
-        'Teacher Docs',
+        isOfficerTarget ? 'Uploaded Officer Document' : 'Uploaded Teacher Document',
+        isOfficerTarget ? 'Officer Docs' : 'Teacher Docs',
         `${doc.teacherName} · ${doc.category}: ${doc.title} (Turso)`
       ).catch(() => {});
 
@@ -376,11 +522,20 @@ export function registerTeacherDocsRoutes(
       const isAdmin = isAdminViewer(actor);
       const isOwner = record.ownerUserId === actor.id;
       if (!isAdmin && !isOwner) {
-        const teachers = await listTeachers();
-        const matched = findMatchingTeacherForUser(actor, teachers);
-        if (!matched || matched.id !== record.teacherId) {
-          res.status(403).json({ error: 'You are not authorized to view this document.' });
-          return;
+        if (isOfficerId(record.teacherId)) {
+          const officers = await loadCanonicalOfficers();
+          const matchedOfficer = findMatchingOfficerForUser(actor, officers);
+          if (!matchedOfficer || matchedOfficer.id !== record.teacherId) {
+            res.status(403).json({ error: 'You are not authorized to view this document.' });
+            return;
+          }
+        } else {
+          const teachers = await listTeachers();
+          const matched = findMatchingTeacherForUser(actor, teachers);
+          if (!matched || matched.id !== record.teacherId) {
+            res.status(403).json({ error: 'You are not authorized to view this document.' });
+            return;
+          }
         }
       }
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Award,
   BookOpen,
+  Building2,
   CheckCircle2,
   Download,
   Eye,
@@ -17,6 +18,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { OfficerDocumentsSection } from './OfficerDocumentsSection';
 import type { AuthUser } from '../../types/school';
 import {
   TEACHER_DOCUMENT_CATEGORIES,
@@ -67,6 +69,7 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
     );
   }, [currentUser.role, currentUser.isDirectorOrPrincipal, currentUser.designation]);
 
+  const [sectionMode, setSectionMode] = useState<'teachers' | 'officers'>('teachers');
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>(initialTeacherId || '');
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('ALL');
@@ -369,13 +372,12 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
             {canManageDocs ? 'Super Admin / Principal · Full Control' : 'Teacher Read-Only Vault'} · Turso Storage
           </div>
           <h2 className="font-display text-xl sm:text-2xl font-black tracking-tight">
-            Teacher Documents, Certificates &amp; Qualifications
+            Teacher &amp; Officer Documents Vault
           </h2>
           <p className="text-xs text-blue-100 max-w-2xl">
-            Sirf <strong className="text-[#fff1b8]">Super Admin ya Principal</strong> hi 10th, 12th, Degree,
-            PG, B.Ed, Experience &amp; ID certificates upload, verify ya delete kar sakte hain aur saare files{' '}
-            <strong className="text-[#fff1b8]">Turso Database</strong> me safe rehte hain. Teachers apne
-            uploaded documents yahan dekh aur download kar sakte hain.
+            Teachers ke qualifications/certificates aur{' '}
+            <strong className="text-[#fff1b8]">Officers (Principal, Vice Principal, Director, Admin, Super Admin)</strong>{' '}
+            ke official documents ke liye alag-alag secure sections. Sirf Super Admin ya Principal upload, verify ya delete kar sakte hain.
           </p>
         </div>
         <button
@@ -388,8 +390,54 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
         </button>
       </div>
 
-      {/* KPI Cards */}
-      {overview && (
+      {/* Section Switcher: Teacher Documents | Officer Documents */}
+      <div className="flex flex-wrap items-center gap-2 bg-white border border-stone-200 rounded-2xl p-2 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setSectionMode('teachers')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+            sectionMode === 'teachers'
+              ? 'bg-[#0b245b] text-white shadow-sm'
+              : 'text-stone-700 hover:bg-stone-100'
+          }`}
+        >
+          <GraduationCap className="w-4 h-4" />
+          Teacher Documents
+          {overview && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                sectionMode === 'teachers' ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0b245b]'
+              }`}
+            >
+              {overview.stats.totalDocuments}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSectionMode('officers')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+            sectionMode === 'officers'
+              ? 'bg-[#0b245b] text-white shadow-sm'
+              : 'bg-amber-50 text-[#0b245b] border border-amber-200 hover:bg-amber-100'
+          }`}
+        >
+          <Building2 className="w-4 h-4 text-[#e5a91f]" />
+          Officer Documents
+          {overview && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                sectionMode === 'officers' ? 'bg-white/20 text-white' : 'bg-[#0b245b] text-white'
+              }`}
+            >
+              {overview.officerStats?.totalDocuments ?? overview.officerDocuments?.length ?? 0}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* KPI Cards (Teacher section only; Officer section has its own KPI cards) */}
+      {overview && sectionMode === 'teachers' && (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="rounded-2xl bg-white border border-stone-200 p-4">
             <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
@@ -454,8 +502,21 @@ export const TeacherDocumentsView: React.FC<TeacherDocumentsViewProps> = ({
 
       {loading && !overview ? (
         <div className="py-16 text-center text-xs font-semibold text-stone-500">
-          Loading teacher documents...
+          Loading documents...
         </div>
+      ) : overview && sectionMode === 'officers' ? (
+        <OfficerDocumentsSection
+          currentUser={currentUser}
+          overview={overview}
+          canManageDocs={canManageDocs}
+          onRefresh={loadOverview}
+          onPreview={handleOpenPreview}
+          onDownload={handleDownload}
+          onVerify={handleVerify}
+          onDelete={handleDelete}
+          onNotice={setNotice}
+          onError={setError}
+        />
       ) : overview ? (
         <>
           {/* Teachers Qualification & Classes Overview Matrix */}

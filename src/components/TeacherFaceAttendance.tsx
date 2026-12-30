@@ -39,6 +39,7 @@ interface TeacherFaceAttendanceProps {
   teacherAttendance: TeacherAttendanceRecord[];
   settings: SchoolSettings;
   onUpdated: () => Promise<void>;
+  mode?: 'teacher' | 'officer';
 }
 
 export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
@@ -47,7 +48,11 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
   teacherAttendance,
   settings,
   onUpdated,
+  mode = 'teacher',
 }) => {
+  const isOfficerMode = mode === 'officer';
+  const personLabel = isOfficerMode ? 'Officer' : 'Teacher';
+  const personPlural = isOfficerMode ? 'officers' : 'teachers';
   const isSuperAdmin =
     authUser.role === 'super_admin' ||
     Boolean(authUser.isDirectorOrPrincipal) ||
@@ -101,7 +106,11 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
   const canMarkManually = windowStatus.open || isSuperAdmin;
 
   useEffect(() => {
-    if (!selectedTeacherId && teachers.length > 0) {
+    if (teachers.length === 0) {
+      if (selectedTeacherId) setSelectedTeacherId('');
+      return;
+    }
+    if (!selectedTeacherId || !teachers.some((t) => t.id === selectedTeacherId)) {
       setSelectedTeacherId(teachers[0].id);
     }
   }, [teachers, selectedTeacherId]);
@@ -193,7 +202,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
 
       void tryAutoSaveImageToDrive(
         { dataUrl: capturedImageBase64 },
-        `TeacherAttendance_${selectedTeacher.name}`,
+        `${personLabel}Attendance_${selectedTeacher.name}`,
         `Face attendance scan for ${selectedTeacher.name}`
       );
 
@@ -232,7 +241,9 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
       await saveManualTeacherAttendanceApi({ teacherId, date: registerDate, status });
       await onUpdated();
     } catch (err) {
-      setRegisterError(err instanceof Error ? err.message : 'Failed to save teacher attendance.');
+      setRegisterError(
+        err instanceof Error ? err.message : `Failed to save ${personLabel.toLowerCase()} attendance.`
+      );
     } finally {
       setMarkingTeacherId(null);
     }
@@ -285,10 +296,10 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
             <Clock className="w-4 h-4 shrink-0" />
             <span>
               {!settings.attendanceTimeEnabled
-                ? 'Teacher Attendance is OPEN (Always Open)'
+                ? `${personLabel} Attendance is OPEN (Always Open)`
                 : windowStatus.open && windowStatus.activeSlot
-                  ? `Teacher Attendance is OPEN — ${windowStatus.activeSlot.label} (${formatTime12h(windowStatus.activeSlot.startTime)} – ${formatTime12h(windowStatus.activeSlot.endTime)})`
-                  : 'Teacher Attendance Window is CLOSED'}
+                  ? `${personLabel} Attendance is OPEN — ${windowStatus.activeSlot.label} (${formatTime12h(windowStatus.activeSlot.startTime)} – ${formatTime12h(windowStatus.activeSlot.endTime)})`
+                  : `${personLabel} Attendance Window is CLOSED`}
             </span>
             {!windowStatus.open && isSuperAdmin && (
               <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-200/80 text-amber-950 text-[11px] font-bold">
@@ -329,7 +340,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <CalendarCheck className="w-4 h-4 text-[#0b245b]" />
-              Daily Teacher Attendance Register
+              Daily {personLabel} Attendance Register
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Present: <strong className="text-emerald-700">{presentCount}</strong> · Late:{' '}
@@ -357,15 +368,17 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
 
         {teachers.length === 0 ? (
           <div className="py-10 text-center text-sm text-slate-500">
-            No teachers registered yet. Super Admin can add teachers in the Teachers section first.
+            {isOfficerMode
+              ? 'No officers found yet. Add Principal, Vice Principal, Director, or Admin accounts in Staff & Roles first.'
+              : 'No teachers registered yet. Super Admin can add teachers in the Teachers section first.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
-                  <th className="py-3 px-4">Teacher</th>
-                  <th className="py-3 px-4">Assigned Class</th>
+                  <th className="py-3 px-4">{personLabel}</th>
+                  <th className="py-3 px-4">{isOfficerMode ? 'Role / Designation' : 'Assigned Class'}</th>
                   <th className="py-3 px-4">Method / Time</th>
                   <th className="py-3 px-4">Mark Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
@@ -536,7 +549,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
         {/* Left: Teacher Selection & Super-Admin Reference Photo */}
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900">1. Face Scan — Select Teacher</h2>
+            <h2 className="text-base font-bold text-slate-900">1. Face Scan — Select {personLabel}</h2>
             <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
               <Lock className="w-3 h-3" /> Super Admin Photo Locked
             </span>
@@ -544,8 +557,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
 
           {teachers.length === 0 ? (
             <div className="py-8 text-center text-sm text-slate-500">
-              No teachers registered yet. Super Admin must add teachers with their official photo
-              first.
+              No {personPlural} registered yet. Super Admin must add {personPlural} with their official photo first.
             </div>
           ) : (
             <>
@@ -559,7 +571,9 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
               >
                 {teachers.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} {t.assignedClass ? `— ${t.assignedClass}` : ''} ({t.designation})
+                    {isOfficerMode
+                      ? `${t.name} — ${t.designation}${t.specialization ? ` (${t.specialization})` : ''}`
+                      : `${t.name} ${t.assignedClass ? `— ${t.assignedClass}` : ''} (${t.designation})`}
                   </option>
                 ))}
               </select>
@@ -713,7 +727,7 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
               <div>
                 <h3 className="text-base font-extrabold">{viewingRecord.teacherName}</h3>
                 <p className="text-xs text-blue-100">
-                  Teacher Attendance · {viewingRecord.date}
+                  {personLabel} Attendance · {viewingRecord.date}
                 </p>
               </div>
               <button
@@ -740,9 +754,11 @@ export const TeacherFaceAttendance: React.FC<TeacherFaceAttendanceProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-[11px] font-bold uppercase text-slate-400">Assigned Class</div>
+                <div className="text-[11px] font-bold uppercase text-slate-400">
+                  {isOfficerMode ? 'Designation / Role' : 'Assigned Class'}
+                </div>
                 <div className="font-semibold text-slate-800 mt-0.5">
-                  {viewingRecord.assignedClass || 'General Faculty'}
+                  {viewingRecord.assignedClass || (isOfficerMode ? 'Officer' : 'General Faculty')}
                 </div>
               </div>
               <div>

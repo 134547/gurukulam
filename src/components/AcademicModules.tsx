@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   CalendarCheck,
   Camera,
   Check,
@@ -22,6 +23,7 @@ import {
   ScanFace,
   Search,
   Settings,
+  ShieldCheck,
   Trash2,
   Trophy,
   Upload,
@@ -59,8 +61,14 @@ import {
   todayIsoDate,
 } from '../types/school';
 import { addMonthsClamped } from '../types/hostelFee';
-import { hasAnyPermission, isSuperDesignation, type HostelModuleData } from '../types/erp';
+import {
+  hasAnyPermission,
+  isSuperDesignation,
+  type HostelModuleData,
+  type StaffAccountRecord,
+} from '../types/erp';
 import { savePortalSettingsApi } from '../services/apiClient';
+import { updateStaffAccountApi } from '../services/erpApiClient';
 import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
 import { ReportCardPreview } from './ReportCardPreview';
@@ -68,10 +76,17 @@ import { ResultPdfUploadView } from './ResultPdfUploadView';
 import { MobileActionMenu } from './MobileActionMenu';
 import { downloadSingleReportCardPdf } from '../utils/reportCardPdf';
 import { exportStudentsToExcel } from '../utils/studentExcelExport';
+import {
+  buildOfficerDirectoryEntries,
+  isOfficerId,
+  officerEntryToAttendancePerson,
+  type OfficerDirectoryEntry,
+} from '../utils/officerHelpers';
 import { tryAutoSaveImageToDrive } from '../services/googleDriveService';
 import { GoogleDriveConnectCard } from './GoogleDriveConnectCard';
 import { StudentProfileModal } from './profiles/StudentProfileModal';
 import { TeacherProfileModal } from './profiles/TeacherProfileModal';
+import { OfficerProfileModal, type OfficerProfileRecord } from './profiles/OfficerProfileModal';
 
 function resizePhotoToDataUrl(file: File, maxDim = 480): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -1727,6 +1742,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 interface TeachersViewProps {
   authUser: AuthUser;
   teachers: TeacherRecord[];
+  staffAccounts?: StaffAccountRecord[];
+  classAdmins?: ClassAdminAccount[];
   teacherAttendance: TeacherAttendanceRecord[];
   classes: SchoolClass[];
   settings: SchoolSettings;
@@ -1736,23 +1753,30 @@ interface TeachersViewProps {
   ) => Promise<void>;
   onDeleteTeacher: (id: string, name: string) => Promise<void>;
   onRefreshData: () => Promise<void>;
+  onOpenStaffModule?: () => void;
 }
 
 export const TeachersView: React.FC<TeachersViewProps> = ({
   authUser,
   teachers,
+  staffAccounts = [],
+  classAdmins = [],
   teacherAttendance,
   classes,
   settings,
   onSaveTeacher,
   onDeleteTeacher,
   onRefreshData,
+  onOpenStaffModule,
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
-  const [subTab, setSubTab] = useState<'directory' | 'face-attendance'>('directory');
+  const [subTab, setSubTab] = useState<
+    'directory' | 'officers' | 'face-attendance' | 'officer-attendance'
+  >('directory');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewingTeacher, setViewingTeacher] = useState<TeacherRecord | null>(null);
+  const [viewingOfficer, setViewingOfficer] = useState<OfficerProfileRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TeacherRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1776,6 +1800,78 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   });
 
   const classOptions = useMemo(() => getAllAvailableClasses(classes), [classes]);
+
+  const officerEntries = useMemo<OfficerDirectoryEntry[]>(
+    () =>
+      buildOfficerDirectoryEntries({
+        staffAccounts,
+        classAdmins,
+        currentUser: authUser,
+      }),
+    [staffAccounts, classAdmins, authUser]
+  );
+
+  const officerPeople = useMemo<TeacherRecord[]>(
+    () => officerEntries.map(officerEntryToAttendancePerson),
+    [officerEntries]
+  );
+
+  const teacherOnlyAttendance = useMemo(
+    () => teacherAttendance.filter((r) => !isOfficerId(r.teacherId)),
+    [teacherAttendance]
+  );
+
+  const officerOnlyAttendance = useMemo(
+    () => teacherAttendance.filter((r) => isOfficerId(r.teacherId)),
+    [teacherAttendance]
+  );
+
+  const filteredOfficers = useMemo(() => {
+    const q = teacherSearch.trim().toLowerCase();
+    return officerEntries.filter((o) => {
+      if (teacherStatusFilter === 'On Leave') return false;
+      if (teacherStatusFilter === 'Active' && o.status !== 'Active') return false;
+      if (teacherStatusFilter === 'Inactive' && o.status !== 'Inactive') return false;
+      if (!q) return true;
+      return (
+        o.name.toLowerCase().includes(q) ||
+        o.designation.toLowerCase().includes(q) ||
+        o.department.toLowerCase().includes(q) ||
+        o.phone.toLowerCase().includes(q) ||
+        o.email.toLowerCase().includes(q) ||
+        o.employeeId.toLowerCase().includes(q) ||
+        o.username.toLowerCase().includes(q) ||
+        'officer'.includes(q)
+      );
+    });
+  }, [officerEntries, teacherSearch, teacherStatusFilter]);
+
+  const toOfficerModalRecord = (entry: OfficerDirectoryEntry): OfficerProfileRecord => {
+    const staff = entry.source === 'staff' ? staffAccounts.find((s) => s.id === entry.rawId) : undefined;
+    return {
+      id: entry.id,
+      source: entry.source,
+      staffId: entry.source === 'staff' ? entry.rawId : undefined,
+      fullName: entry.name,
+      designation: entry.designation,
+      roleCategory: entry.roleCategory,
+      department: entry.department,
+      employeeId: entry.employeeId || undefined,
+      username: entry.username || undefined,
+      fatherName: staff?.fatherName,
+      mobile: entry.phone || undefined,
+      email: entry.email || undefined,
+      assignedClass: entry.assignedClass || undefined,
+      assignedClasses: staff?.assignedClasses,
+      joiningDate: entry.joiningDate || undefined,
+      lastLoginAt: staff?.lastLoginAt,
+      active: entry.status === 'Active',
+      photoDataUrl: entry.photoDataUrl || undefined,
+      isSuperOfficer: entry.isSuperOfficer,
+      permissions: staff?.customPermissions,
+      rank: entry.rank,
+    };
+  };
 
   const filteredTeachers = useMemo(() => {
     const q = teacherSearch.trim().toLowerCase();
@@ -1872,13 +1968,19 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     <div className="space-y-5">
       <div className="flex items-start sm:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Teachers</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Teachers &amp; Officers</h1>
           <p className="text-xs sm:text-sm text-slate-500">
             <span className="sm:hidden">
-              {subTab === 'directory' ? 'Faculty directory' : 'Teacher attendance'}
+              {subTab === 'directory'
+                ? 'Teachers & Officers list'
+                : subTab === 'officers'
+                  ? 'Officers directory'
+                  : subTab === 'officer-attendance'
+                    ? 'Officer attendance'
+                    : 'Teacher attendance'}
             </span>
             <span className="hidden sm:inline">
-              Faculty directory, Super Admin photo registry, and teacher attendance
+              Faculty &amp; Officers directory, Super Admin photo registry, and daily attendance
             </span>
           </p>
         </div>
@@ -1918,10 +2020,17 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             items={[
               {
                 id: 'faculty-dir',
-                label: 'Faculty Directory',
+                label: 'Teachers & Officers',
                 icon: <Users className="w-4 h-4 text-[#0b245b]" />,
                 active: subTab === 'directory',
                 onClick: () => setSubTab('directory'),
+              },
+              {
+                id: 'officers-only',
+                label: `Officers (${officerEntries.length})`,
+                icon: <Building2 className="w-4 h-4 text-[#e5a91f]" />,
+                active: subTab === 'officers',
+                onClick: () => setSubTab('officers'),
               },
               {
                 id: 'teacher-att',
@@ -1930,13 +2039,20 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 active: subTab === 'face-attendance',
                 onClick: () => setSubTab('face-attendance'),
               },
+              {
+                id: 'officer-att',
+                label: 'Officer Attendance',
+                icon: <ShieldCheck className="w-4 h-4 text-[#e5a91f]" />,
+                active: subTab === 'officer-attendance',
+                onClick: () => setSubTab('officer-attendance'),
+              },
             ]}
           />
         </div>
 
         {/* Desktop Full Actions */}
         <div className="hidden sm:flex flex-wrap items-center gap-2">
-          <div className="inline-flex bg-white border border-slate-200 rounded-lg p-1">
+          <div className="inline-flex flex-wrap bg-white border border-slate-200 rounded-lg p-1 gap-0.5">
             <button
               type="button"
               onClick={() => setSubTab('directory')}
@@ -1946,7 +2062,19 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Faculty Directory
+              All ({teachers.length + officerEntries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('officers')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
+                subTab === 'officers'
+                  ? 'bg-[#0b245b] text-white'
+                  : 'text-slate-700 hover:bg-amber-50'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5 text-[#e5a91f]" />
+              Officers ({officerEntries.length})
             </button>
             <button
               type="button"
@@ -1959,6 +2087,18 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             >
               <ScanFace className="w-3.5 h-3.5" />
               Teacher Attendance
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('officer-attendance')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
+                subTab === 'officer-attendance'
+                  ? 'bg-[#0b245b] text-white'
+                  : 'text-slate-700 hover:bg-amber-50'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#e5a91f]" />
+              Officer Attendance
             </button>
           </div>
 
@@ -1997,9 +2137,19 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         <TeacherFaceAttendance
           authUser={authUser}
           teachers={teachers}
-          teacherAttendance={teacherAttendance}
+          teacherAttendance={teacherOnlyAttendance}
           settings={settings}
           onUpdated={onRefreshData}
+          mode="teacher"
+        />
+      ) : subTab === 'officer-attendance' ? (
+        <TeacherFaceAttendance
+          authUser={authUser}
+          teachers={officerPeople}
+          teacherAttendance={officerOnlyAttendance}
+          settings={settings}
+          onUpdated={onRefreshData}
+          mode="officer"
         />
       ) : (
         <>
@@ -2242,8 +2392,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             </form>
           )}
 
-          {/* Teacher Search & Status Filter */}
-          {teachers.length > 0 && (
+          {/* Search & Status Filter */}
+          {(teachers.length > 0 || officerEntries.length > 0) && (
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="relative flex-1 sm:max-w-sm">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2251,7 +2401,11 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   type="text"
                   value={teacherSearch}
                   onChange={(e) => setTeacherSearch(e.target.value)}
-                  placeholder="Search teacher name, class, phone, enroll ID..."
+                  placeholder={
+                    subTab === 'officers'
+                      ? 'Search officer name, Principal, Director, Admin, phone...'
+                      : 'Search teacher / officer name, class, phone, enroll ID...'
+                  }
                   className="w-full h-9 pl-9 pr-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-full focus:outline-none focus:border-[#0b245b]"
                 />
               </div>
@@ -2260,17 +2414,20 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 onChange={(e) =>
                   setTeacherStatusFilter(e.target.value as 'ALL' | 'Active' | 'On Leave' | 'Inactive')
                 }
-                aria-label="Filter teachers by status"
+                aria-label="Filter teachers and officers by status"
                 className="h-9 px-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-full font-semibold text-slate-700"
               >
-                <option value="ALL">All Status ({teachers.length})</option>
+                <option value="ALL">
+                  All Status ({subTab === 'officers' ? officerEntries.length : teachers.length + officerEntries.length})
+                </option>
                 <option value="Active">Active</option>
-                <option value="On Leave">On Leave</option>
+                {subTab === 'directory' && <option value="On Leave">On Leave</option>}
                 <option value="Inactive">Inactive</option>
               </select>
             </div>
           )}
 
+          {subTab === 'directory' && (
           <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
             {filteredTeachers.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-500">
@@ -2389,6 +2546,130 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
               </div>
             )}
           </div>
+          )}
+
+          {/* Officers Section (shown inside both All/Directory & dedicated Officers tab) */}
+          <div className="bg-white border border-amber-200/90 rounded-xl overflow-hidden">
+            <div className="px-4 py-3.5 bg-gradient-to-r from-amber-50 to-white border-b border-amber-200/70 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#0b245b] flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-[#e5a91f]" />
+                  Officers ({filteredOfficers.length})
+                </h3>
+                <p className="text-[11px] text-slate-600">
+                  Principal, Vice Principal, Director, Super Admin, School Admin, Hostel Admin aur sabhi office role members — <strong>Officer</strong> ke roop me listed.
+                </p>
+              </div>
+              {isSuperAdmin && onOpenStaffModule && (
+                <button
+                  type="button"
+                  onClick={onOpenStaffModule}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0b245b] hover:bg-[#081b45] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#e5a91f]" />
+                  Manage in Staff &amp; Roles
+                </button>
+              )}
+            </div>
+
+            {filteredOfficers.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-500">
+                {officerEntries.length === 0
+                  ? 'Abhi koi officer account nahi mila. Staff & Roles section me Principal, Vice Principal, Director ya Admin add karein.'
+                  : 'No officers match your search filter.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                      <th className="py-3 px-4">Officer</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Role / Designation</th>
+                      <th className="py-3 px-4">Department</th>
+                      <th className="py-3 px-4">Face Photo</th>
+                      <th className="py-3 px-4">Phone</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredOfficers.map((o) => (
+                      <tr key={o.id} className="hover:bg-amber-50/40">
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => setViewingOfficer(toOfficerModalRecord(o))}
+                            title="Open Officer Profile"
+                            className="flex items-center gap-3 text-left group cursor-pointer"
+                          >
+                            <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                              {o.photoDataUrl ? (
+                                <img
+                                  src={o.photoDataUrl}
+                                  alt={o.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Building2 className="w-5 h-5 text-[#0b245b]/60" />
+                              )}
+                            </div>
+                            <div>
+                              <div className="font-semibold text-slate-900 group-hover:text-[#0b245b] group-hover:underline">
+                                {o.name}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {[o.employeeId ? `ID: ${o.employeeId}` : '', o.username ? `@${o.username}` : '']
+                                  .filter(Boolean)
+                                  .join(' · ') || 'Office Administration'}
+                              </div>
+                            </div>
+                          </button>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-[#0b245b] text-[11px] font-black uppercase tracking-wide">
+                            <ShieldCheck className="w-3 h-3 text-[#b47b00]" />
+                            Officer
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-800 font-semibold">{o.designation}</td>
+                        <td className="py-3 px-4 text-slate-600 text-xs">{o.department}</td>
+                        <td className="py-3 px-4 text-xs font-semibold">
+                          {o.photoDataUrl ? (
+                            <span className="text-emerald-700">Registered</span>
+                          ) : (
+                            <span className="text-amber-600">Not Uploaded</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono-num text-xs text-slate-600">
+                          {o.phone || '—'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`text-xs font-semibold ${
+                              o.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {o.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setViewingOfficer(toOfficerModalRecord(o))}
+                            title="View Officer Profile"
+                            className="p-1.5 rounded-md text-slate-600 hover:text-[#0b245b] hover:bg-amber-100 cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </>
       )}
 
@@ -2422,6 +2703,29 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     biometricEnrollId: target.biometricEnrollId || '',
                     status: target.status,
                   });
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {/* Officer Profile View Modal */}
+      {viewingOfficer && (
+        <OfficerProfileModal
+          officer={viewingOfficer}
+          settings={settings}
+          canEdit={isSuperAdmin && viewingOfficer.source === 'staff'}
+          onClose={() => setViewingOfficer(null)}
+          onOpenStaffModule={onOpenStaffModule}
+          onQuickSavePhoto={
+            isSuperAdmin && viewingOfficer.source === 'staff' && viewingOfficer.staffId
+              ? async (target, photoDataUrl) => {
+                  if (!target.staffId) return;
+                  await updateStaffAccountApi(target.staffId, { photoDataUrl });
+                  await onRefreshData();
+                  setViewingOfficer((prev) =>
+                    prev && prev.id === target.id ? { ...prev, photoDataUrl } : prev
+                  );
                 }
               : undefined
           }

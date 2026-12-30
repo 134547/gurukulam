@@ -144,6 +144,7 @@ import {
   getStaffById,
   getStaffByUsername,
   getStudentAdmissionDateMap,
+  listStoredStaffAccounts,
   loadErpBootstrap,
   mutateIdCardData,
   resolveEffectivePermissionsForStaff,
@@ -153,6 +154,10 @@ import {
   updateStaffPasswordHash,
   updateStaffProfilePhoto,
 } from '../db/erpRepo.ts';
+import {
+  buildOfficerDirectoryEntries,
+  isOfficerId,
+} from '../utils/officerHelpers.ts';
 import { sanitizeIdCardData } from '../types/idCard.ts';
 import { registerErpRoutes } from './erpRoutes.ts';
 import { getModulePermissions } from '../db/modulePermissionsRepo.ts';
@@ -2903,7 +2908,65 @@ app.delete('/api/attendance/:id', requireAuth, requireSuperAdmin, async (req: Au
   }
 });
 
-// ---------- TEACHER FACE VERIFICATION ATTENDANCE ----------
+// ---------- TEACHER & OFFICER FACE VERIFICATION ATTENDANCE ----------
+
+async function resolveAttendanceTarget(targetId: string): Promise<{
+  id: string;
+  name: string;
+  assignedClass: string;
+  photoDataUrl: string;
+  isOfficer: boolean;
+} | null> {
+  if (!targetId) return null;
+  if (isOfficerId(targetId)) {
+    const [staffAccounts, classAdmins, superAdmin] = await Promise.all([
+      listStoredStaffAccounts().catch(() => []),
+      listClassAdmins().catch(() => []),
+      getSuperAdmin().catch(() => null),
+    ]);
+    let superPhoto = '';
+    if (superAdmin?.id) {
+      superPhoto = await getUserProfilePhoto(superAdmin.id).catch(() => '');
+    }
+    const officers = buildOfficerDirectoryEntries({
+      staffAccounts,
+      classAdmins,
+      primarySuperAdmin: superAdmin
+        ? {
+            id: superAdmin.id,
+            username: superAdmin.username,
+            name: superAdmin.name,
+            designation: 'Super Admin',
+            photoDataUrl: superPhoto,
+          }
+        : null,
+    });
+    const officer = officers.find((o) => o.id === targetId);
+    if (!officer) return null;
+    return {
+      id: officer.id,
+      name: officer.name,
+      assignedClass: officer.designation,
+      photoDataUrl: officer.photoDataUrl,
+      isOfficer: true,
+    };
+  }
+
+  const teacher = await getTeacherById(targetId);
+  if (!teacher) return null;
+  return {
+    id: teacher.id,
+    name: teacher.name,
+    assignedClass: teacher.assignedClass,
+    photoDataUrl: teacher.photoDataUrl || '',
+    isOfficer: false,
+  };
+}
+
+function makeAttendanceRecordId(date: string, targetId: string): string {
+  const safeTarget = targetId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `tatt_${date}_${safeTarget}`;
+}
 
 app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res) => {
   try {
@@ -2933,14 +2996,20 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
       }
     }
 
-    const teacher = await getTeacherById(teacherId);
+    const teacher = await resolveAttendanceTarget(teacherId);
     if (!teacher) {
-      res.status(404).json({ error: 'Selected teacher not found.' });
+      res.status(404).json({
+        error: isOfficerId(teacherId)
+          ? 'Selected officer not found.'
+          : 'Selected teacher not found.',
+      });
       return;
     }
     if (!teacher.photoDataUrl) {
       res.status(400).json({
-        error: 'Super Admin has not uploaded a registered reference photo for this teacher yet.',
+        error: teacher.isOfficer
+          ? 'Super Admin has not uploaded a registered reference photo for this officer yet.'
+          : 'Super Admin has not uploaded a registered reference photo for this teacher yet.',
       });
       return;
     }
@@ -3044,7 +3113,7 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
     }
 
     const record: TeacherAttendanceRecord = {
-      id: `tatt_${date}_${teacher.id}`,
+      id: makeAttendanceRecordId(date, teacher.id),
       date,
       teacherId: teacher.id,
       teacherName: teacher.name,
@@ -3058,7 +3127,7 @@ app.post('/api/verify-teacher-face', requireAuth, async (req: AuthedRequest, res
     await insertTeacherAttendanceRecord(record);
     await appendActivityLog(
       user.name,
-      'Teacher Face Attendance',
+      teacher.isOfficer ? 'Officer Face Attendance' : 'Teacher Face Attendance',
       'Attendance',
       `Verified ${teacher.name} via face scan (${confidence}% match) and marked Present.`
     );
@@ -3128,16 +3197,20 @@ app.post('/api/teacher-attendance', requireAuth, async (req: AuthedRequest, res)
       }
     }
 
-    const teacher = await getTeacherById(teacherId);
+    const teacher = await resolveAttendanceTarget(teacherId);
     if (!teacher) {
-      res.status(404).json({ error: 'Teacher not found.' });
+      res.status(404).json({
+        error: isOfficerId(teacherId) ? 'Officer not found.' : 'Teacher not found.',
+      });
       return;
     }
 
-    const id = `tatt_${date}_${teacher.id}`;
-    const existing = await getTeacherAttendanceById(id);
+    const id = makeAttendanceRecordId(date, teacher.id);
+    const existing =
+      (await getTeacherAttendanceById(id)) ||
+      (await getTeacherAttendanceByDateAndTeacher(date, teacher.id));
     const record: TeacherAttendanceRecord = {
-      id,
+      id: existing?.id || id,
       date,
       teacherId: teacher.id,
       teacherName: teacher.name,
@@ -3153,7 +3226,13 @@ app.post('/api/teacher-attendance', requireAuth, async (req: AuthedRequest, res)
     const saved = await upsertTeacherAttendanceRecord(record);
     await appendActivityLog(
       user.name,
-      existing ? 'Updated Teacher Attendance' : 'Marked Teacher Attendance',
+      teacher.isOfficer
+        ? existing
+          ? 'Updated Officer Attendance'
+          : 'Marked Officer Attendance'
+        : existing
+          ? 'Updated Teacher Attendance'
+          : 'Marked Teacher Attendance',
       'Attendance',
       `Marked ${teacher.name} as ${status} for ${date}.`
     );
