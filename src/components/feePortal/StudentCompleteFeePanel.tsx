@@ -55,12 +55,14 @@ interface StudentCompleteFeeSummaryCardsProps {
   summary: CompleteStudentFeeSummary;
   syncing?: boolean;
   fetchError?: string | null;
+  onRetrySync?: () => void;
 }
 
 export const StudentCompleteFeeSummaryCards: React.FC<StudentCompleteFeeSummaryCardsProps> = ({
   summary,
   syncing = false,
   fetchError = null,
+  onRetrySync,
 }) => {
   const monthsLabel = formatMonthsBadgeLabel(
     summary.completedMonthsCount,
@@ -122,9 +124,21 @@ export const StudentCompleteFeeSummaryCards: React.FC<StudentCompleteFeeSummaryC
       </div>
 
       {fetchError && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-          <span>Live server refresh warning: {fetchError}. Showing cached database records.</span>
+        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>Live server refresh warning: {fetchError}. Showing cached database records.</span>
+          </span>
+          {onRetrySync && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={onRetrySync}
+              className="rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0"
+            >
+              {syncing ? 'Retrying...' : 'Retry Live Sync'}
+            </button>
+          )}
         </div>
       )}
 
@@ -132,7 +146,7 @@ export const StudentCompleteFeeSummaryCards: React.FC<StudentCompleteFeeSummaryC
         <div className="rounded-xl bg-slate-50 border border-dashed border-slate-300 px-4 py-3 text-xs text-slate-600 flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-slate-400 mt-0.5" />
           <div>
-            <p className="font-bold text-slate-800">No Fee Records Found Yet</p>
+            <p className="font-bold text-slate-800">Setup Needed — No Fee Plan or Bills Configured Yet</p>
             <p className="mt-0.5">{summary.dataSourceNote}</p>
           </div>
         </div>

@@ -598,7 +598,14 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {groupedDisplayedRows.map(([clsName, clsRows]) => {
-                  const clsPending = clsRows.reduce((s, r) => s + r.totalPendingBalance, 0);
+                  const clsPending = clsRows.reduce(
+                    (s, r) =>
+                      s +
+                      (r.admissionDate && r.monthlyRate > 0
+                        ? r.calculatedPendingSinceAdmission
+                        : r.totalPendingBalance),
+                    0
+                  );
                   const clsTotalAccrued = clsRows.reduce((s, r) => s + (r.totalFeeSinceAdmission || 0), 0);
                   const clsTotalPaid = clsRows.reduce((s, r) => s + (r.totalPaidAmount || 0), 0);
                   return (
@@ -823,28 +830,32 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
                       </td>
 
                       <td className="py-2.5 px-3 text-right font-black tabular-nums whitespace-nowrap">
-                        <div className="inline-flex flex-col items-end">
-                          <span
-                            className={
-                              row.calculatedPendingSinceAdmission > 0 || row.totalPendingBalance > 0
-                                ? 'text-rose-600'
-                                : 'text-emerald-700'
-                            }
-                          >
-                            {fmtInr(row.totalPendingBalance)}
-                          </span>
-                          {Math.round(row.calculatedPendingSinceAdmission) !== Math.round(row.totalPendingBalance) &&
-                            row.admissionDate && (
-                              <span className="text-[10px] font-bold text-amber-700">
-                                Adm Baki: {fmtInr(row.calculatedPendingSinceAdmission)}
+                        {(() => {
+                          const hasAdmPlan = Boolean(row.admissionDate) && row.monthlyRate > 0;
+                          const primaryDue = hasAdmPlan
+                            ? row.calculatedPendingSinceAdmission
+                            : row.totalPendingBalance;
+                          const showBilledDiff =
+                            hasAdmPlan &&
+                            Math.round(row.totalPendingBalance) !== Math.round(primaryDue);
+                          return (
+                            <div className="inline-flex flex-col items-end">
+                              <span className={primaryDue > 0 ? 'text-rose-600' : 'text-emerald-700'}>
+                                {fmtInr(primaryDue)}
                               </span>
-                            )}
-                          {row.calculatedAdvanceAmount > 0 && row.totalPendingBalance === 0 && (
-                            <span className="text-[10px] font-bold text-emerald-600">
-                              Adv: {fmtInr(row.calculatedAdvanceAmount)}
-                            </span>
-                          )}
-                        </div>
+                              {showBilledDiff && (
+                                <span className="text-[10px] font-semibold text-slate-500">
+                                  Billed Due: {fmtInr(row.totalPendingBalance)}
+                                </span>
+                              )}
+                              {row.calculatedAdvanceAmount > 0 && primaryDue === 0 && (
+                                <span className="text-[10px] font-bold text-emerald-600">
+                                  Adv: {fmtInr(row.calculatedAdvanceAmount)}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
@@ -890,7 +901,14 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
           {/* Mobile Card List (Class-Wise) */}
           <div className="md:hidden divide-y divide-slate-100">
             {groupedDisplayedRows.map(([clsName, clsRows]) => {
-              const clsPending = clsRows.reduce((s, r) => s + r.totalPendingBalance, 0);
+              const clsPending = clsRows.reduce(
+                (s, r) =>
+                  s +
+                  (r.admissionDate && r.monthlyRate > 0
+                    ? r.calculatedPendingSinceAdmission
+                    : r.totalPendingBalance),
+                0
+              );
               const clsTotalAccrued = clsRows.reduce((s, r) => s + (r.totalFeeSinceAdmission || 0), 0);
               return (
                 <div key={clsName}>
@@ -944,10 +962,18 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
                       <div className="font-extrabold text-[#0b245b]">{fmtInr(row.monthlyRate)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-slate-400">Billed Due</div>
-                      <div className={`font-black ${row.totalPendingBalance > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                        {fmtInr(row.totalPendingBalance)}
-                      </div>
+                      <div className="text-[10px] text-slate-400">Pending Due</div>
+                      {(() => {
+                        const hasAdmPlan = Boolean(row.admissionDate) && row.monthlyRate > 0;
+                        const primaryDue = hasAdmPlan
+                          ? row.calculatedPendingSinceAdmission
+                          : row.totalPendingBalance;
+                        return (
+                          <div className={`font-black ${primaryDue > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                            {fmtInr(primaryDue)}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -962,9 +988,15 @@ export const AdmissionAutoBillingCard: React.FC<AdmissionAutoBillingCardProps> =
                         <div className="font-extrabold text-emerald-700">{fmtInr(row.totalPaidAmount)}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-slate-500">Adm Baki</div>
-                        <div className={`font-black ${row.calculatedPendingSinceAdmission > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                          {fmtInr(row.calculatedPendingSinceAdmission)}
+                        <div className="text-[10px] text-slate-500">
+                          {Math.round(row.totalPendingBalance) !== Math.round(row.calculatedPendingSinceAdmission)
+                            ? 'Billed Due'
+                            : 'Advance'}
+                        </div>
+                        <div className="font-black text-slate-700">
+                          {Math.round(row.totalPendingBalance) !== Math.round(row.calculatedPendingSinceAdmission)
+                            ? fmtInr(row.totalPendingBalance)
+                            : fmtInr(row.calculatedAdvanceAmount || 0)}
                         </div>
                       </div>
                     </div>

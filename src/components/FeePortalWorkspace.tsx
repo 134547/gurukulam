@@ -178,6 +178,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
 
   // Collection form state
   const [collectSearch, setCollectSearch] = useState('');
+  const [collectClassFilter, setCollectClassFilter] = useState('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [collectCategory, setCollectCategory] = useState<'School' | 'Hostel'>('School');
   const [selectedSchoolBillKey, setSelectedSchoolBillKey] = useState<string>('general'); // 'general' or 'monthly:<id>' or 'external:<id>'
@@ -216,7 +217,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
     }, 4500);
   };
 
-  const asOfIso = getIstTodayIso();
+  const asOfIso = useMemo(() => getIstTodayIso(), []);
   const currentSession =
     settings.defaultSession || schoolFeeData?.settings?.defaultSession || '2026-27';
 
@@ -330,25 +331,37 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
     });
   }, [studentRows, dashSearch, dashClassFilter, dashStatusFilter]);
 
-  // Collect tab student picker
-  const collectCandidates = useMemo(() => {
-    const q = collectSearch.trim().toLowerCase();
-    const list = !q
-      ? studentRows.slice(0, 30)
-      : studentRows.filter(
-          (r) =>
-            r.student.name.toLowerCase().includes(q) ||
-            (r.student.admissionNo || '').toLowerCase().includes(q) ||
-            (r.student.rollNo || '').toLowerCase().includes(q) ||
-            r.className.toLowerCase().includes(q)
-        );
-    return list.slice(0, 40);
-  }, [studentRows, collectSearch]);
-
   const selectedRow = useMemo(() => {
     if (!selectedStudentId) return studentRows[0] || null;
     return studentRows.find((r) => r.student.id === selectedStudentId) || studentRows[0] || null;
   }, [selectedStudentId, studentRows]);
+
+  // Collect tab student picker (class filter + always keep selected student visible)
+  const collectCandidates = useMemo(() => {
+    const q = collectSearch.trim().toLowerCase();
+    const byClass =
+      collectClassFilter === 'ALL'
+        ? studentRows
+        : studentRows.filter((r) => r.className === collectClassFilter);
+    const filtered = !q
+      ? byClass.slice(0, 60)
+      : byClass
+          .filter(
+            (r) =>
+              r.student.name.toLowerCase().includes(q) ||
+              (r.student.admissionNo || '').toLowerCase().includes(q) ||
+              (r.student.rollNo || '').toLowerCase().includes(q) ||
+              r.className.toLowerCase().includes(q)
+          )
+          .slice(0, 60);
+    if (
+      selectedRow &&
+      !filtered.some((r) => r.student.id === selectedRow.student.id)
+    ) {
+      return [selectedRow, ...filtered];
+    }
+    return filtered;
+  }, [studentRows, collectSearch, collectClassFilter, selectedRow]);
 
   const activeStudentId = selectedRow?.student.id || '';
 
@@ -1235,15 +1248,29 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                 <h2 className="text-sm font-bold text-[#0b245b]">
                   1. Search &amp; Select Student
                 </h2>
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder="Search by student name or admission no..."
-                    value={collectSearch}
-                    onChange={(e) => setCollectSearch(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25 focus:border-[#0b245b]"
-                  />
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Search by student name or admission no..."
+                      value={collectSearch}
+                      onChange={(e) => setCollectSearch(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25 focus:border-[#0b245b]"
+                    />
+                  </div>
+                  <select
+                    value={collectClassFilter}
+                    onChange={(e) => setCollectClassFilter(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
+                  >
+                    <option value="ALL">All Classes ({studentRows.length})</option>
+                    {classOptions.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div className="max-h-[460px] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
                   {collectCandidates.length === 0 ? (
@@ -1258,8 +1285,9 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                         <button
                           key={r.student.id}
                           type="button"
+                          disabled={submittingPayment}
                           onClick={() => resetCollectForm(r.student.id)}
-                          className={`w-full text-left px-3.5 py-2.5 transition flex items-center justify-between gap-2 cursor-pointer ${
+                          className={`w-full text-left px-3.5 py-2.5 transition flex items-center justify-between gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                             active
                               ? 'bg-[#0b245b] text-white'
                               : 'hover:bg-slate-50 text-slate-800'
@@ -1323,6 +1351,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                       summary={selectedSummary}
                       syncing={loadingLiveSummary}
                       fetchError={liveSummaryError}
+                      onRetrySync={() => void refreshLiveStudentSummary(activeStudentId)}
                     />
 
                     {/* 5. New Payment Collection Form */}
@@ -2045,10 +2074,12 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
               classFees={classFees}
               studentFees={studentFees}
               schoolFees={schoolFeeData}
+              hostel={hostel}
               schoolName={settings.schoolName}
               session={settings.defaultSession || '2026-27'}
               onDataUpdated={onRefreshData}
               onToast={showToast}
+              onOpenSchoolReceipt={(p) => setSchoolV2Receipt(p)}
             />
           )}
 

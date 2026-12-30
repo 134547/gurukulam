@@ -330,6 +330,8 @@ export function buildCompleteStudentFeeSummary(params: {
     )
   );
   const legacyPayments = Array.isArray(legacyPlan?.payments) ? legacyPlan!.payments : [];
+  const legacyAggregatePaid =
+    legacyPayments.length === 0 ? roundMoney2(Math.max(0, Number(legacyPlan?.paidAmount ?? 0))) : 0;
 
   // Deduplicate Confirmed School Payments across v2 & legacy tables
   const seenConfirmedPayKeys = new Set<string>();
@@ -393,14 +395,37 @@ export function buildCompleteStudentFeeSummary(params: {
       legacyPayment: lp,
     });
   }
+  if (legacyAggregatePaid > 0 && schoolTotalPaid === 0) {
+    schoolTotalPaid = legacyAggregatePaid;
+    const fallbackDate = effectiveAdmissionDate || asOfIso;
+    const sess = deriveAcademicSessionFromIso(fallbackDate) || currentSession;
+    unifiedPayments.push({
+      id: `leg-agg:${student.id}`,
+      category: 'School',
+      receiptSource: 'school-legacy',
+      receiptNo: 'OPENING-PAID',
+      date: fallbackDate,
+      recordedAt: fallbackDate,
+      amount: legacyAggregatePaid,
+      session: sess,
+      isCurrentSession: sess === currentSession,
+      periodLabel: 'Previously Recorded Fee Payment',
+      method: 'Cash',
+      reference: '',
+      collectedBy: 'Admin',
+      status: 'Confirmed',
+      notes: legacyPlan?.note || 'Imported aggregate payment balance',
+    });
+  }
   schoolTotalPaid = roundMoney2(schoolTotalPaid);
 
   const accruedMonthlyFromAdmission = roundMoney2(progress.totalFeeSinceAdmission);
-  const hasExplicitLegacyOverride =
-    (legacyPlan?.customTotalFee !== null && legacyPlan?.customTotalFee !== undefined) ||
-    legacyPayments.length > 0;
+  const hasExplicitPositiveLegacyTotal =
+    legacyPlan?.customTotalFee !== null &&
+    legacyPlan?.customTotalFee !== undefined &&
+    Number(legacyPlan.customTotalFee) > 0;
   const usesAdmissionMonthlyBilling =
-    Boolean(effectiveAdmissionDate) && monthlyRate > 0 && !hasExplicitLegacyOverride;
+    Boolean(effectiveAdmissionDate) && monthlyRate > 0 && !hasExplicitPositiveLegacyTotal;
   const hasModernSchoolActivity =
     schoolMonthlyBills.length > 0 ||
     schoolExternalBills.length > 0 ||
@@ -415,7 +440,7 @@ export function buildCompleteStudentFeeSummary(params: {
     schoolTotalFees = roundMoney2(Math.max(0, monthlyBase + externalFeesTotal - legacyDiscount));
     // If legacy custom annual plan is set explicitly AND modern accrued/billed is 0, keep legacy
     if (
-      schoolMonthlyBills.length === 0 &&
+      billedMonthlyTotal === 0 &&
       schoolExternalBills.length === 0 &&
       accruedMonthlyFromAdmission === 0 &&
       !usesAdmissionMonthlyBilling &&
@@ -426,7 +451,11 @@ export function buildCompleteStudentFeeSummary(params: {
     }
   } else {
     schoolTotalFees = roundMoney2(Math.max(0, legacyCustomOrClassTotal - legacyDiscount));
-    usingLegacyPlan = legacyCustomOrClassTotal > 0 || legacyDiscount > 0 || legacyPayments.length > 0;
+    usingLegacyPlan =
+      legacyCustomOrClassTotal > 0 ||
+      legacyDiscount > 0 ||
+      legacyPayments.length > 0 ||
+      legacyAggregatePaid > 0;
   }
 
   const schoolRemaining = roundMoney2(Math.max(0, schoolTotalFees - schoolTotalPaid));
@@ -583,11 +612,41 @@ export function buildCompleteStudentFeeSummary(params: {
     });
   }
 
-  // 2. Accrued Admission-Date Monthly Cycles not yet converted to bill rows
-  if (unbilledAmount > 0 && schoolMonthlyBills.length === 0 && progress.completedCycleDates.length > 0) {
+  // 2. Accrued Admission-Date Monthly Cycles not yet converted to real bill rows (feeDue > 0)
+  if (unbilledAmount > 0 && progress.completedCycleDates.length > 0) {
+    const realChargeBills = schoolMonthlyBills.filter((b) => Number(b.feeDue ?? 0) > 0);
+    const MONTH_NAMES_FULL = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    let remainingUnbilledToShow = unbilledAmount;
     progress.completedCycleDates.forEach((cycleDate, idx) => {
+      if (remainingUnbilledToShow <= 0.01) return;
+      const [cy, cm] = cycleDate.split('-').map(Number);
+      const monthYearLabel = `${MONTH_NAMES_FULL[((cm || 1) - 1) % 12]} ${cy}`.toLowerCase();
+      const alreadyBilled = realChargeBills.some((b) => {
+        if (b.billDate === cycleDate) return true;
+        if ((b.month || '').toLowerCase() === monthYearLabel) return true;
+        if (Array.isArray(b.months) && b.months.some((m) => m.toLowerCase() === monthYearLabel)) {
+          return true;
+        }
+        return false;
+      });
+      if (alreadyBilled) return;
       const sess = deriveAcademicSessionFromIso(cycleDate) || currentSession;
       sessionsSet.add(sess);
+      const amt = roundMoney2(Math.min(monthlyRate, remainingUnbilledToShow));
+      remainingUnbilledToShow = roundMoney2(Math.max(0, remainingUnbilledToShow - amt));
       history.push({
         id: `accrued:${student.id}:${idx + 1}`,
         date: cycleDate,
@@ -596,12 +655,12 @@ export function buildCompleteStudentFeeSummary(params: {
         entryType: 'Monthly Fee',
         session: sess,
         isCurrentSession: sess === currentSession,
-        title: `Admission-Date Monthly Cycle #${idx + 1}`,
-        periodLabel: cycleDate,
+        title: `Admission-Date Monthly Cycle #${idx + 1} (${MONTH_NAMES_FULL[((cm || 1) - 1) % 12]} ${cy})`,
+        periodLabel: `${MONTH_NAMES_FULL[((cm || 1) - 1) % 12]} ${cy}`,
         reference: 'Auto-Calculated',
-        debit: monthlyRate,
+        debit: amt,
         credit: 0,
-        remainingAmount: monthlyRate,
+        remainingAmount: amt,
         status: 'Unbilled Due',
         isOutstanding: true,
         notes: 'Accrued from student admission date (sync pending)',

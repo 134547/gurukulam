@@ -3806,6 +3806,12 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       const billStatus: 'Pending' | 'Partially Paid' | 'Paid' =
         remainingAfter <= 0 ? 'Paid' : amount > 0 ? 'Partially Paid' : 'Pending';
 
+      const [admissionDateMap, classFees, studentFees] = await Promise.all([
+        getStudentAdmissionDateMap(),
+        listClassFees(),
+        listStudentFees(),
+      ]);
+
       const outcome = await mutateSchoolFeeData((cur) => {
         const prefix = cur.settings.receiptPrefix || DEFAULT_SCHOOL_FEE_SETTINGS.receiptPrefix;
         const billNo = generateFeeCode(isAdvanceFull ? `${prefix}-ADV` : `${prefix}-BILL`, date);
@@ -3833,7 +3839,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           createdBy: actor.name,
           createdAt: nowLabel(),
         };
-        const payment: SchoolFeePaymentRecord = {
+        const tempPayment: SchoolFeePaymentRecord = {
           id: makeSafeId('sfp'),
           receiptNo,
           billKind: 'monthly',
@@ -3857,11 +3863,29 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           recordedBy: actor.name,
           createdAt: nowLabel(),
         };
-        const next = recalcSchoolFeeModule({
+        const nextDraft = recalcSchoolFeeModule({
           ...cur,
           monthlyBills: [bill, ...cur.monthlyBills],
-          payments: [payment, ...cur.payments],
+          payments: [tempPayment, ...cur.payments],
         });
+        const actualSummaryAfter = buildCompleteStudentFeeSummary({
+          student,
+          admissionDateOverride: admissionDateMap[student.id],
+          asOfIso: getIstTodayIso(),
+          currentSession: session,
+          classFees,
+          studentFees,
+          schoolFees: nextDraft,
+        });
+        const payment: SchoolFeePaymentRecord = {
+          ...tempPayment,
+          remainingBalanceAfter:
+            billCharge === 0 ? actualSummaryAfter.school.remainingBalance : remainingAfter,
+        };
+        const next: SchoolFeeModuleData = {
+          ...nextDraft,
+          payments: [payment, ...cur.payments],
+        };
         return { next, result: { bill, payment, schoolFees: next } };
       });
 

@@ -4,6 +4,7 @@ import {
   isValidIsoDate,
 } from '../types/hostelFee.ts';
 import { calculateAdmissionFeeProgress } from '../utils/admissionFeeCalc.ts';
+import { buildCompleteStudentFeeSummary } from '../utils/completeStudentFeeSummary.ts';
 import {
   getIstTodayIso,
   normalizeClassName,
@@ -18,7 +19,9 @@ import {
 } from '../types/schoolFee.ts';
 import {
   appendActivityLog,
+  getSettings,
   listClassFees,
+  listStudentFees,
   listStudents,
   makeSafeId,
   nowLabel,
@@ -193,12 +196,17 @@ function computeDueAndNextCycles(
 export async function computeAdmissionBillingOverview(
   asOfIso = getIstTodayIso()
 ): Promise<AdmissionBillingOverview> {
-  const [students, admissionDateMap, classFees, schoolFeeData] = await Promise.all([
-    listStudents(),
-    getStudentAdmissionDateMap(),
-    listClassFees(),
-    getSchoolFeeData(),
-  ]);
+  const [students, admissionDateMap, classFees, studentFees, schoolFeeData, settings] =
+    await Promise.all([
+      listStudents(),
+      getStudentAdmissionDateMap(),
+      listClassFees(),
+      listStudentFees(),
+      getSchoolFeeData(),
+      getSettings(),
+    ]);
+  const currentSession =
+    settings.defaultSession || schoolFeeData.settings.defaultSession || '2026-27';
 
   const classFeeMap = new Map<string, number>();
   for (const cf of classFees) {
@@ -228,11 +236,16 @@ export async function computeAdmissionBillingOverview(
 
     const studentMonthlyBills = schoolFeeData.monthlyBills.filter((b) => b.studentId === student.id);
     const studentExternalBills = schoolFeeData.externalBills.filter((b) => b.studentId === student.id);
-    const totalPaidAmount = roundFeeMoney(
-      schoolFeeData.payments
-        .filter((p) => p.studentId === student.id && p.status === 'Confirmed')
-        .reduce((s, p) => s + Math.max(0, Number(p.amount) || 0), 0)
-    );
+    const unified = buildCompleteStudentFeeSummary({
+      student,
+      admissionDateOverride: admissionDateMap[student.id],
+      asOfIso,
+      currentSession,
+      classFees,
+      studentFees,
+      schoolFees: schoolFeeData,
+    });
+    const totalPaidAmount = unified.school.totalPaid;
     const totalPendingBalance = roundFeeMoney(
       studentMonthlyBills.reduce((s, b) => s + (b.remainingBalance || 0), 0) +
         studentExternalBills.reduce((s, b) => s + (b.balanceAmount || 0), 0)
@@ -287,12 +300,8 @@ export async function computeAdmissionBillingOverview(
     } = computeDueAndNextCycles(admissionIso, asOfIso, studentMonthlyBills);
 
     const totalFeeSinceAdmission = roundFeeMoney(completedMonthsCount * monthlyRate);
-    const calculatedPendingSinceAdmission = roundFeeMoney(
-      Math.max(0, totalFeeSinceAdmission - totalPaidAmount)
-    );
-    const calculatedAdvanceAmount = roundFeeMoney(
-      Math.max(0, totalPaidAmount - totalFeeSinceAdmission)
-    );
+    const calculatedPendingSinceAdmission = unified.school.remainingBalance;
+    const calculatedAdvanceAmount = unified.school.advanceCredit;
 
     const effectiveUnbilled = monthlyRate > 0 ? completedUnbilled : [];
     const dueCyclesCount = effectiveUnbilled.length;

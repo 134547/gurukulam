@@ -21,7 +21,8 @@ import type {
   StudentFeeRecord,
   StudentRecord,
 } from '../../types/school';
-import { normalizeClassName, parseDateLikeToIso, todayIsoDate } from '../../types/school';
+import { getIstTodayIso, normalizeClassName, todayIsoDate } from '../../types/school';
+import type { HostelModuleData } from '../../types/erp';
 import {
   ACADEMIC_MONTHS,
   type SchoolFeeModuleData,
@@ -34,10 +35,8 @@ import {
   recordSchoolFeePaymentV2Api,
 } from '../../services/erpApiClient';
 import { buildWhatsAppUrl, fmtDateShortOrDash } from '../../utils/smsUiHelpers';
-import {
-  calculateAdmissionFeeProgress,
-  formatMonthsBadgeLabel,
-} from '../../utils/admissionFeeCalc';
+import { formatMonthsBadgeLabel } from '../../utils/admissionFeeCalc';
+import { buildCompleteStudentFeeSummary } from '../../utils/completeStudentFeeSummary';
 import {
   exportKhatabookSummaryExcel,
   exportStudentKhataStatementExcel,
@@ -51,6 +50,7 @@ interface KhatabookViewProps {
   classFees?: ClassFeeConfig[];
   studentFees?: StudentFeeRecord[];
   schoolFees?: SchoolFeeModuleData;
+  hostel?: HostelModuleData;
   schoolName?: string;
   session?: string;
   onDataUpdated: () => Promise<void>;
@@ -128,6 +128,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
   classFees = [],
   studentFees = [],
   schoolFees,
+  hostel,
   schoolName = 'S.V.N. Gurukulam Residential School',
   session = '2026-27',
   onDataUpdated,
@@ -192,180 +193,74 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
     };
   }, [students.length, schoolFees?.settings?.lastAutoBillingRunAt]);
 
-  // Build per-student Khatabook Ledgers
+  const useSchoolV2 = Boolean(schoolFees);
+
+  // Build per-student Khatabook Ledgers using the single authoritative summary engine
   const ledgers = useMemo<StudentKhataLedger[]>(() => {
-    const classFeeMap = new Map<string, ClassFeeConfig>();
-    classFees.forEach((cf) => classFeeMap.set(normalizeClassName(cf.className), cf));
-    const stuFeeMap = new Map<string, StudentFeeRecord>();
-    studentFees.forEach((sf) => stuFeeMap.set(sf.studentId, sf));
-    const monthlyOverrides = schoolFees?.settings?.studentMonthlyOverrides || {};
+    const admissionDateOverrides: Record<string, string> = {};
+    let fallbackAsOf = getIstTodayIso();
+    for (const [sid, info] of Object.entries(admScheduleMap)) {
+      if (info.admissionDate) admissionDateOverrides[sid] = info.admissionDate;
+      if (info.asOfIso) fallbackAsOf = info.asOfIso;
+    }
 
     return students
       .filter((s) => s.status !== 'Inactive')
       .map((stu) => {
         const cls = normalizeClassName(stu.className || 'Unassigned') || 'Unassigned';
-        const cf = classFeeMap.get(cls);
-        const sf = stuFeeMap.get(stu.id);
-        const ov = monthlyOverrides[stu.id];
-        const monthlyRate =
-          ov !== undefined && Number.isFinite(Number(ov))
-            ? Math.max(0, Number(ov))
-            : Math.max(0, Number(cf?.monthlyFee ?? 0));
-
-        const serverAdm = admScheduleMap[stu.id];
-        const effectiveAdmissionDate =
-          serverAdm?.admissionDate ||
-          (stu.admissionDate && /^\d{4}-\d{2}-\d{2}$/.test(stu.admissionDate) ? stu.admissionDate : '') ||
-          parseDateLikeToIso(stu.createdAt as Parameters<typeof parseDateLikeToIso>[0]) ||
-          '';
-        const asOfIso = serverAdm?.asOfIso || todayIsoDate();
-        const feeProgress = calculateAdmissionFeeProgress({
-          admissionIso: effectiveAdmissionDate,
+        const asOfIso = admScheduleMap[stu.id]?.asOfIso || fallbackAsOf;
+        const summary = buildCompleteStudentFeeSummary({
+          student: stu,
+          admissionDateOverride: admissionDateOverrides[stu.id],
           asOfIso,
-          monthlyRate,
+          currentSession: session,
+          classFees,
+          studentFees,
+          schoolFees,
+          hostel,
         });
 
-        const rawEvents: Array<{
-          date: string;
-          sortOrder: number;
-          type: 'BILL' | 'JAMA';
-          particulars: string;
-          modeOrRef: string;
-          debit: number;
-          credit: number;
-          note?: string;
-        }> = [];
-        const unpaidBills: UnpaidBillOption[] = [];
+        const unpaidBills: UnpaidBillOption[] = summary.school.unpaidBills.map((b) => ({
+          kind: b.kind,
+          id: b.id,
+          label: b.label,
+          remaining: Math.round(b.remainingAmount),
+          total: Math.round(b.totalAmount),
+        }));
 
-        if (mode === 'school-portal' && schoolFees) {
-          const mBills = schoolFees.monthlyBills.filter((b) => b.studentId === stu.id);
-          const eBills = schoolFees.externalBills.filter((b) => b.studentId === stu.id);
-          const pays = schoolFees.payments.filter(
-            (p) => p.studentId === stu.id && p.status === 'Confirmed'
-          );
-
-          for (const b of mBills) {
-            const charge = Math.max(0, Number(b.feeDue ?? b.totalAmountDue ?? 0));
-            rawEvents.push({
-              date: b.billDate || todayIsoDate(),
-              sortOrder: 1,
-              type: 'BILL',
-              particulars: `Monthly Bill · ${b.month || b.session}`,
-              modeOrRef: b.billNo,
-              debit: charge,
-              credit: 0,
-              note: b.notes || '',
-            });
-            if (b.remainingBalance > 0.01) {
-              unpaidBills.push({
-                kind: 'monthly',
-                id: b.id,
-                label: `${b.month} (${b.billNo})`,
-                remaining: Math.round(b.remainingBalance),
-                total: Math.round(b.totalAmountDue),
-              });
-            }
-          }
-
-          for (const e of eBills) {
-            const charge = Math.max(0, Number(e.totalAmount ?? 0));
-            rawEvents.push({
-              date: e.date || todayIsoDate(),
-              sortOrder: 1,
-              type: 'BILL',
-              particulars: `External · ${e.itemsSummary || 'Other Fee'}`,
-              modeOrRef: e.billNo,
-              debit: charge,
-              credit: 0,
-              note: e.notes || '',
-            });
-            if (e.balanceAmount > 0.01) {
-              unpaidBills.push({
-                kind: 'external',
-                id: e.id,
-                label: `${e.itemsSummary} (${e.billNo})`,
-                remaining: Math.round(e.balanceAmount),
-                total: Math.round(e.totalAmount),
-              });
-            }
-          }
-
-          for (const p of pays) {
-            rawEvents.push({
-              date: p.date || todayIsoDate(),
-              sortOrder: 2,
-              type: 'JAMA',
-              particulars: `Jama · ${p.monthsLabel || 'Fee Payment'}`,
-              modeOrRef: `${p.method}${p.reference ? ` / ${p.reference}` : ''}`,
-              debit: 0,
-              credit: Math.max(0, Number(p.amount ?? 0)),
-              note: `${p.receiptNo}${p.notes ? ` · ${p.notes}` : ''}`,
-            });
-          }
-        } else {
-          // Fee Portal mode (classFees + studentFees)
-          const baseTotal =
-            sf?.customTotalFee !== null && sf?.customTotalFee !== undefined
-              ? Math.max(0, Number(sf.customTotalFee))
-              : Math.max(0, Number(cf?.totalFee ?? monthlyRate * 12));
-          const discount = Math.max(0, Number(sf?.discount ?? 0));
-          const netAnnual = Math.max(0, baseTotal - discount);
-
-          if (netAnnual > 0) {
-            rawEvents.push({
-              date: stu.admissionDate || `${session.slice(0, 4)}-04-01`,
-              sortOrder: 1,
-              type: 'BILL',
-              particulars: `Session Fee (${session})${discount > 0 ? ` · Disc ₹${Math.round(discount)}` : ''}`,
-              modeOrRef: sf?.customTotalFee ? 'Custom Plan' : 'Class Plan',
-              debit: netAnnual,
-              credit: 0,
-              note: sf?.note || '',
-            });
-          }
-
-          for (const p of sf?.payments || []) {
-            rawEvents.push({
-              date: p.date || todayIsoDate(),
-              sortOrder: 2,
-              type: 'JAMA',
-              particulars: `Jama · ${p.monthLabel || 'Tuition Fee'}`,
-              modeOrRef: `${p.mode}${p.reference ? ` / ${p.reference}` : ''}`,
-              debit: 0,
-              credit: Math.max(0, Number(p.amount ?? 0)),
-              note: `${p.receiptNo}${p.note ? ` · ${p.note}` : ''}`,
-            });
-          }
-        }
-
-        rawEvents.sort((a, b) => {
-          const d = a.date.localeCompare(b.date);
+        // Build chronological passbook rows from the unified all-time history
+        const chronological = [...summary.history].sort((a, b) => {
+          const d = (a.date || '').localeCompare(b.date || '');
           if (d !== 0) return d;
-          return a.sortOrder - b.sortOrder;
+          const rank = (t: string) =>
+            t === 'Payment' ? 2 : t === 'Discount / Concession' ? 3 : t === 'Reversed / Void' ? 4 : 1;
+          return rank(a.entryType) - rank(b.entryType);
         });
 
         let running = 0;
-        let totalBilled = 0;
-        let totalPaid = 0;
-        const entries: StudentKhataStatementRow[] = rawEvents.map((ev) => {
-          totalBilled += ev.debit;
-          totalPaid += ev.credit;
-          running += ev.debit - ev.credit;
-          return {
-            date: ev.date,
-            type: ev.type,
-            particulars: ev.particulars,
-            modeOrRef: ev.modeOrRef,
-            debit: ev.debit,
-            credit: ev.credit,
-            runningBalance: Math.round(running),
-            note: ev.note,
-          };
-        });
+        const entries: StudentKhataStatementRow[] = chronological
+          .filter((item) => item.entryType !== 'Reversed / Void')
+          .map((item) => {
+            const debit = Math.max(0, Number(item.debit || 0));
+            const credit = Math.max(0, Number(item.credit || 0));
+            running += debit - credit;
+            return {
+              date: item.date || todayIsoDate(),
+              type: credit > 0 ? 'JAMA' : 'BILL',
+              particulars: `${item.category === 'Hostel' ? '[Hostel] ' : ''}${item.title}`,
+              modeOrRef: [item.reference, item.method].filter(Boolean).join(' · '),
+              debit,
+              credit,
+              runningBalance: Math.round(running),
+              note: item.notes || '',
+            };
+          });
 
-        const netBalance = Math.round(totalBilled - totalPaid);
-        const balanceDue = netBalance > 0 ? netBalance : 0;
-        const advanceCredit = netBalance < 0 ? Math.abs(netBalance) : 0;
+        const totalBilled = Math.round(summary.grandTotal.totalFees);
+        const totalPaid = Math.round(summary.grandTotal.totalPaid);
+        const balanceDue = Math.round(summary.grandTotal.remainingBalance);
+        const advanceCredit = Math.round(summary.grandTotal.advanceCredit);
+        const netBalance = balanceDue > 0 ? balanceDue : advanceCredit > 0 ? -advanceCredit : 0;
         const statusLabel: 'Baki' | 'Advance' | 'Clear' =
           balanceDue > 0 ? 'Baki' : advanceCredit > 0 ? 'Advance' : 'Clear';
         const lastEv = entries[entries.length - 1];
@@ -373,13 +268,16 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
         return {
           student: stu,
           className: cls,
-          monthlyRate,
-          effectiveAdmissionDate,
-          completedMonthsCount: feeProgress.completedMonthsCount,
-          runningMonthNumber: feeProgress.runningMonthNumber,
-          totalFeeSinceAdmission: Math.round(feeProgress.totalFeeSinceAdmission),
-          totalBilled: Math.round(totalBilled),
-          totalPaid: Math.round(totalPaid),
+          monthlyRate: summary.school.monthlyRate,
+          effectiveAdmissionDate: summary.effectiveAdmissionDate,
+          completedMonthsCount: summary.completedMonthsCount,
+          runningMonthNumber: summary.runningMonthNumber,
+          totalFeeSinceAdmission: Math.round(
+            summary.school.accruedMonthlyFromAdmission +
+              (summary.hostel.hasRecords ? summary.hostel.totalFees : 0)
+          ),
+          totalBilled,
+          totalPaid,
           netBalance,
           balanceDue,
           advanceCredit,
@@ -396,7 +294,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
           (a.student.rollNo || '').localeCompare(b.student.rollNo || '', undefined, { numeric: true }) ||
           a.student.name.localeCompare(b.student.name)
       );
-  }, [students, classFees, studentFees, schoolFees, mode, session, admScheduleMap]);
+  }, [students, classFees, studentFees, schoolFees, hostel, session, admScheduleMap]);
 
   const availableClasses = useMemo(() => {
     const set = new Set<string>();
@@ -478,7 +376,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
     setIsAdvanceFull(false);
     setVerifiedCheck(false);
 
-    if (mode === 'school-portal' && ledger.unpaidBills.length > 0) {
+    if (useSchoolV2 && ledger.unpaidBills.length > 0) {
       const first = ledger.unpaidBills[0];
       setJamaTargetType('bill');
       setJamaBillKind(first.kind);
@@ -488,9 +386,9 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
     } else {
       setJamaTargetType('new');
       setJamaBillId('');
-      const defAmt = ledger.monthlyRate > 0 ? ledger.monthlyRate : ledger.balanceDue;
+      const defAmt = ledger.balanceDue > 0 ? ledger.balanceDue : ledger.monthlyRate;
       setJamaAmount(defAmt > 0 ? String(defAmt) : '');
-      setJamaBillTotal(defAmt > 0 ? String(defAmt) : '');
+      setJamaBillTotal(ledger.balanceDue > 0 ? String(ledger.balanceDue) : '');
     }
   };
 
@@ -532,7 +430,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
     }
     setSavingJama(true);
     try {
-      if (mode === 'school-portal') {
+      if (useSchoolV2) {
         if (jamaTargetType === 'bill' && jamaBillId) {
           const res = await recordSchoolFeePaymentV2Api({
             billKind: jamaBillKind,
@@ -548,14 +446,15 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
           notify('success', `₹${amt.toLocaleString('en-IN')} Jama saved for ${jamaLedger.student.name}.`);
           onOpenSchoolReceipt?.(res.payment);
         } else {
-          const dueBefore = Math.max(amt, Math.round(Number(jamaBillTotal) || 0));
+          // Always send billTotalDue: 0 so we credit the admission-date/account ledger
+          // without creating a duplicate monthly bill charge that double-counts fees.
           const finalLabel =
             jamaLabel.trim() ||
             (selectedMonths.length > 0 ? selectedMonths.join(', ') : 'Monthly / Advance Fee');
           const res = await recordSchoolFeeAdvancePaymentApi({
             studentId: jamaLedger.student.id,
             amount: amt,
-            billTotalDue: isAdvanceFull ? amt : dueBefore,
+            billTotalDue: 0,
             date: jamaDate,
             months: selectedMonths,
             monthsLabel: finalLabel,
@@ -683,12 +582,11 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
   const previewPayAmt = Math.max(0, Math.round(Number(jamaAmount) || 0));
   const previewBaseDue = (() => {
     if (!jamaLedger) return 0;
-    if (mode === 'school-portal' && jamaTargetType === 'bill') {
+    if (useSchoolV2 && jamaTargetType === 'bill') {
       const b = jamaLedger.unpaidBills.find((u) => u.id === jamaBillId);
       return b ? b.remaining : 0;
     }
-    const raw = Math.round(Number(jamaBillTotal) || 0);
-    return raw > 0 ? raw : jamaLedger.balanceDue;
+    return jamaLedger.balanceDue;
   })();
   const previewRemaining = Math.max(0, previewBaseDue - previewPayAmt);
   const previewAdvance = previewPayAmt > previewBaseDue ? previewPayAmt - previewBaseDue : 0;
@@ -1238,8 +1136,8 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
             </div>
 
             <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1 text-xs">
-              {/* Target selector in School Portal if unpaid bills exist */}
-              {mode === 'school-portal' && jamaLedger.unpaidBills.length > 0 && (
+              {/* Target selector when School Fee v2 unpaid bills exist */}
+              {useSchoolV2 && jamaLedger.unpaidBills.length > 0 && (
                 <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
                   <button
                     type="button"
@@ -1258,7 +1156,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
                       setJamaTargetType('new');
                       if (jamaLedger.monthlyRate > 0) {
                         setJamaAmount(String(jamaLedger.monthlyRate));
-                        setJamaBillTotal(String(jamaLedger.monthlyRate));
+                        setJamaBillTotal(String(jamaLedger.balanceDue));
                       }
                     }}
                     className={`py-1.5 rounded-lg font-extrabold cursor-pointer transition ${
@@ -1272,7 +1170,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
                 </div>
               )}
 
-              {mode === 'school-portal' && jamaTargetType === 'bill' ? (
+              {useSchoolV2 && jamaTargetType === 'bill' ? (
                 <div className="space-y-1.5">
                   <label className="block font-bold text-slate-700">Kis Bill Ka Jama Hai?</label>
                   <select
