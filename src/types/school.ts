@@ -32,6 +32,7 @@ export type NavTab =
   | 'academic-calendar'
   | 'online-admissions'
   | 'videos'
+  | 'website-hub'
   | 'profiles'
   | 'student-users'
   | 'teacher-documents'

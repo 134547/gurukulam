@@ -23,6 +23,7 @@ import {
   Lock,
   LogOut,
   Medal,
+  Megaphone,
   NotebookPen,
   Plus,
   Settings,
@@ -108,6 +109,8 @@ import { LegalPolicyView, type LegalTab } from './components/LegalPolicyView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { WhatsAppActionLink } from './components/WhatsAppActionLink';
 import { SchoolVideosView } from './components/videos/SchoolVideosView';
+import { WebsiteHubAdminView } from './components/website/WebsiteHubAdminView';
+import { PublicPostDetailView } from './components/website/PublicPostDetailView';
 import { ProfilesDirectoryView } from './components/profiles/ProfilesDirectoryView';
 import { StudentPortalWorkspace } from './components/student/StudentPortalWorkspace';
 import { StudentUsersView } from './components/student/StudentUsersView';
@@ -270,6 +273,15 @@ const PORTAL_NAV_ITEMS: NavItem[] = [
     label: 'Videos',
     icon: Video,
     canAccess: () => true,
+  },
+  {
+    id: 'website-hub',
+    label: 'Notices & Hub',
+    icon: Megaphone,
+    canAccess: (u) =>
+      isUserSuper(u) ||
+      u.role === 'class_admin' ||
+      hasAnyPermission(u, ['manage_school', 'manage_settings', 'add', 'edit']),
   },
   {
     id: 'examinations',
@@ -435,6 +447,16 @@ function SchoolPortalApp() {
       return null;
     }
   });
+  const [publicPostSlug, setPublicPostSlug] = useState<string | null>(() => {
+    try {
+      const m = window.location.pathname.match(/^\/post\/([a-zA-Z0-9_-]+)\/?$/);
+      if (m) return decodeURIComponent(m[1]);
+      const q = new URLSearchParams(window.location.search).get('post');
+      return q && /^[a-zA-Z0-9_-]+$/.test(q) ? q : null;
+    } catch {
+      return null;
+    }
+  });
   const [loginModeTarget, setLoginModeTarget] = useState<'school' | 'fee' | 'student'>('school');
   const [studentSession, setStudentSession] = useState<{
     token: string;
@@ -559,6 +581,21 @@ function SchoolPortalApp() {
   }
 
   if (!authUser) {
+    if (publicPostSlug) {
+      return (
+        <PublicPostDetailView
+          slug={publicPostSlug}
+          onBackHome={() => {
+            setPublicPostSlug(null);
+            try {
+              window.history.replaceState({}, '', '/');
+            } catch {
+              // ignore history API issues
+            }
+          }}
+        />
+      );
+    }
     if (legalTabView) {
       return (
         <LegalPolicyView
@@ -588,6 +625,14 @@ function SchoolPortalApp() {
             setShowLogin(true);
           }}
           onOpenAdmission={() => setShowOnlineAdmission(true)}
+          onOpenPost={(slug) => {
+            setPublicPostSlug(slug);
+            try {
+              window.history.replaceState({}, '', `/post/${encodeURIComponent(slug)}`);
+            } catch {
+              // ignore history API issues
+            }
+          }}
           onOpenLegal={(tab) => {
             setLegalTabView(tab);
             try {
@@ -1467,6 +1512,15 @@ function SchoolPortalApp() {
 
           {activeTab === 'videos' && (
             <SchoolVideosView authUser={authUser} classes={classes} />
+          )}
+
+          {activeTab === 'website-hub' && (
+            <WebsiteHubAdminView
+              authUser={authUser}
+              classes={classes}
+              schoolName={settings.schoolName}
+              onOpenPortalSettings={() => setActiveTab('settings')}
+            />
           )}
 
           {activeTab === 'classes' && (

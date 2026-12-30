@@ -211,6 +211,7 @@ import { registerVideoRoutes } from './videoRoutes.ts';
 import { registerStudentAuthRoutes } from './studentAuthRoutes.ts';
 import { registerTeacherDocsRoutes } from './teacherDocsRoutes.ts';
 import { registerModulePermissionsRoutes } from './modulePermissionsRoutes.ts';
+import { registerWebsiteHubRoutes } from './websiteHubRoutes.ts';
 import { isDedicatedTeacherDocsTursoConfigured } from '../db/tursoTeacherDocs.ts';
 
 interface AuthedRequest extends Request {
@@ -5163,6 +5164,23 @@ registerModulePermissionsRoutes(app, {
   requireAuth,
   appendActivityLog,
   sendRouteError,
+});
+
+registerWebsiteHubRoutes(app, {
+  requireAuth,
+  appendActivityLog,
+  sendRouteError,
+  isRequestAuthenticated: (req) => {
+    const raw = String(req.headers.authorization || '');
+    const m = raw.match(/^Bearer\s+(.+)$/i);
+    if (!m) return false;
+    const parsed = verifyToken(m[1].trim());
+    return Boolean(parsed && parsed.accountType !== 'student');
+  },
+  getSchoolName: async () => {
+    const s = await getSettings();
+    return s.schoolName || 'SVN Gurukulam';
+  },
 });
 
 // ---------- IMAGEKIT + TURSO DATA STORAGE ROUTES ----------

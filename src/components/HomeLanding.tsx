@@ -23,6 +23,7 @@ import {
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { WhatsAppActionLink } from './WhatsAppActionLink';
 import { PublicSchoolVideosSection } from './videos/PublicSchoolVideosSection';
+import { PublicWebsiteSections } from './website/PublicWebsiteSections';
 
 const SCHOOL_CAMPUS_HERO_URL = '/src/assets/images/school_campus_hero_1796812250469.jpg';
 
@@ -30,12 +31,14 @@ interface HomeLandingProps {
   onOpenLogin: (initialMode?: 'school' | 'fee' | 'student') => void;
   onOpenAdmission?: () => void;
   onOpenLegal?: (tab: 'terms' | 'privacy') => void;
+  onOpenPost?: (slug: string) => void;
 }
 
 export const HomeLanding: React.FC<HomeLandingProps> = ({
   onOpenLogin,
   onOpenAdmission,
   onOpenLegal,
+  onOpenPost,
 }) => {
   const [overview, setOverview] = useState<PublicOverviewResponse | null>(null);
   const [logoErr, setLogoErr] = useState(false);
@@ -125,6 +128,24 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
               className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
             >
               Examinations
+            </a>
+            <a
+              href="#notices"
+              className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
+            >
+              Notices
+            </a>
+            <a
+              href="#homework"
+              className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
+            >
+              Homework
+            </a>
+            <a
+              href="#gallery"
+              className="hover:text-[#0b245b] transition-colors whitespace-nowrap shrink-0"
+            >
+              Gallery
             </a>
           </nav>
 
@@ -755,6 +776,16 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
         </div>
       </section>
 
+      <PublicWebsiteSections
+        onOpenPost={(slug) => {
+          if (onOpenPost) {
+            onOpenPost(slug);
+          } else {
+            window.history.pushState({}, '', `/post/${encodeURIComponent(slug)}`);
+          }
+        }}
+      />
+
       <PublicSchoolVideosSection />
 
       {/* Quiet Institutional Footer on Fingerprint Security Paper */}
@@ -858,6 +889,9 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                 { num: '02', label: 'Highlights', href: '#highlights' },
                 { num: '03', label: 'About School', href: '#about' },
                 { num: '04', label: 'Examinations', href: '#examinations' },
+                { num: '05', label: 'Notices', href: '#notices' },
+                { num: '06', label: 'Homework', href: '#homework' },
+                { num: '07', label: 'Photo Gallery', href: '#gallery' },
               ].map((link) => (
                 <a
                   key={link.href}
