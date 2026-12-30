@@ -6,19 +6,24 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  Loader2,
   MessageCircle,
+  Radio,
   RefreshCw,
+  Send,
   Shield,
   X,
   XCircle,
 } from 'lucide-react';
 import type {
   WebsitePostRecord,
+  WhatsAppGatewayStatus,
   WhatsAppGroupRecord,
   WhatsAppShareHistoryRecord,
   WhatsAppShareStatus,
 } from '../../types/websiteHub';
 import {
+  dispatchPostToWhatsAppGroupsApi,
   syncPostShareQueueApi,
   updateShareHistoryStatusApi,
 } from '../../services/websiteHubApiClient';
@@ -29,6 +34,7 @@ interface WhatsAppShareQueuePanelProps {
   queue: WhatsAppShareHistoryRecord[];
   allGroups: WhatsAppGroupRecord[];
   canManageGroups: boolean;
+  gatewayStatus?: WhatsAppGatewayStatus | null;
   onQueueChange: (next: WhatsAppShareHistoryRecord[]) => void;
   onClose: () => void;
   onToast: (type: 'success' | 'error', text: string) => void;
@@ -46,6 +52,7 @@ export const WhatsAppShareQueuePanel: React.FC<WhatsAppShareQueuePanelProps> = (
   queue,
   allGroups,
   canManageGroups,
+  gatewayStatus,
   onQueueChange,
   onClose,
   onToast,
@@ -55,6 +62,34 @@ export const WhatsAppShareQueuePanel: React.FC<WhatsAppShareQueuePanelProps> = (
   const [editingGroups, setEditingGroups] = useState(false);
   const [draftIds, setDraftIds] = useState<string[]>(() => queue.map((q) => q.groupId));
   const [syncing, setSyncing] = useState(false);
+  const [dispatchingAll, setDispatchingAll] = useState(false);
+  const [dispatchingId, setDispatchingId] = useState<string | null>(null);
+
+  const handleDispatch = async (shareId?: string) => {
+    if (shareId) setDispatchingId(shareId);
+    else setDispatchingAll(true);
+    try {
+      const res = await dispatchPostToWhatsAppGroupsApi(post.id, shareId ? { shareId } : undefined);
+      onQueueChange(res.queue);
+      const { sentCount, failedCount, pendingCount } = res.summary;
+      if (sentCount > 0 && failedCount === 0 && pendingCount === 0) {
+        onToast('success', `${sentCount} WhatsApp group(s) me message automatically bhej diya gaya!`);
+      } else if (sentCount > 0) {
+        onToast(
+          'success',
+          `Sent: ${sentCount}, Failed: ${failedCount}, Pending: ${pendingCount}. Details neeche dekhein.`
+        );
+      } else {
+        const firstDetail = res.results[0]?.detail || 'Gateway setup pending.';
+        onToast('error', firstDetail);
+      }
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Auto-send failed.');
+    } finally {
+      setDispatchingAll(false);
+      setDispatchingId(null);
+    }
+  };
 
   const activeGroups = useMemo(() => allGroups.filter((g) => g.isActive), [allGroups]);
 
@@ -161,12 +196,48 @@ export const WhatsAppShareQueuePanel: React.FC<WhatsAppShareQueuePanelProps> = (
             </div>
           </div>
 
-          {/* Important manual confirmation notice */}
-          <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2">
-            <Shield className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <span>
-              <strong>Important:</strong> Clicking <em>Share on WhatsApp</em> opens WhatsApp with the message ready — select the group manually and press Send. Status stays <strong>Pending</strong> until you confirm it as <strong>Shared</strong> or <strong>Failed</strong>.
-            </span>
+          {/* Live Auto-Send Gateway Status */}
+          <div
+            className={`rounded-2xl border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+              gatewayStatus?.configured
+                ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                : 'border-amber-200 bg-amber-50/80 text-amber-950'
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              {gatewayStatus?.configured ? (
+                <Radio className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <Shield className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              )}
+              <span>
+                {gatewayStatus?.configured ? (
+                  <>
+                    <strong>Auto-Send Gateway Connected ({gatewayStatus.provider}):</strong>{' '}
+                    Website se seedhe selected WhatsApp groups me bhejne ke liye <strong>Send All (Auto)</strong> dabaiye. ({gatewayStatus.mappedGroupsCount}/{gatewayStatus.totalActiveGroups} groups me Group ID mapped hai.)
+                  </>
+                ) : (
+                  <>
+                    <strong>Direct Auto-Send Gateway Abhi Connect Nahi Hai:</strong> Invite links (`chat.whatsapp.com/...`) par direct auto-message WhatsApp allow nahi karta. Auto-send ke liye Settings → Secrets me <code>WHATSAPP_GROUP_WEBHOOK_URL</code> lagayein — tab tak neeche 1-click <em>Share on WhatsApp</em> &amp; <em>Open Group</em> buttons se seedha yahin se bhej sakte hain.
+                  </>
+                )}
+              </span>
+            </div>
+            {queue.length > 0 && (
+              <button
+                type="button"
+                disabled={dispatchingAll}
+                onClick={() => handleDispatch()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0 shadow-2xs"
+              >
+                {dispatchingAll ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                {dispatchingAll ? 'Sending...' : 'Send All (Auto)'}
+              </button>
+            )}
           </div>
 
           {/* Edit Selected Groups Toggle */}
@@ -270,11 +341,18 @@ export const WhatsAppShareQueuePanel: React.FC<WhatsAppShareQueuePanelProps> = (
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-sm font-extrabold text-[#0b245b] truncate">{item.groupName}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {item.groupCategory}
-                          {item.groupSubLabel && item.groupSubLabel !== item.groupCategory
-                            ? ` · ${item.groupSubLabel}`
-                            : ''}
+                        <p className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {item.groupCategory}
+                            {item.groupSubLabel && item.groupSubLabel !== item.groupCategory
+                              ? ` · ${item.groupSubLabel}`
+                              : ''}
+                          </span>
+                          {item.groupJid && (
+                            <span className="rounded bg-indigo-50 text-indigo-700 px-1.5 py-0.5 text-[10px] font-mono">
+                              ID mapped
+                            </span>
+                          )}
                         </p>
                       </div>
                       <span
@@ -287,7 +365,28 @@ export const WhatsAppShareQueuePanel: React.FC<WhatsAppShareQueuePanelProps> = (
                       </span>
                     </div>
 
+                    {item.note && (
+                      <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                        {item.note}
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-2">
+                      {gatewayStatus?.configured && (
+                        <button
+                          type="button"
+                          disabled={dispatchingId === item.id}
+                          onClick={() => handleDispatch(item.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b245b] hover:bg-[#081b45] text-white px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                        >
+                          {dispatchingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" />
+                          )}
+                          Auto-Send
+                        </button>
+                      )}
                       <a
                         href={waUrl}
                         target="_blank"

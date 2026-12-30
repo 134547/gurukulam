@@ -37,6 +37,7 @@ export interface WhatsAppGroupRecord {
   category: WhatsAppGroupCategory;
   subLabel: string;
   inviteLink: string;
+  groupJid?: string;
   isActive: boolean;
   sortOrder: number;
   createdAt: string;
@@ -101,6 +102,7 @@ export interface WhatsAppShareHistoryRecord {
   groupCategory: WhatsAppGroupCategory;
   groupSubLabel: string;
   groupInviteLink?: string;
+  groupJid?: string;
   status: WhatsAppShareStatus;
   sharedMessage: string;
   note: string;
@@ -145,4 +147,20 @@ export interface PublicWebsiteFeed {
   announcements: PublicWebsitePost[];
   gallery: GalleryAlbumRecord[];
   totalPublished: number;
+}
+
+export interface WhatsAppGatewayStatus {
+  configured: boolean;
+  provider: 'webhook' | 'greenapi' | 'ultramsg' | 'evolution';
+  webhookHost: string;
+  mappedGroupsCount: number;
+  totalActiveGroups: number;
+}
+
+export interface WhatsAppDispatchGroupResult {
+  shareId: string;
+  groupId: string;
+  groupName: string;
+  status: WhatsAppShareStatus;
+  detail: string;
 }

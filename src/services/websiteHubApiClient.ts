@@ -7,6 +7,8 @@ import type {
   PublicWebsitePost,
   WebsiteHubOverview,
   WebsitePostRecord,
+  WhatsAppDispatchGroupResult,
+  WhatsAppGatewayStatus,
   WhatsAppGroupCategory,
   WhatsAppGroupRecord,
   WhatsAppShareHistoryRecord,
@@ -106,6 +108,7 @@ export async function createWhatsAppGroupApi(payload: {
   category: WhatsAppGroupCategory;
   subLabel?: string;
   inviteLink: string;
+  groupJid?: string;
   isActive?: boolean;
   sortOrder?: number;
 }): Promise<WhatsAppGroupRecord> {
@@ -124,6 +127,7 @@ export async function updateWhatsAppGroupApi(
     category: WhatsAppGroupCategory;
     subLabel: string;
     inviteLink: string;
+    groupJid: string;
     isActive: boolean;
     sortOrder: number;
   }>
@@ -176,10 +180,12 @@ export async function createWebsitePostApi(payload: {
   status: PostStatus;
   attachments: Array<Omit<PostAttachmentRecord, 'id' | 'createdAt' | 'postId'>>;
   selectedGroupIds: string[];
+  autoSendWhatsApp?: boolean;
 }): Promise<{
   post: WebsitePostRecord;
   postUrl: string;
   shareQueue: WhatsAppShareHistoryRecord[];
+  dispatchResults?: WhatsAppDispatchGroupResult[];
 }> {
   return reqJson('/api/website/posts', {
     method: 'POST',
@@ -235,6 +241,29 @@ export async function syncPostShareQueueApi(
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({ groupIds }),
+  });
+}
+
+export async function fetchWhatsAppGatewayStatusApi(): Promise<WhatsAppGatewayStatus> {
+  const data = await reqJson<{ status: WhatsAppGatewayStatus }>(
+    '/api/website/whatsapp-gateway/status',
+    { headers: authHeaders() }
+  );
+  return data.status;
+}
+
+export async function dispatchPostToWhatsAppGroupsApi(
+  postId: string,
+  opts?: { shareId?: string; groupIds?: string[] }
+): Promise<{
+  results: WhatsAppDispatchGroupResult[];
+  summary: { sentCount: number; failedCount: number; pendingCount: number };
+  queue: WhatsAppShareHistoryRecord[];
+}> {
+  return reqJson(`/api/website/posts/${encodeURIComponent(postId)}/send-whatsapp-groups`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(opts || {}),
   });
 }
 

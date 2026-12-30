@@ -36,6 +36,7 @@ import {
   type PostStatus,
   type WebsiteHubOverview,
   type WebsitePostRecord,
+  type WhatsAppGatewayStatus,
   type WhatsAppGroupCategory,
   type WhatsAppGroupRecord,
   type WhatsAppShareHistoryRecord,
@@ -53,6 +54,7 @@ import {
   fetchPostShareQueueApi,
   fetchWebsiteHubOverviewApi,
   fetchWebsitePostsApi,
+  fetchWhatsAppGatewayStatusApi,
   fetchWhatsAppGroupsApi,
   fileToDataUrl,
   updateGalleryAlbumApi,
@@ -176,9 +178,11 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
   const [groupCat, setGroupCat] = useState<WhatsAppGroupCategory>('Parents Groups');
   const [groupSubLabel, setGroupSubLabel] = useState('');
   const [groupLink, setGroupLink] = useState('');
+  const [groupJid, setGroupJid] = useState('');
   const [groupActive, setGroupActive] = useState(true);
   const [groupFilterCat, setGroupFilterCat] = useState('ALL');
   const [savingGroup, setSavingGroup] = useState(false);
+  const [gatewayStatus, setGatewayStatus] = useState<WhatsAppGatewayStatus | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const classOptions = useMemo(() => {
@@ -194,12 +198,13 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ov, pList, gRes, aList, hList] = await Promise.all([
+      const [ov, pList, gRes, aList, hList, gw] = await Promise.all([
         fetchWebsiteHubOverviewApi(),
         fetchWebsitePostsApi(),
         fetchWhatsAppGroupsApi(),
         fetchGalleryAlbumsApi(),
         fetchAllShareHistoryApi(),
+        fetchWhatsAppGatewayStatusApi().catch(() => null),
       ]);
       setOverview(ov);
       setPosts(pList);
@@ -207,6 +212,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
       setCanManageGroups(gRes.canManageGroups);
       setAlbums(aList);
       setShareHistory(hList);
+      if (gw) setGatewayStatus(gw);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Failed to load Website Hub data.');
     } finally {
@@ -329,12 +335,14 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
           status: postStatus,
           attachments: postAttachments,
           selectedGroupIds,
+          autoSendWhatsApp: postStatus === 'Published' && selectedGroupIds.length > 0,
         });
+        const sentCount = (res.dispatchResults || []).filter((d) => d.status === 'Shared').length;
         showToast(
           'success',
-          `${res.post.category} "${res.post.title}" saved${
-            res.post.status === 'Published' ? ' & published on website!' : '.'
-          }`
+          `${res.post.category} "${res.post.title}" ${
+            res.post.status === 'Published' ? 'website par publish ho gaya' : 'save ho gaya'
+          }${sentCount > 0 ? ` aur ${sentCount} WhatsApp group(s) me auto-send bhi ho gaya!` : '.'}`
         );
         await loadAll();
         resetPostForm(postCategory);
@@ -457,6 +465,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
           category: groupCat,
           subLabel: groupSubLabel.trim(),
           inviteLink: groupLink.trim(),
+          groupJid: groupJid.trim(),
           isActive: groupActive,
         });
         showToast('success', 'WhatsApp group updated.');
@@ -466,6 +475,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
           category: groupCat,
           subLabel: groupSubLabel.trim(),
           inviteLink: groupLink.trim(),
+          groupJid: groupJid.trim(),
           isActive: groupActive,
         });
         showToast('success', 'WhatsApp group added.');
@@ -474,6 +484,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
       setGroupName('');
       setGroupSubLabel('');
       setGroupLink('');
+      setGroupJid('');
       setGroupActive(true);
       await loadAll();
     } catch (err) {
@@ -1086,8 +1097,10 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
                 )}
                 {editingPostId
                   ? 'Save Changes'
+                  : postStatus === 'Published' && selectedGroupIds.length > 0
+                  ? `Publish on Website + Send to ${selectedGroupIds.length} WhatsApp Group(s)`
                   : postStatus === 'Published'
-                  ? 'Publish on Website & Prepare WhatsApp Share'
+                  ? 'Publish on Website'
                   : 'Save Draft'}
               </button>
             </form>
@@ -1314,6 +1327,27 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
                 </span>
               </div>
 
+              {/* Auto-Send Gateway Status */}
+              <div
+                className={`rounded-2xl border px-4 py-3 text-xs ${
+                  gatewayStatus?.configured
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                    : 'border-amber-200 bg-amber-50/80 text-amber-950'
+                }`}
+              >
+                {gatewayStatus?.configured ? (
+                  <>
+                    <strong>Auto-Send Gateway Active ({gatewayStatus.provider}):</strong>{' '}
+                    Endpoint <code>{gatewayStatus.webhookHost || 'api.green-api.com'}</code> connected ·{' '}
+                    <strong>{gatewayStatus.mappedGroupsCount}/{gatewayStatus.totalActiveGroups}</strong> groups have a Group ID (<code>@g.us</code>).
+                  </>
+                ) : (
+                  <>
+                    <strong>Auto-Send Gateway Setup Optional:</strong> Direct background sending into WhatsApp groups ke liye Settings → Secrets me <code>WHATSAPP_GROUP_WEBHOOK_URL</code> (aur zarurat ho to <code>WHATSAPP_GATEWAY_PROVIDER</code> / <code>WHATSAPP_GROUP_WEBHOOK_TOKEN</code> / <code>WHATSAPP_INSTANCE_ID</code>) lagayein. Uske baad har group ka <strong>Group ID (@g.us)</strong> yahan save karein — tab website se publish karte hi message website + WhatsApp dono me automatically jayega!
+                  </>
+                )}
+              </div>
+
               {canManageGroups && (
                 <form
                   onSubmit={handleSaveGroup}
@@ -1331,6 +1365,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
                           setGroupName('');
                           setGroupSubLabel('');
                           setGroupLink('');
+                          setGroupJid('');
                           setGroupActive(true);
                         }}
                         className="text-xs font-bold text-slate-500 cursor-pointer"
@@ -1339,7 +1374,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
                     <input
                       type="text"
                       required
@@ -1372,6 +1407,13 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
                       value={groupLink}
                       onChange={(e) => setGroupLink(e.target.value)}
                       placeholder="https://chat.whatsapp.com/..."
+                      className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono"
+                    />
+                    <input
+                      type="text"
+                      value={groupJid}
+                      onChange={(e) => setGroupJid(e.target.value)}
+                      placeholder="Group ID (optional): 12036...@g.us"
                       className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono"
                     />
                   </div>
@@ -1469,6 +1511,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
                             setGroupCat(g.category);
                             setGroupSubLabel(g.subLabel);
                             setGroupLink(g.inviteLink);
+                            setGroupJid(g.groupJid || '');
                             setGroupActive(g.isActive);
                           }}
                           className="p-1 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0b245b] cursor-pointer"
@@ -1662,6 +1705,28 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
                   </button>
                 )}
               </div>
+              <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3 md:col-span-2">
+                <h3 className="text-sm font-extrabold text-[#0b245b]">
+                  WhatsApp Group Auto-Send Gateway ({gatewayStatus?.configured ? 'Connected' : 'Not Connected'})
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Jab aap website se <strong>Notice, Homework ya Message</strong> publish karte hain, toh wo website par turant live ho jata hai. Agar aap chahte hain ki wahi message seedhe aapke selected WhatsApp groups me <strong>automatically</strong> chala jaye, to server <strong>Settings → Secrets</strong> me ye env vars set karein (secret values kabhi browser me store nahi hoti):
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+                    <strong>WHATSAPP_GATEWAY_PROVIDER</strong>=webhook | greenapi | ultramsg | evolution
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+                    <strong>WHATSAPP_GROUP_WEBHOOK_URL</strong>=https://...
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+                    <strong>WHATSAPP_GROUP_WEBHOOK_TOKEN</strong>=your-api-token
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+                    <strong>WHATSAPP_INSTANCE_ID</strong>=optional-instance-id
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </>
@@ -1674,6 +1739,7 @@ export const WebsiteHubAdminView: React.FC<WebsiteHubAdminViewProps> = ({
           queue={activeShareModal.queue}
           allGroups={groups}
           canManageGroups={canManageGroups}
+          gatewayStatus={gatewayStatus}
           onQueueChange={(next) =>
             setActiveShareModal((prev) => (prev ? { ...prev, queue: next } : null))
           }

@@ -39,7 +39,13 @@ import {
   type PostStatus,
   type WhatsAppGroupCategory,
   type WhatsAppShareStatus,
+  type WhatsAppDispatchGroupResult,
 } from '../types/websiteHub.ts';
+import {
+  dispatchMessageToWhatsAppGroup,
+  getWhatsAppGatewayPublicStatus,
+  isValidWhatsAppGroupJid,
+} from './whatsappGroupService.ts';
 
 interface AuthedReq extends Request {
   authUser?: AuthUser;
@@ -466,6 +472,7 @@ export function registerWebsiteHubRoutes(
       const category = (VALID_GROUP_CATS.has(rawCat) ? rawCat : 'Other Groups') as WhatsAppGroupCategory;
       const subLabel = sanitizeText(req.body?.subLabel, 60);
       const inviteLink = sanitizeText(req.body?.inviteLink, 300);
+      const groupJid = sanitizeText(req.body?.groupJid, 60);
       const isActive = req.body?.isActive !== false;
       const sortOrder = Number(req.body?.sortOrder ?? 100);
 
@@ -479,11 +486,18 @@ export function registerWebsiteHubRoutes(
         });
         return;
       }
+      if (groupJid && !isValidWhatsAppGroupJid(groupJid)) {
+        res.status(400).json({
+          error: 'Invalid WhatsApp Group ID format (expected digits@g.us, e.g. 120363012345678@g.us).',
+        });
+        return;
+      }
       const group = await createWhatsAppGroup({
         name,
         category,
         subLabel,
         inviteLink,
+        groupJid,
         isActive,
         sortOrder: Number.isFinite(sortOrder) ? sortOrder : 100,
       });
@@ -525,6 +539,16 @@ export function registerWebsiteHubRoutes(
           return;
         }
         patch.inviteLink = link;
+      }
+      if (req.body?.groupJid !== undefined) {
+        const jid = sanitizeText(req.body.groupJid, 60);
+        if (jid && !isValidWhatsAppGroupJid(jid)) {
+          res.status(400).json({
+            error: 'Invalid WhatsApp Group ID format (expected digits@g.us).',
+          });
+          return;
+        }
+        patch.groupJid = jid;
       }
       if (req.body?.isActive !== undefined) patch.isActive = Boolean(req.body.isActive);
       if (req.body?.sortOrder !== undefined && Number.isFinite(Number(req.body.sortOrder))) {
@@ -641,19 +665,57 @@ export function registerWebsiteHubRoutes(
         schoolName,
         buildPostUrl: (slug) => `${baseUrl}/post/${encodeURIComponent(slug)}`,
       });
-      const shareQueue =
+      let shareQueue =
         selectedGroupIds.length > 0 ? await getPostShareQueue(post.id) : [];
+      const postUrl = `${baseUrl}/post/${encodeURIComponent(post.slug)}`;
+      const dispatchResults: WhatsAppDispatchGroupResult[] = [];
 
+      // Attempt real server-side WhatsApp Group dispatch if requested & published
+      if (req.body?.autoSendWhatsApp === true && status === 'Published' && shareQueue.length > 0) {
+        for (const item of shareQueue) {
+          const outcome = await dispatchMessageToWhatsAppGroup({
+            groupName: item.groupName,
+            groupCategory: item.groupCategory,
+            groupInviteLink: item.groupInviteLink,
+            groupJid: item.groupJid,
+            message: item.sharedMessage,
+            postTitle: post.title,
+            postCategory: post.category,
+            postUrl,
+            attachments: post.attachments,
+          });
+          await updateShareHistoryStatus({
+            id: item.id,
+            status: outcome.status,
+            note: outcome.detail,
+            updatedBy: user.name,
+          });
+          dispatchResults.push({
+            shareId: item.id,
+            groupId: item.groupId,
+            groupName: item.groupName,
+            status: outcome.status,
+            detail: outcome.detail,
+          });
+        }
+        shareQueue = await getPostShareQueue(post.id);
+      }
+
+      const showLinks = canManageWhatsAppGroups(user);
+      const sentCount = dispatchResults.filter((d) => d.status === 'Shared').length;
       await appendActivityLog(
         user.name,
         `Created ${category}`,
         'Website Hub',
-        `${title} (${status})${selectedGroupIds.length ? ` · ${selectedGroupIds.length} WA group(s) queued` : ''}`
+        `${title} (${status})${selectedGroupIds.length ? ` · ${selectedGroupIds.length} WA group(s) queued${sentCount ? `, ${sentCount} auto-sent` : ''}` : ''}`
       );
       res.status(201).json({
         post,
-        postUrl: `${baseUrl}/post/${encodeURIComponent(post.slug)}`,
-        shareQueue,
+        postUrl,
+        shareQueue: showLinks
+          ? shareQueue
+          : shareQueue.map((q) => ({ ...q, groupInviteLink: undefined, groupJid: undefined })),
+        dispatchResults,
       });
     } catch (err) {
       sendRouteError(res, 'POST /api/website/posts', err);
@@ -812,6 +874,116 @@ export function registerWebsiteHubRoutes(
       });
     } catch (err) {
       sendRouteError(res, 'POST /api/website/posts/:id/share-queue/sync', err);
+    }
+  });
+
+  app.get('/api/website/whatsapp-gateway/status', requireAuth, async (req: AuthedReq, res) => {
+    try {
+      const user = req.authUser!;
+      if (!canManagePosts(user)) {
+        res.status(403).json({ error: 'Admin access required.' });
+        return;
+      }
+      const groups = await listWhatsAppGroups();
+      const active = groups.filter((g) => g.isActive);
+      const mappedGroupsCount = active.filter((g) => Boolean(g.groupJid && g.groupJid.trim())).length;
+      const status = getWhatsAppGatewayPublicStatus({
+        mappedGroupsCount,
+        totalActiveGroups: active.length,
+      });
+      res.json({ status });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/website/whatsapp-gateway/status', err);
+    }
+  });
+
+  app.post('/api/website/posts/:id/send-whatsapp-groups', requireAuth, async (req: AuthedReq, res) => {
+    try {
+      const user = req.authUser!;
+      if (!canManagePosts(user)) {
+        res.status(403).json({ error: 'Admin access required.' });
+        return;
+      }
+      const post = await getWebsitePostById(sanitizeText(req.params.id, 80));
+      if (!post) {
+        res.status(404).json({ error: 'Post not found.' });
+        return;
+      }
+      const baseUrl = buildPublicBaseUrl(req);
+      const postUrl = `${baseUrl}/post/${encodeURIComponent(post.slug)}`;
+      const schoolName = await getSchoolTitle();
+
+      const onlyShareId = sanitizeText(req.body?.shareId, 80);
+      const overrideGroupIds: string[] | null = Array.isArray(req.body?.groupIds)
+        ? Array.from(
+            new Set(req.body.groupIds.map((g: unknown) => sanitizeText(g, 80)).filter(Boolean))
+          )
+        : null;
+
+      let queue = overrideGroupIds
+        ? await syncPostGroupSelectionsAndQueue({
+            postId: post.id,
+            groupIds: overrideGroupIds,
+            schoolName,
+            postUrl,
+            updatedBy: user.name,
+          })
+        : await getPostShareQueue(post.id);
+
+      const targets = onlyShareId ? queue.filter((q) => q.id === onlyShareId) : queue;
+      if (targets.length === 0) {
+        res.status(400).json({ error: 'No WhatsApp groups selected for this post.' });
+        return;
+      }
+
+      const dispatchResults: WhatsAppDispatchGroupResult[] = [];
+      for (const item of targets) {
+        const outcome = await dispatchMessageToWhatsAppGroup({
+          groupName: item.groupName,
+          groupCategory: item.groupCategory,
+          groupInviteLink: item.groupInviteLink,
+          groupJid: item.groupJid,
+          message: item.sharedMessage,
+          postTitle: post.title,
+          postCategory: post.category,
+          postUrl,
+          attachments: post.attachments,
+        });
+        await updateShareHistoryStatus({
+          id: item.id,
+          status: outcome.status,
+          note: outcome.detail,
+          updatedBy: user.name,
+        });
+        dispatchResults.push({
+          shareId: item.id,
+          groupId: item.groupId,
+          groupName: item.groupName,
+          status: outcome.status,
+          detail: outcome.detail,
+        });
+      }
+
+      queue = await getPostShareQueue(post.id);
+      const showLinks = canManageWhatsAppGroups(user);
+      const sentCount = dispatchResults.filter((r) => r.status === 'Shared').length;
+      const failedCount = dispatchResults.filter((r) => r.status === 'Failed').length;
+      const pendingCount = dispatchResults.filter((r) => r.status === 'Pending').length;
+      await appendActivityLog(
+        user.name,
+        'Dispatched Post to WhatsApp Groups',
+        'Website Hub',
+        `${post.title} · Shared: ${sentCount}, Failed: ${failedCount}, Pending: ${pendingCount}`
+      );
+      res.json({
+        results: dispatchResults,
+        summary: { sentCount, failedCount, pendingCount },
+        queue: showLinks
+          ? queue
+          : queue.map((q) => ({ ...q, groupInviteLink: undefined, groupJid: undefined })),
+      });
+    } catch (err) {
+      sendRouteError(res, 'POST /api/website/posts/:id/send-whatsapp-groups', err);
     }
   });
 

@@ -196,6 +196,7 @@ export async function ensureWebsiteHubTables(): Promise<boolean> {
             category TEXT NOT NULL,
             sub_label TEXT NOT NULL DEFAULT '',
             invite_link TEXT NOT NULL,
+            group_jid TEXT NOT NULL DEFAULT '',
             is_active INTEGER NOT NULL DEFAULT 1,
             sort_order INTEGER NOT NULL DEFAULT 100,
             created_at TEXT NOT NULL,
@@ -312,6 +313,13 @@ export async function ensureWebsiteHubTables(): Promise<boolean> {
         await client.batch(stmts, 'write');
       }
 
+      // Safe upgrade for existing whatsapp_groups tables created before group_jid existed
+      try {
+        await client.execute(`ALTER TABLE whatsapp_groups ADD COLUMN group_jid TEXT NOT NULL DEFAULT ''`);
+      } catch {
+        // column already exists
+      }
+
       schemaEnsured = true;
     })().catch((err) => {
       schemaInitPromise = null;
@@ -329,6 +337,7 @@ function rowToGroup(r: Record<string, unknown>): WhatsAppGroupRecord {
     category: String(r.category || 'Other Groups') as WhatsAppGroupCategory,
     subLabel: String(r.sub_label || ''),
     inviteLink: String(r.invite_link || ''),
+    groupJid: String(r.group_jid || ''),
     isActive: Number(r.is_active || 0) === 1,
     sortOrder: Number(r.sort_order || 100),
     createdAt: String(r.created_at || ''),
@@ -435,6 +444,7 @@ export async function createWhatsAppGroup(input: {
   category: WhatsAppGroupCategory;
   subLabel?: string;
   inviteLink: string;
+  groupJid?: string;
   isActive?: boolean;
   sortOrder?: number;
 }): Promise<WhatsAppGroupRecord> {
@@ -443,15 +453,17 @@ export async function createWhatsAppGroup(input: {
   await ensureWebsiteHubTables();
   const id = makeHubId('wag');
   const ts = nowIso();
+  const groupJid = String(input.groupJid || '').trim();
   await client.execute({
-    sql: `INSERT INTO whatsapp_groups (id, name, category, sub_label, invite_link, is_active, sort_order, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO whatsapp_groups (id, name, category, sub_label, invite_link, group_jid, is_active, sort_order, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       id,
       input.name,
       input.category,
       input.subLabel || '',
       input.inviteLink,
+      groupJid,
       input.isActive === false ? 0 : 1,
       Number.isFinite(input.sortOrder) ? Math.round(Number(input.sortOrder)) : 100,
       ts,
@@ -464,6 +476,7 @@ export async function createWhatsAppGroup(input: {
     category: input.category,
     subLabel: input.subLabel || '',
     inviteLink: input.inviteLink,
+    groupJid,
     isActive: input.isActive !== false,
     sortOrder: Number.isFinite(input.sortOrder) ? Math.round(Number(input.sortOrder)) : 100,
     createdAt: ts,
@@ -478,6 +491,7 @@ export async function updateWhatsAppGroup(
     category: WhatsAppGroupCategory;
     subLabel: string;
     inviteLink: string;
+    groupJid: string;
     isActive: boolean;
     sortOrder: number;
   }>
@@ -497,19 +511,21 @@ export async function updateWhatsAppGroup(
     category: patch.category !== undefined ? patch.category : cur.category,
     subLabel: patch.subLabel !== undefined ? patch.subLabel : cur.subLabel,
     inviteLink: patch.inviteLink !== undefined ? patch.inviteLink : cur.inviteLink,
+    groupJid: patch.groupJid !== undefined ? String(patch.groupJid || '').trim() : (cur.groupJid || ''),
     isActive: patch.isActive !== undefined ? patch.isActive : cur.isActive,
     sortOrder: patch.sortOrder !== undefined ? Math.round(patch.sortOrder) : cur.sortOrder,
     updatedAt: nowIso(),
   };
   await client.execute({
     sql: `UPDATE whatsapp_groups
-          SET name = ?, category = ?, sub_label = ?, invite_link = ?, is_active = ?, sort_order = ?, updated_at = ?
+          SET name = ?, category = ?, sub_label = ?, invite_link = ?, group_jid = ?, is_active = ?, sort_order = ?, updated_at = ?
           WHERE id = ?`,
     args: [
       next.name,
       next.category,
       next.subLabel,
       next.inviteLink,
+      next.groupJid || '',
       next.isActive ? 1 : 0,
       next.sortOrder,
       next.updatedAt,
@@ -974,7 +990,7 @@ export async function getPostShareQueue(postId: string): Promise<WhatsAppShareHi
   if (!client) return [];
   await ensureWebsiteHubTables();
   const res = await client.execute({
-    sql: `SELECT h.*, p.slug AS post_slug, p.title AS post_title, p.category AS post_category, g.invite_link AS group_invite_link
+    sql: `SELECT h.*, p.slug AS post_slug, p.title AS post_title, p.category AS post_category, g.invite_link AS group_invite_link, g.group_jid AS group_jid
           FROM whatsapp_share_history h
           LEFT JOIN website_posts p ON p.id = h.post_id
           LEFT JOIN whatsapp_groups g ON g.id = h.group_id
@@ -995,6 +1011,7 @@ export async function getPostShareQueue(postId: string): Promise<WhatsAppShareHi
       groupCategory: String(row.group_category || 'Other Groups') as WhatsAppGroupCategory,
       groupSubLabel: String(row.group_sub_label || ''),
       groupInviteLink: row.group_invite_link ? String(row.group_invite_link) : undefined,
+      groupJid: row.group_jid ? String(row.group_jid) : undefined,
       status: String(row.status || 'Pending') as WhatsAppShareStatus,
       sharedMessage: String(row.shared_message || ''),
       note: String(row.note || ''),
@@ -1009,7 +1026,7 @@ export async function listAllShareHistory(limit = 150): Promise<WhatsAppShareHis
   if (!client) return [];
   await ensureWebsiteHubTables();
   const res = await client.execute({
-    sql: `SELECT h.*, p.slug AS post_slug, p.title AS post_title, p.category AS post_category, g.invite_link AS group_invite_link
+    sql: `SELECT h.*, p.slug AS post_slug, p.title AS post_title, p.category AS post_category, g.invite_link AS group_invite_link, g.group_jid AS group_jid
           FROM whatsapp_share_history h
           LEFT JOIN website_posts p ON p.id = h.post_id
           LEFT JOIN whatsapp_groups g ON g.id = h.group_id
@@ -1030,6 +1047,7 @@ export async function listAllShareHistory(limit = 150): Promise<WhatsAppShareHis
       groupCategory: String(row.group_category || 'Other Groups') as WhatsAppGroupCategory,
       groupSubLabel: String(row.group_sub_label || ''),
       groupInviteLink: row.group_invite_link ? String(row.group_invite_link) : undefined,
+      groupJid: row.group_jid ? String(row.group_jid) : undefined,
       status: String(row.status || 'Pending') as WhatsAppShareStatus,
       sharedMessage: String(row.shared_message || ''),
       note: String(row.note || ''),
