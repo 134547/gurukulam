@@ -103,7 +103,7 @@ export const LegalPolicyView: React.FC<LegalPolicyViewProps> = ({
           {tab === 'terms' ? (
             <>
               <div className="text-xs font-bold text-stone-500">
-                Last updated: December 19, 2026
+                Last updated: December 30, 2026
               </div>
 
               <section className="space-y-2">
@@ -157,7 +157,20 @@ export const LegalPolicyView: React.FC<LegalPolicyViewProps> = ({
 
               <section className="space-y-2">
                 <h2 className="font-display text-lg sm:text-xl font-black text-[#0b245b]">
-                  5. Accuracy &amp; Updates
+                  5. Account Suspension &amp; Limitation of Liability
+                </h2>
+                <p>
+                  The school administration may temporarily disable or revoke portal accounts (including
+                  student or staff logins) in the event of policy violations, suspected unauthorized
+                  access, or institutional requirements. While we take reasonable technical measures to
+                  keep records accurate and available, the portal is provided as an administrative aid
+                  and official physical/office records prevail in case of any discrepancy.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-display text-lg sm:text-xl font-black text-[#0b245b]">
+                  6. Accuracy &amp; Updates
                 </h2>
                 <p>
                   The school may update academic schedules, fee structures, examination policies, or
@@ -169,7 +182,7 @@ export const LegalPolicyView: React.FC<LegalPolicyViewProps> = ({
           ) : (
             <>
               <div className="text-xs font-bold text-stone-500">
-                Last updated: December 19, 2026
+                Last updated: December 30, 2026
               </div>
 
               <section className="space-y-2">
@@ -179,8 +192,9 @@ export const LegalPolicyView: React.FC<LegalPolicyViewProps> = ({
                 <p>
                   We collect only the records necessary for school and hostel administration,
                   including student details (name, class, date of birth, photo), parent/guardian
-                  names and contact numbers, permanent address, attendance logs, examination marks,
-                  fee payment history, and online admission applications.
+                  names and contact numbers, staff/teacher profiles, qualifications, and attendance
+                  logs, permanent addresses, examination marks, fee payment history, and online
+                  admission applications.
                 </p>
               </section>
 

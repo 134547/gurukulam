@@ -57,6 +57,7 @@ const ICON_MAP: Record<ModulePermissionKey, React.ComponentType<{ className?: st
   onlineAdmission: ClipboardCheck,
   chat: MessageCircle,
   examination: CheckCircle2,
+  studentLogin: GraduationCap,
 };
 
 export const ModulePermissionsPanel: React.FC<ModulePermissionsPanelProps> = ({

@@ -81,7 +81,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     loadAuthStatus();
   }, [loadAuthStatus]);
 
+  const isStudentLoginEnabled = status?.studentLoginEnabled !== false;
   const isSetupMode = Boolean(status?.needsSuperAdminSetup) && loginMode === 'school';
+
+  useEffect(() => {
+    if (status && status.studentLoginEnabled === false && loginMode === 'student') {
+      setLoginMode('school');
+      setError(null);
+      setPassword('');
+    }
+  }, [status, loginMode]);
 
   const handleSwitchMode = (nextMode: 'school' | 'fee' | 'student') => {
     setLoginMode(nextMode);
@@ -238,8 +247,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Portal Mode Switcher: School Portal vs Fee Dashboard vs Student */}
-              <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-white border border-stone-200 shadow-2xs">
+              {/* Portal Mode Switcher: School Portal vs Fee Dashboard (vs Student when enabled by Super Admin) */}
+              <div
+                className={`grid gap-1 p-1 rounded-2xl bg-white border border-stone-200 shadow-2xs ${
+                  isStudentLoginEnabled ? 'grid-cols-3' : 'grid-cols-2'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => handleSwitchMode('school')}
@@ -264,18 +277,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   <IndianRupee className="w-3.5 h-3.5 shrink-0" />
                   Fees
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchMode('student')}
-                  className={`inline-flex items-center justify-center gap-1 min-h-[42px] px-2 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    loginMode === 'student'
-                      ? 'bg-[#1d4ed8] text-white shadow-xs'
-                      : 'text-stone-600 hover:text-[#1d4ed8]'
-                  }`}
-                >
-                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                  Student
-                </button>
+                {isStudentLoginEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode('student')}
+                    className={`inline-flex items-center justify-center gap-1 min-h-[42px] px-2 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      loginMode === 'student'
+                        ? 'bg-[#1d4ed8] text-white shadow-xs'
+                        : 'text-stone-600 hover:text-[#1d4ed8]'
+                    }`}
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    Student
+                  </button>
+                )}
               </div>
 
               {loginMode === 'student' && (

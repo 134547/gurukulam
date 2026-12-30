@@ -49,20 +49,35 @@ function buildHttpFallbackError(status: number, url: string, rawText: string): s
   return `Unable to complete the request (HTTP ${status}). Please try again.`;
 }
 
-export async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(
+  url: string,
+  options: RequestInit & { timeoutMs?: number } = {}
+): Promise<T> {
+  const { timeoutMs = 25000, ...fetchOptions } = options;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
+    ...((fetchOptions.headers as Record<string, string>) || {}),
   };
   if (memoryAuthToken) {
     headers.Authorization = `Bearer ${memoryAuthToken}`;
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
-    res = await fetch(url, { ...options, headers });
+    res = await fetch(url, {
+      ...fetchOptions,
+      headers,
+      signal: fetchOptions.signal || controller.signal,
+    });
   } catch (err) {
-    console.error(`[Network Error] ${options.method || 'GET'} ${url}:`, err);
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Request timed out. The server took too long to respond — please try again.');
+    }
+    console.error(`[Network Error] ${fetchOptions.method || 'GET'} ${url}:`, err);
     throw new Error('Network connection failed. Please check your internet or server connection and try again.');
+  } finally {
+    clearTimeout(timer);
   }
   const text = await res.text();
   let json: Record<string, unknown> = {};
@@ -107,6 +122,7 @@ export interface PublicOverviewResponse {
     status: 'Upcoming' | 'Ongoing' | 'Completed';
   }>;
   onlineAdmissionOpen?: boolean;
+  studentLoginEnabled?: boolean;
 }
 
 export function fetchPublicOverview(): Promise<PublicOverviewResponse> {
@@ -118,6 +134,7 @@ export interface AuthStatusResponse {
   defaultUsername: string;
   defaultName: string;
   schoolName: string;
+  studentLoginEnabled?: boolean;
 }
 
 export function fetchAuthStatus(): Promise<AuthStatusResponse> {

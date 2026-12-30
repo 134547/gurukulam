@@ -4,5 +4,9 @@ Allow: /?view=online-admission
 Allow: /?view=terms
 Allow: /?view=privacy
 Disallow: /api/
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /fees-portal
+Disallow: /student-portal
 
 Sitemap: https://ais-pre-cnppn3sx2tflywyiksy76m-440948345388.asia-northeast1.run.app/sitemap.xml

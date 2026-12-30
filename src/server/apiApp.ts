@@ -705,6 +705,13 @@ const authRateLimiter = createRateLimiter({
   message: 'Too many sign-in attempts from this network. Please wait a few minutes before trying again.',
 });
 
+const biometricSyncRateLimiter = createRateLimiter({
+  name: 'biometric-sync',
+  windowMs: 60 * 1000,
+  max: 20,
+  message: 'Too many biometric sync requests. Please wait a moment and try again.',
+});
+
 app.use('/api', globalApiRateLimiter);
 
 app.get('/api/health', (_req, res) => {
@@ -773,6 +780,7 @@ app.get('/api/public/overview', async (_req, res) => {
           status: ex.status,
         })),
         onlineAdmissionOpen: false,
+        studentLoginEnabled: true,
       });
       return;
     }
@@ -833,6 +841,7 @@ app.get('/api/public/overview', async (_req, res) => {
       })),
       onlineAdmissionOpen:
         (modulePerms?.permissions.onlineAdmission ?? true) && Boolean(admData?.config?.isOpen),
+      studentLoginEnabled: (modulePerms?.permissions.studentLogin ?? true) !== false,
     });
   } catch (err) {
     if (err instanceof SupabaseConfigError) {
@@ -890,13 +899,18 @@ app.get('/api/public/overview', async (_req, res) => {
 
 app.get('/api/auth/status', async (_req, res) => {
   try {
-    const [superAdmin, settings] = await Promise.all([getSuperAdmin(), getSettings()]);
+    const [superAdmin, settings, modulePerms] = await Promise.all([
+      getSuperAdmin(),
+      getSettings(),
+      getModulePermissions().catch(() => null),
+    ]);
     const needsSetup = !(superAdmin.passwordHash || process.env.SUPER_ADMIN_PASSWORD?.trim());
     res.json({
       needsSuperAdminSetup: needsSetup,
       defaultUsername: needsSetup ? superAdmin.username : '',
       defaultName: needsSetup ? superAdmin.name : '',
       schoolName: settings.schoolName,
+      studentLoginEnabled: (modulePerms?.permissions.studentLogin ?? true) !== false,
     });
   } catch (err) {
     sendRouteError(res, 'GET /api/auth/status', err);
@@ -5374,6 +5388,13 @@ app.get('/api/media/:id', async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     if (image.isPrivate) {
+      const authHeader = String(req.headers.authorization || '');
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const payload = token ? verifyToken(token) : null;
+      if (!payload || isTokenRevoked(payload.jti)) {
+        res.status(401).json({ error: 'Authentication required to view private document.' });
+        return;
+      }
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
       res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'");
@@ -5496,7 +5517,7 @@ app.post('/api/biometric/retry-failed', requireAuth, async (req: AuthedRequest, 
 });
 
 // Accepts EITHER authenticated portal session OR X-Biometric-Sync-Key matching BIOMETRIC_SYNC_SECRET
-app.post('/api/biometric/sync', async (req: AuthedRequest, res) => {
+app.post('/api/biometric/sync', biometricSyncRateLimiter, async (req: AuthedRequest, res) => {
   try {
     let syncedBy = '';
     const bridgeKey = String(req.headers['x-biometric-sync-key'] || '').trim();
@@ -5508,7 +5529,7 @@ app.post('/api/biometric/sync', async (req: AuthedRequest, res) => {
       const authHeader = String(req.headers.authorization || '');
       const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
       const payload = token ? verifyToken(token) : null;
-      if (!payload) {
+      if (!payload || isTokenRevoked(payload.jti)) {
         res.status(401).json({
           error:
             'Unauthorized. Sign in to the portal or pass a valid X-Biometric-Sync-Key matching BIOMETRIC_SYNC_SECRET.',

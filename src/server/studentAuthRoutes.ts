@@ -49,10 +49,18 @@ import {
 import {
   checkLoginLockout,
   clearLoginFailures,
+  createRateLimiter,
   isTokenRevoked,
   recordLoginFailure,
   revokeTokenJti,
 } from './securityMiddleware.ts';
+
+const studentLoginRateLimiter = createRateLimiter({
+  name: 'student-auth-strict',
+  windowMs: 5 * 60 * 1000,
+  max: 20,
+  message: 'Too many student sign-in attempts from this network. Please wait a few minutes and try again.',
+});
 import { sanitizeIdCardData } from '../types/idCard.ts';
 import type { AcademicCalendarEvent } from '../types/academicCalendar.ts';
 
@@ -361,8 +369,15 @@ export function registerStudentAuthRoutes(
 
   // ---------- PUBLIC STUDENT LOGIN ----------
 
-  app.post('/api/student-auth/login', async (req, res) => {
+  app.post('/api/student-auth/login', studentLoginRateLimiter, async (req, res) => {
     try {
+      const modulePerms = await getModulePermissions().catch(() => null);
+      if (modulePerms && modulePerms.permissions.studentLogin === false) {
+        res.status(403).json({
+          error: 'Student Login is currently turned OFF by Super Admin. Please contact the school office.',
+        });
+        return;
+      }
       const rawUsername = sanitizeText(req.body?.username, 80);
       const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
       const normUser = normalizeLoginUsername(rawUsername);

@@ -42,6 +42,7 @@ export function registerModulePermissionsRoutes(
       res.json({
         onlineAdmission: state.permissions.onlineAdmission,
         resultsPublished: state.permissions.results && state.studentResultPublished,
+        studentLogin: state.permissions.studentLogin !== false,
       });
     } catch (err) {
       sendRouteError(res, 'GET /api/module-permissions/public', err);

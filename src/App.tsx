@@ -838,6 +838,7 @@ function SchoolPortalApp() {
           onlineAdmission: true,
           chat: false,
           examination: true,
+          studentLogin: true,
         },
         studentResultPublished: res.studentResultPublished,
         updatedBy: res.updatedBy,

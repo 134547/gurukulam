@@ -69,6 +69,7 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
   const passPercentage = overview?.settings.passPercentage ?? DEFAULT_SCHOOL_SETTINGS.passPercentage;
   const examsList = overview?.exams ?? [];
   const isAdmissionOpen = overview?.onlineAdmissionOpen === true;
+  const isStudentLoginEnabled = overview?.studentLoginEnabled === true;
   const stats = overview?.stats ?? {
     totalStudents: 0,
     totalTeachers: 0,
@@ -259,14 +260,16 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                     <IndianRupee className="w-4 h-4 text-[#fff1b8] shrink-0" />
                     Fee Dashboard Login
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenLogin('student')}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-[#1d4ed8] text-white text-sm font-extrabold hover:bg-[#1e40af] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
-                  >
-                    <GraduationCap className="w-4 h-4 text-[#fff1b8] shrink-0" />
-                    Student Login
-                  </button>
+                  {isStudentLoginEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLogin('student')}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-[#1d4ed8] text-white text-sm font-extrabold hover:bg-[#1e40af] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                    >
+                      <GraduationCap className="w-4 h-4 text-[#fff1b8] shrink-0" />
+                      Student Login
+                    </button>
+                  )}
                   {onOpenAdmission && isAdmissionOpen && (
                     <button
                       type="button"
@@ -946,22 +949,24 @@ export const HomeLanding: React.FC<HomeLandingProps> = ({
                     <IndianRupee className="w-3.5 h-3.5" />
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenLogin('student');
-                  }}
-                  className="w-full sm:col-span-2 flex items-center justify-between py-3 px-4 rounded-2xl bg-[#1d4ed8] text-white hover:bg-[#1e40af] transition-colors cursor-pointer"
-                >
-                  <span className="flex items-baseline gap-2.5">
-                    <span className="font-mono-num text-xs font-extrabold text-[#fff1b8]">07</span>
-                    <span className="font-display text-lg font-black">Student Login</span>
-                  </span>
-                  <span className="w-7 h-7 rounded-full bg-white text-[#1d4ed8] flex items-center justify-center">
-                    <GraduationCap className="w-3.5 h-3.5" />
-                  </span>
-                </button>
+                {isStudentLoginEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenLogin('student');
+                    }}
+                    className="w-full sm:col-span-2 flex items-center justify-between py-3 px-4 rounded-2xl bg-[#1d4ed8] text-white hover:bg-[#1e40af] transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-baseline gap-2.5">
+                      <span className="font-mono-num text-xs font-extrabold text-[#fff1b8]">07</span>
+                      <span className="font-display text-lg font-black">Student Login</span>
+                    </span>
+                    <span className="w-7 h-7 rounded-full bg-white text-[#1d4ed8] flex items-center justify-center">
+                      <GraduationCap className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                )}
               </div>
               {onOpenAdmission && isAdmissionOpen && (
                 <button

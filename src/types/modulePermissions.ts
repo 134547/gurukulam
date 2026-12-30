@@ -10,7 +10,8 @@ export type ModulePermissionKey =
   | 'results'
   | 'onlineAdmission'
   | 'chat'
-  | 'examination';
+  | 'examination'
+  | 'studentLogin';
 
 export interface ModulePermissionMeta {
   key: ModulePermissionKey;
@@ -192,6 +193,11 @@ export const MODULE_PERMISSION_LIST: ModulePermissionMeta[] = [
     description: 'Exam schedule, exam categories aur test management.',
     navTabId: 'examinations',
   },
+  {
+    key: 'studentLogin',
+    label: 'Student Login Button',
+    description: 'Home page aur Login page par Student Login button ON/OFF karein. OFF karne par button chhup jayega aur student login band rahega.',
+  },
 ];
 
 export type ModulePermissionMap = Record<ModulePermissionKey, boolean> & Record<string, boolean>;
@@ -219,6 +225,7 @@ export const DEFAULT_MODULE_PERMISSIONS: StoredModulePermissions = {
     onlineAdmission: true,
     chat: false, // Locked OFF until Super Admin grants permission
     examination: true,
+    studentLogin: true, // Super Admin can toggle OFF to hide Student Login button & block logins
   },
   customModules: [],
   studentResultPublished: false, // Locked OFF until Super Admin / Teacher uploads & turns ON

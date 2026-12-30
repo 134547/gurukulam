@@ -1,7 +1,7 @@
 -- ============================================================================
 -- S.V.N GURUKULAM RESIDENTIAL SCHOOL — SUPABASE RLS HARDENING SCRIPT
 -- Run this in Supabase Dashboard -> SQL Editor to lock down direct browser/anon
--- access to all 19 PostgreSQL tables while keeping your Express backend
+-- access to all 32 PostgreSQL tables while keeping your Express backend
 -- (using SUPABASE_SERVICE_ROLE_KEY) working normally.
 -- ============================================================================
 
@@ -10,23 +10,36 @@ DECLARE
   tbl text;
   tables text[] := ARRAY[
     'activity_logs',
+    'attendance_audit_logs',
+    'biometric_device_config',
+    'biometric_logs',
+    'biometric_sync_history',
     'class_fees',
     'class_syllabus',
     'examinations',
     'fee_payments',
     'hostel_allocations',
+    'library_books',
+    'library_transactions',
     'login_history',
+    'monthly_test_marks',
+    'monthly_tests',
     'portal_settings',
     'results',
     'role_permissions',
     'school_classes',
+    'school_holidays',
     'school_settings',
     'staff_accounts',
+    'staff_attendance_daily',
+    'staff_schedules',
     'student_attendance',
     'student_fees',
     'students',
     'teacher_attendance',
     'teachers',
+    'transport_routes',
+    'uploaded_result_pdfs',
     'users'
   ];
 BEGIN
