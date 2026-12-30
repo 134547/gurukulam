@@ -844,6 +844,12 @@ export interface AdmissionBillingStudentSchedule {
   dueCyclesCount: number;
   dueCyclesAmount: number;
   dueCycleDates: string[];
+  completedMonthsCount: number;
+  runningMonthNumber: number;
+  totalFeeSinceAdmission: number;
+  totalPaidAmount: number;
+  calculatedPendingSinceAdmission: number;
+  calculatedAdvanceAmount: number;
   lastCompletedCycleDate: string | null;
   nextBillingDate: string | null;
   daysUntilNextBilling: number | null;
@@ -867,6 +873,10 @@ export interface AdmissionBillingOverview {
     dueNowAmount: number;
     upcoming7DaysCount: number;
     customRateStudentsCount: number;
+    totalMonthsElapsedSum: number;
+    totalFeeSinceAdmissionSum: number;
+    totalPaidSum: number;
+    totalCalculatedPendingSum: number;
   };
   schedules: AdmissionBillingStudentSchedule[];
 }

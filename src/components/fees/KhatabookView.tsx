@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -21,7 +21,7 @@ import type {
   StudentFeeRecord,
   StudentRecord,
 } from '../../types/school';
-import { normalizeClassName, todayIsoDate } from '../../types/school';
+import { normalizeClassName, parseDateLikeToIso, todayIsoDate } from '../../types/school';
 import {
   ACADEMIC_MONTHS,
   type SchoolFeeModuleData,
@@ -29,10 +29,15 @@ import {
 } from '../../types/schoolFee';
 import { recordStudentFeePaymentApi } from '../../services/apiClient';
 import {
+  fetchAdmissionBillingOverviewApi,
   recordSchoolFeeAdvancePaymentApi,
   recordSchoolFeePaymentV2Api,
 } from '../../services/erpApiClient';
 import { buildWhatsAppUrl, fmtDateShortOrDash } from '../../utils/smsUiHelpers';
+import {
+  calculateAdmissionFeeProgress,
+  formatMonthsBadgeLabel,
+} from '../../utils/admissionFeeCalc';
 import {
   exportKhatabookSummaryExcel,
   exportStudentKhataStatementExcel,
@@ -100,6 +105,10 @@ interface StudentKhataLedger {
   student: StudentRecord;
   className: string;
   monthlyRate: number;
+  effectiveAdmissionDate: string;
+  completedMonthsCount: number;
+  runningMonthNumber: number;
+  totalFeeSinceAdmission: number;
   totalBilled: number;
   totalPaid: number;
   netBalance: number; // > 0 = Due (Baki / Lena hai), < 0 = Advance Credit
@@ -153,6 +162,36 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
     onToast?.(type, text);
   };
 
+  // Load authoritative admission dates saved in Auto Monthly Fee schedule
+  const [admScheduleMap, setAdmScheduleMap] = useState<
+    Record<string, { admissionDate: string; monthlyRate: number; asOfIso: string }>
+  >({});
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdmissionBillingOverviewApi()
+      .then((overview) => {
+        if (!active || !overview?.schedules) return;
+        const next: Record<string, { admissionDate: string; monthlyRate: number; asOfIso: string }> = {};
+        for (const s of overview.schedules) {
+          if (s.admissionDate) {
+            next[s.studentId] = {
+              admissionDate: s.admissionDate,
+              monthlyRate: s.monthlyRate,
+              asOfIso: overview.asOfIso,
+            };
+          }
+        }
+        setAdmScheduleMap(next);
+      })
+      .catch(() => {
+        // Gracefully fall back to student.admissionDate / createdAt if unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [students.length, schoolFees?.settings?.lastAutoBillingRunAt]);
+
   // Build per-student Khatabook Ledgers
   const ledgers = useMemo<StudentKhataLedger[]>(() => {
     const classFeeMap = new Map<string, ClassFeeConfig>();
@@ -172,6 +211,19 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
           ov !== undefined && Number.isFinite(Number(ov))
             ? Math.max(0, Number(ov))
             : Math.max(0, Number(cf?.monthlyFee ?? 0));
+
+        const serverAdm = admScheduleMap[stu.id];
+        const effectiveAdmissionDate =
+          serverAdm?.admissionDate ||
+          (stu.admissionDate && /^\d{4}-\d{2}-\d{2}$/.test(stu.admissionDate) ? stu.admissionDate : '') ||
+          parseDateLikeToIso(stu.createdAt as Parameters<typeof parseDateLikeToIso>[0]) ||
+          '';
+        const asOfIso = serverAdm?.asOfIso || todayIsoDate();
+        const feeProgress = calculateAdmissionFeeProgress({
+          admissionIso: effectiveAdmissionDate,
+          asOfIso,
+          monthlyRate,
+        });
 
         const rawEvents: Array<{
           date: string;
@@ -322,6 +374,10 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
           student: stu,
           className: cls,
           monthlyRate,
+          effectiveAdmissionDate,
+          completedMonthsCount: feeProgress.completedMonthsCount,
+          runningMonthNumber: feeProgress.runningMonthNumber,
+          totalFeeSinceAdmission: Math.round(feeProgress.totalFeeSinceAdmission),
           totalBilled: Math.round(totalBilled),
           totalPaid: Math.round(totalPaid),
           netBalance,
@@ -340,7 +396,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
           (a.student.rollNo || '').localeCompare(b.student.rollNo || '', undefined, { numeric: true }) ||
           a.student.name.localeCompare(b.student.name)
       );
-  }, [students, classFees, studentFees, schoolFees, mode, session]);
+  }, [students, classFees, studentFees, schoolFees, mode, session, admScheduleMap]);
 
   const availableClasses = useMemo(() => {
     const set = new Set<string>();
@@ -389,6 +445,8 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
       classFilter === 'ALL' ? ledgers : ledgers.filter((l) => l.className === classFilter);
     return {
       totalBilled: scopeList.reduce((s, l) => s + l.totalBilled, 0),
+      totalFeeSinceAdmission: scopeList.reduce((s, l) => s + l.totalFeeSinceAdmission, 0),
+      totalMonthsSum: scopeList.reduce((s, l) => s + l.completedMonthsCount, 0),
       totalPaid: scopeList.reduce((s, l) => s + l.totalPaid, 0),
       totalDue: scopeList.reduce((s, l) => s + l.balanceDue, 0),
       totalAdvance: scopeList.reduce((s, l) => s + l.advanceCredit, 0),
@@ -561,6 +619,9 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
           className: l.className,
           fatherName: l.student.fatherName || '',
           phone: l.student.phone || '',
+          admissionDate: l.effectiveAdmissionDate || '',
+          completedMonthsCount: l.completedMonthsCount,
+          totalFeeSinceAdmission: l.totalFeeSinceAdmission,
           monthlyRate: l.monthlyRate,
           totalBilled: l.totalBilled,
           totalPaid: l.totalPaid,
@@ -610,7 +671,11 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
         : l.advanceCredit > 0
           ? `Advance Credit Jama: ${fmtInr(l.advanceCredit)}`
           : 'Hisab Clear (₹0 Baki)';
-    const msg = `Namaste ${parent}, ${l.student.name} (${l.className}) ka School Fee Khatabook update:\nKul Fee Bill: ${fmtInr(l.totalBilled)}\nKul Jama: ${fmtInr(l.totalPaid)}\n${balLine}.\nDhanyawad - ${schoolName}`;
+    const monthsInfo =
+      l.completedMonthsCount > 0 && l.monthlyRate > 0
+        ? `\nAdmission se ab tak: ${l.completedMonthsCount} month${l.completedMonthsCount === 1 ? '' : 's'} × ${fmtInr(l.monthlyRate)} = ${fmtInr(l.totalFeeSinceAdmission)}`
+        : '';
+    const msg = `Namaste ${parent}, ${l.student.name} (${l.className}) ka School Fee Khatabook update:${monthsInfo}\nKul Fee Bill: ${fmtInr(l.totalBilled)}\nKul Jama: ${fmtInr(l.totalPaid)}\n${balLine}.\nDhanyawad - ${schoolName}`;
     return buildWhatsAppUrl(l.student.phone, msg);
   };
 
@@ -695,13 +760,13 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
 
           <div className="rounded-xl bg-white/10 border border-white/20 px-3.5 py-2.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#fff1b8]">
-              Kul Hisab (Total Billed)
+              Ab Tak Fee (Adm Se)
             </div>
             <div className="text-xl font-black tabular-nums text-[#e5a91f] mt-0.5">
-              {fmtInr(summaryStats.totalBilled)}
+              {fmtInr(summaryStats.totalFeeSinceAdmission)}
             </div>
             <div className="text-[10px] text-blue-100/80">
-              {summaryStats.studentCount} students {classFilter !== 'ALL' ? `(${classFilter})` : ''}
+              {summaryStats.totalMonthsSum} mo · Billed: {fmtInr(summaryStats.totalBilled)}
             </div>
           </div>
         </div>
@@ -805,6 +870,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
           {groupedLedgers.map(([clsName, clsItems]) => {
             const clsDue = clsItems.reduce((s, r) => s + r.balanceDue, 0);
             const clsPaid = clsItems.reduce((s, r) => s + r.totalPaid, 0);
+            const clsAccrued = clsItems.reduce((s, r) => s + r.totalFeeSinceAdmission, 0);
             return (
               <div
                 key={clsName}
@@ -817,7 +883,8 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
                       {clsItems.length} students
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] font-bold">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold tabular-nums">
+                    <span className="text-[#fff1b8]">Ab Tak: {fmtInr(clsAccrued)}</span>
                     <span className="text-emerald-200">Jama: {fmtInr(clsPaid)}</span>
                     <span className={clsDue > 0 ? 'text-rose-200' : 'text-emerald-200'}>
                       Baki: {fmtInr(clsDue)}
@@ -857,9 +924,27 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
                               Roll {l.student.rollNo || '—'} · {l.student.fatherName || 'Father'}
                               {l.student.phone ? ` · ${l.student.phone}` : ''}
                             </div>
-                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                              Last: {l.lastEntryLabel}
-                              {l.lastEntryDate ? ` (${fmtDateShortOrDash(l.lastEntryDate)})` : ''}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              {l.effectiveAdmissionDate ? (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-extrabold text-[#0b245b]">
+                                  {formatMonthsBadgeLabel(
+                                    l.completedMonthsCount,
+                                    Boolean(l.effectiveAdmissionDate),
+                                    l.runningMonthNumber
+                                  )}
+                                  {l.monthlyRate > 0 && l.completedMonthsCount > 0
+                                    ? ` · Ab Tak ${fmtInr(l.totalFeeSinceAdmission)}`
+                                    : ''}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-semibold text-amber-700">
+                                  Adm date set nahi hai
+                                </span>
+                              )}
+                              <span className="text-[10px] text-slate-400 truncate">
+                                Last: {l.lastEntryLabel}
+                                {l.lastEntryDate ? ` (${fmtDateShortOrDash(l.lastEntryDate)})` : ''}
+                              </span>
                             </div>
                           </div>
                         </button>
@@ -963,6 +1048,26 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Admission-to-Date Summary Strip */}
+            {selectedLedger.effectiveAdmissionDate && (
+              <div className="px-3 sm:px-4 py-2 bg-blue-50 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                <div className="text-[#0b245b] font-bold">
+                  Adm: <strong>{fmtDateShortOrDash(selectedLedger.effectiveAdmissionDate)}</strong> ·{' '}
+                  <span className="px-1.5 py-0.5 rounded bg-white border border-blue-200 font-black">
+                    {formatMonthsBadgeLabel(
+                      selectedLedger.completedMonthsCount,
+                      true,
+                      selectedLedger.runningMonthNumber
+                    )}
+                  </span>
+                </div>
+                <div className="font-black text-[#0b245b] tabular-nums">
+                  Ab Tak Total Fee: {selectedLedger.completedMonthsCount} × {fmtInr(selectedLedger.monthlyRate)} ={' '}
+                  <span className="text-blue-800">{fmtInr(selectedLedger.totalFeeSinceAdmission)}</span>
+                </div>
+              </div>
+            )}
 
             {/* Balance Strip */}
             <div className="grid grid-cols-3 gap-2 p-3 sm:p-4 bg-slate-50 border-b border-slate-200 shrink-0 text-center">

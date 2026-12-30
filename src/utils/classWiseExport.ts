@@ -248,11 +248,15 @@ export function exportAdmissionFeeScheduleExcel(params: {
       'Phone',
       'Admission Date',
       'Billing Day (Every Month)',
+      'Months Since Admission',
       'Monthly Fee (Rs.)',
+      'Total Fee Till Date (Rs.)',
+      'Total Paid / Jama (Rs.)',
+      'Adm Baki / Pending (Rs.)',
       'Rate Type',
       'Next Auto-Add Date',
       'Unbilled Due Cycles',
-      'Pending Balance (Rs.)',
+      'Billed Pending (Rs.)',
       'Auto SMS Reminder',
     ];
     const aoa: (string | number)[][] = [
@@ -271,7 +275,11 @@ export function exportAdmissionFeeScheduleExcel(params: {
         r.phone || '',
         r.admissionDate ? fmtDateShortOrDash(r.admissionDate) : 'Not Set',
         r.billingDayOfMonth > 0 ? `Day ${r.billingDayOfMonth}` : 'Not Set',
+        r.completedMonthsCount ?? 0,
         r.monthlyRate,
+        r.totalFeeSinceAdmission ?? 0,
+        r.totalPaidAmount ?? 0,
+        r.calculatedPendingSinceAdmission ?? 0,
         r.isCustomMonthlyRate ? 'Custom' : 'Class Default',
         r.nextBillingDate ? fmtDateShortOrDash(r.nextBillingDate) : '—',
         r.dueCyclesCount,
@@ -289,7 +297,11 @@ export function exportAdmissionFeeScheduleExcel(params: {
       { wch: 15 },
       { wch: 14 },
       { wch: 16 },
+      { wch: 16 },
       { wch: 14 },
+      { wch: 18 },
+      { wch: 17 },
+      { wch: 17 },
       { wch: 13 },
       { wch: 15 },
       { wch: 14 },
@@ -312,7 +324,18 @@ export function exportAdmissionFeeScheduleExcel(params: {
     [schoolName.toUpperCase()],
     [`Class-Wise Student Admission Date & Fee Summary  |  Scope: ${scopeLabel}`],
     [],
-    ['Class', 'Students', 'With Admission Date', 'Missing Date', 'Due Unbilled Bills', 'Total Pending (Rs.)'],
+    [
+      'Class',
+      'Students',
+      'With Admission Date',
+      'Missing Date',
+      'Total Months',
+      'Total Fee Till Date (Rs.)',
+      'Total Paid (Rs.)',
+      'Adm Baki (Rs.)',
+      'Due Unbilled Bills',
+      'Billed Pending (Rs.)',
+    ],
   ];
   for (const cls of sortedClasses) {
     const list = byClass.get(cls) || [];
@@ -321,12 +344,27 @@ export function exportAdmissionFeeScheduleExcel(params: {
       list.length,
       list.filter((r) => Boolean(r.admissionDate)).length,
       list.filter((r) => !r.admissionDate).length,
+      list.reduce((s, r) => s + (r.completedMonthsCount || 0), 0),
+      Math.round(list.reduce((s, r) => s + (r.totalFeeSinceAdmission || 0), 0) * 100) / 100,
+      Math.round(list.reduce((s, r) => s + (r.totalPaidAmount || 0), 0) * 100) / 100,
+      Math.round(list.reduce((s, r) => s + (r.calculatedPendingSinceAdmission || 0), 0) * 100) / 100,
       list.reduce((s, r) => s + r.dueCyclesCount, 0),
       Math.round(list.reduce((s, r) => s + r.totalPendingBalance, 0) * 100) / 100,
     ]);
   }
   const summaryWs = XLSX.utils.aoa_to_sheet(summaryRows);
-  summaryWs['!cols'] = [{ wch: 16 }, { wch: 10 }, { wch: 20 }, { wch: 14 }, { wch: 18 }, { wch: 18 }];
+  summaryWs['!cols'] = [
+    { wch: 16 },
+    { wch: 10 },
+    { wch: 20 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 18 },
+  ];
   XLSX.utils.book_append_sheet(wb, summaryWs, sanitizeSheetName('Summary', usedNames));
 
   if (sortedClasses.length > 1) {
@@ -723,6 +761,9 @@ export interface KhatabookSummaryExcelRow {
   className: string;
   fatherName: string;
   phone: string;
+  admissionDate?: string;
+  completedMonthsCount?: number;
+  totalFeeSinceAdmission?: number;
   monthlyRate: number;
   totalBilled: number;
   totalPaid: number;
@@ -765,7 +806,10 @@ export function exportKhatabookSummaryExcel(params: {
       'Class',
       'Father Name',
       'Phone',
+      'Adm Date',
+      'Months (Adm Se)',
       'Monthly Fee (₹)',
+      'Ab Tak Total Fee (₹)',
       'Kul Bill / You Gave (₹)',
       'Kul Jama / You Got (₹)',
       'Baki / Due (₹)',
@@ -796,7 +840,10 @@ export function exportKhatabookSummaryExcel(params: {
         e.className || '',
         e.fatherName || '',
         e.phone || '',
+        e.admissionDate ? fmtDateShortOrDash(e.admissionDate) : '',
+        e.completedMonthsCount ?? 0,
         Math.round(e.monthlyRate || 0),
+        Math.round(e.totalFeeSinceAdmission || 0),
         Math.round(e.totalBilled || 0),
         Math.round(e.totalPaid || 0),
         Math.round(e.balanceDue || 0),
@@ -821,6 +868,9 @@ export function exportKhatabookSummaryExcel(params: {
       { wch: 22 },
       { wch: 14 },
       { wch: 14 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 18 },
       { wch: 17 },
       { wch: 17 },
       { wch: 14 },

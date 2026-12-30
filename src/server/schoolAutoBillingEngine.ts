@@ -1,9 +1,9 @@
 import {
   addDaysIso,
-  addMonthsClamped,
   formatReadableShortDate,
   isValidIsoDate,
 } from '../types/hostelFee.ts';
+import { calculateAdmissionFeeProgress } from '../utils/admissionFeeCalc.ts';
 import {
   getIstTodayIso,
   normalizeClassName,
@@ -63,6 +63,12 @@ export interface AdmissionBillingStudentSchedule {
   dueCyclesCount: number; // completed cycles not yet billed
   dueCyclesAmount: number;
   dueCycleDates: string[];
+  completedMonthsCount: number; // total billing months completed since admission date
+  runningMonthNumber: number; // current running month (completed + 1)
+  totalFeeSinceAdmission: number; // completedMonthsCount * monthlyRate
+  totalPaidAmount: number; // sum of confirmed payments
+  calculatedPendingSinceAdmission: number; // max(0, totalFeeSinceAdmission - totalPaidAmount)
+  calculatedAdvanceAmount: number; // max(0, totalPaidAmount - totalFeeSinceAdmission)
   lastCompletedCycleDate: string | null;
   nextBillingDate: string | null;
   daysUntilNextBilling: number | null;
@@ -86,6 +92,10 @@ export interface AdmissionBillingOverview {
     dueNowAmount: number;
     upcoming7DaysCount: number;
     customRateStudentsCount: number;
+    totalMonthsElapsedSum: number;
+    totalFeeSinceAdmissionSum: number;
+    totalPaidSum: number;
+    totalCalculatedPendingSum: number;
   };
   schedules: AdmissionBillingStudentSchedule[];
 }
@@ -145,26 +155,25 @@ function computeDueAndNextCycles(
   studentBills: SchoolMonthlyBill[]
 ): {
   completedUnbilled: Array<{ cycleIndex: number; cycleDate: string; monthYearLabel: string }>;
+  completedMonthsCount: number;
+  runningMonthNumber: number;
   lastCompletedCycleDate: string | null;
   nextBillingDate: string | null;
 } {
-  const completedUnbilled: Array<{ cycleIndex: number; cycleDate: string; monthYearLabel: string }> = [];
-  let lastCompletedCycleDate: string | null = null;
-  let nextBillingDate: string | null = null;
+  const progress = calculateAdmissionFeeProgress({
+    admissionIso,
+    asOfIso,
+    monthlyRate: 0,
+    maxCycles: 120,
+  });
 
-  for (let m = 1; m <= 120; m += 1) {
-    const cycleDate = addMonthsClamped(admissionIso, m);
-    if (cycleDate <= asOfIso) {
-      lastCompletedCycleDate = cycleDate;
-      const monthYearLabel = formatMonthYearLabel(cycleDate);
-      if (!isCycleAlreadyBilled(studentBills, cycleDate, monthYearLabel)) {
-        completedUnbilled.push({ cycleIndex: m, cycleDate, monthYearLabel });
-      }
-    } else {
-      nextBillingDate = cycleDate;
-      break;
+  const completedUnbilled: Array<{ cycleIndex: number; cycleDate: string; monthYearLabel: string }> = [];
+  progress.completedCycleDates.forEach((cycleDate, idx) => {
+    const monthYearLabel = formatMonthYearLabel(cycleDate);
+    if (!isCycleAlreadyBilled(studentBills, cycleDate, monthYearLabel)) {
+      completedUnbilled.push({ cycleIndex: idx + 1, cycleDate, monthYearLabel });
     }
-  }
+  });
 
   // Safety cap so very old unbilled records don't explode into dozens of bills at once
   const cappedUnbilled =
@@ -174,8 +183,10 @@ function computeDueAndNextCycles(
 
   return {
     completedUnbilled: cappedUnbilled,
-    lastCompletedCycleDate,
-    nextBillingDate,
+    completedMonthsCount: progress.completedMonthsCount,
+    runningMonthNumber: progress.runningMonthNumber,
+    lastCompletedCycleDate: progress.lastCompletedCycleDate,
+    nextBillingDate: progress.nextBillingDate,
   };
 }
 
@@ -217,6 +228,11 @@ export async function computeAdmissionBillingOverview(
 
     const studentMonthlyBills = schoolFeeData.monthlyBills.filter((b) => b.studentId === student.id);
     const studentExternalBills = schoolFeeData.externalBills.filter((b) => b.studentId === student.id);
+    const totalPaidAmount = roundFeeMoney(
+      schoolFeeData.payments
+        .filter((p) => p.studentId === student.id && p.status === 'Confirmed')
+        .reduce((s, p) => s + Math.max(0, Number(p.amount) || 0), 0)
+    );
     const totalPendingBalance = roundFeeMoney(
       studentMonthlyBills.reduce((s, b) => s + (b.remainingBalance || 0), 0) +
         studentExternalBills.reduce((s, b) => s + (b.balanceAmount || 0), 0)
@@ -244,6 +260,12 @@ export async function computeAdmissionBillingOverview(
         dueCyclesCount: 0,
         dueCyclesAmount: 0,
         dueCycleDates: [],
+        completedMonthsCount: 0,
+        runningMonthNumber: 0,
+        totalFeeSinceAdmission: 0,
+        totalPaidAmount,
+        calculatedPendingSinceAdmission: 0,
+        calculatedAdvanceAmount: totalPaidAmount,
         lastCompletedCycleDate: null,
         nextBillingDate: null,
         daysUntilNextBilling: null,
@@ -256,10 +278,20 @@ export async function computeAdmissionBillingOverview(
     }
 
     const billingDayOfMonth = Number(admissionIso.slice(8, 10)) || 1;
-    const { completedUnbilled, lastCompletedCycleDate, nextBillingDate } = computeDueAndNextCycles(
-      admissionIso,
-      asOfIso,
-      studentMonthlyBills
+    const {
+      completedUnbilled,
+      completedMonthsCount,
+      runningMonthNumber,
+      lastCompletedCycleDate,
+      nextBillingDate,
+    } = computeDueAndNextCycles(admissionIso, asOfIso, studentMonthlyBills);
+
+    const totalFeeSinceAdmission = roundFeeMoney(completedMonthsCount * monthlyRate);
+    const calculatedPendingSinceAdmission = roundFeeMoney(
+      Math.max(0, totalFeeSinceAdmission - totalPaidAmount)
+    );
+    const calculatedAdvanceAmount = roundFeeMoney(
+      Math.max(0, totalPaidAmount - totalFeeSinceAdmission)
     );
 
     const effectiveUnbilled = monthlyRate > 0 ? completedUnbilled : [];
@@ -286,6 +318,12 @@ export async function computeAdmissionBillingOverview(
       dueCyclesCount,
       dueCyclesAmount,
       dueCycleDates: effectiveUnbilled.map((c) => c.cycleDate),
+      completedMonthsCount,
+      runningMonthNumber,
+      totalFeeSinceAdmission,
+      totalPaidAmount,
+      calculatedPendingSinceAdmission,
+      calculatedAdvanceAmount,
       lastCompletedCycleDate,
       nextBillingDate,
       daysUntilNextBilling,
@@ -314,6 +352,14 @@ export async function computeAdmissionBillingOverview(
     dueNowAmount: roundFeeMoney(schedules.reduce((sum, s) => sum + s.dueCyclesAmount, 0)),
     upcoming7DaysCount: schedules.filter((s) => s.isUpcoming7Days).length,
     customRateStudentsCount: schedules.filter((s) => s.isCustomMonthlyRate).length,
+    totalMonthsElapsedSum: schedules.reduce((sum, s) => sum + s.completedMonthsCount, 0),
+    totalFeeSinceAdmissionSum: roundFeeMoney(
+      schedules.reduce((sum, s) => sum + s.totalFeeSinceAdmission, 0)
+    ),
+    totalPaidSum: roundFeeMoney(schedules.reduce((sum, s) => sum + s.totalPaidAmount, 0)),
+    totalCalculatedPendingSum: roundFeeMoney(
+      schedules.reduce((sum, s) => sum + s.calculatedPendingSinceAdmission, 0)
+    ),
   };
 
   return {
