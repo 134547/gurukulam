@@ -913,6 +913,12 @@ export function saveStudentAdmissionDateApi(
   });
 }
 
+export function fetchStudentCompleteFeeSummaryApi(
+  studentId: string
+): Promise<{ summary: import('../utils/completeStudentFeeSummary').CompleteStudentFeeSummary }> {
+  return erpRequest(`/api/school-fees/student-complete-summary/${encodeURIComponent(studentId)}`);
+}
+
 // ---------- AUTOMATIC 1-MONTH ADMISSION FEE SMS ----------
 
 export interface AutoSmsOverviewResponse {

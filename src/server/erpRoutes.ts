@@ -76,6 +76,7 @@ import {
   listClassFees,
   listExams,
   listStudentAttendance,
+  listStudentFees,
   listStudents,
   listTeachers,
   makeSafeId,
@@ -86,6 +87,7 @@ import {
   upsertTeacher,
   upsertTeacherAttendanceRecord,
 } from '../db/schoolRepo.ts';
+import { buildCompleteStudentFeeSummary } from '../utils/completeStudentFeeSummary.ts';
 import {
   getStudentAdmissionDateMap,
   listAcademicCalendars,
@@ -4190,6 +4192,48 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       res.json({ ok: true, overview });
     } catch (err) {
       sendRouteError(res, 'PUT /api/school-fees/student-admission-date/:studentId', err);
+    }
+  });
+
+  app.get('/api/school-fees/student-complete-summary/:studentId', requireAuth, async (req: AuthedErpRequest, res) => {
+    try {
+      const actor = req.authUser!;
+      if (!canManageSchoolFees(actor)) {
+        res.status(403).json({ error: 'Fee management permission is required.' });
+        return;
+      }
+      const studentId = sanitizeStr(String(req.params.studentId || ''), 120);
+      if (!studentId) {
+        res.status(400).json({ error: 'Student ID is required.' });
+        return;
+      }
+      const [student, admissionDateMap, classFees, studentFees, schoolFees, hostel, settings] =
+        await Promise.all([
+          getStudentById(studentId),
+          getStudentAdmissionDateMap(),
+          listClassFees(),
+          listStudentFees(),
+          getSchoolFeeData(),
+          getHostelData(),
+          getSettings(),
+        ]);
+      if (!student) {
+        res.status(404).json({ error: 'Student not found.' });
+        return;
+      }
+      const summary = buildCompleteStudentFeeSummary({
+        student,
+        admissionDateOverride: admissionDateMap[student.id],
+        asOfIso: getIstTodayIso(),
+        currentSession: settings.defaultSession || schoolFees.settings.defaultSession || '2026-27',
+        classFees,
+        studentFees,
+        schoolFees,
+        hostel,
+      });
+      res.json({ summary });
+    } catch (err) {
+      sendRouteError(res, 'GET /api/school-fees/student-complete-summary/:studentId', err);
     }
   });
 

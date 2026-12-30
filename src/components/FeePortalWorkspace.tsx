@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeftRight,
   BarChart3,
+  BedDouble,
   BookOpen,
   Check,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
   Menu,
   MessageSquareText,
   Receipt,
+  School,
   Search,
   Settings2,
   ShieldCheck,
@@ -30,6 +32,7 @@ import {
   ClassFeeConfig,
   FeePaymentEntry,
   FeePaymentMode,
+  getIstTodayIso,
   ResultCardRecord,
   SCHOOL_EMBLEM_URL,
   SchoolClass,
@@ -38,16 +41,35 @@ import {
   StudentRecord,
 } from '../types/school';
 import type { HostelModuleData } from '../types/erp';
-import { ACADEMIC_MONTHS, type SchoolFeeModuleData } from '../types/schoolFee';
+import type { HostelPaymentMethod, HostelPaymentTransaction } from '../types/hostelFee';
 import {
-  deleteStudentFeePaymentApi,
-  recordStudentFeePaymentApi,
-} from '../services/apiClient';
+  ACADEMIC_MONTHS,
+  type SchoolFeeModuleData,
+  type SchoolFeePaymentRecord,
+} from '../types/schoolFee';
+import { deleteStudentFeePaymentApi } from '../services/apiClient';
+import {
+  collectHostelPaymentApi,
+  fetchStudentCompleteFeeSummaryApi,
+  recordSchoolFeeAdvancePaymentApi,
+  recordSchoolFeePaymentV2Api,
+} from '../services/erpApiClient';
+import {
+  buildCompleteStudentFeeSummary,
+  type CompletePaymentTransaction,
+  type CompleteStudentFeeSummary,
+} from '../utils/completeStudentFeeSummary';
 import { StudentsView } from './AcademicModules';
 import { ProfileView } from './ProfileView';
 import { FeeReceiptModal } from './feePortal/FeeReceiptModal';
 import { FeeStructureReportsTab } from './feePortal/FeeStructureReportsTab';
 import { ManageStudentFeesTab } from './feePortal/ManageStudentFeesTab';
+import {
+  HostelReceiptModal,
+  StudentAllTimeHistoryPanel,
+  StudentCompleteFeeSummaryCards,
+} from './feePortal/StudentCompleteFeePanel';
+import { SchoolPaymentReceiptModal } from './fees/StudentLedgerAndCombinedBill';
 import { AdmissionAutoBillingCard } from './fees/AdmissionAutoBillingCard';
 import { KhatabookView } from './fees/KhatabookView';
 import { AutoMonthlySmsPanel } from './AutoMonthlySmsPanel';
@@ -132,6 +154,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   classFees,
   studentFees,
   schoolFeeData,
+  hostel,
   onRefreshData,
   onSaveStudent,
   onDeleteStudent,
@@ -145,6 +168,8 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   const [logoErr, setLogoErr] = useState(false);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
+  const [schoolV2Receipt, setSchoolV2Receipt] = useState<SchoolFeePaymentRecord | null>(null);
+  const [hostelReceipt, setHostelReceipt] = useState<HostelPaymentTransaction | null>(null);
 
   // Dashboard filters
   const [dashSearch, setDashSearch] = useState('');
@@ -154,8 +179,10 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   // Collection form state
   const [collectSearch, setCollectSearch] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [collectCategory, setCollectCategory] = useState<'School' | 'Hostel'>('School');
+  const [selectedSchoolBillKey, setSelectedSchoolBillKey] = useState<string>('general'); // 'general' or 'monthly:<id>' or 'external:<id>'
   const [amountInput, setAmountInput] = useState('');
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => getIstTodayIso());
   const [paymentMode, setPaymentMode] = useState<FeePaymentMode>('Cash');
   const [monthLabel, setMonthLabel] = useState('Tuition Fee');
   const [selectedCollectMonths, setSelectedCollectMonths] = useState<string[]>([]);
@@ -165,10 +192,17 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   const [verifiedChecked, setVerifiedChecked] = useState(false);
   const [submittingPayment, setSubmittingPayment] = useState(false);
 
+  // Live server-verified complete summary for selected student
+  const [liveSummary, setLiveSummary] = useState<CompleteStudentFeeSummary | null>(null);
+  const [loadingLiveSummary, setLoadingLiveSummary] = useState(false);
+  const [liveSummaryError, setLiveSummaryError] = useState<string | null>(null);
+  const summaryReqIdRef = useRef(0);
+
   // History filters & inline confirm delete (super admin only)
   const [historySearch, setHistorySearch] = useState('');
   const [historyClassFilter, setHistoryClassFilter] = useState('ALL');
   const [historyModeFilter, setHistoryModeFilter] = useState<'ALL' | FeePaymentMode>('ALL');
+  const [historyCategoryFilter, setHistoryCategoryFilter] = useState<'ALL' | 'School' | 'Hostel'>('ALL');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
@@ -182,11 +216,58 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
     }, 4500);
   };
 
-  // Authoritative computed student rows
-  const studentRows = useMemo(
+  const asOfIso = getIstTodayIso();
+  const currentSession =
+    settings.defaultSession || schoolFeeData?.settings?.defaultSession || '2026-27';
+
+  // Legacy plan rows kept for ManageStudentFeesTab & FeeStructureReportsTab compatibility
+  const legacyStudentRows = useMemo(
     () => computeStudentFeeRows(students, classFees, studentFees),
     [students, classFees, studentFees]
   );
+
+  // Authoritative unified School + Hostel summaries (single source of truth for Dashboard & Collection!)
+  const studentSummaries = useMemo<CompleteStudentFeeSummary[]>(() => {
+    return [...students]
+      .sort((a, b) => {
+        const clsCmp = a.className.localeCompare(b.className, undefined, { numeric: true });
+        if (clsCmp !== 0) return clsCmp;
+        return a.name.localeCompare(b.name);
+      })
+      .map((student) =>
+        buildCompleteStudentFeeSummary({
+          student,
+          asOfIso,
+          currentSession,
+          classFees,
+          studentFees,
+          schoolFees: schoolFeeData,
+          hostel,
+        })
+      );
+  }, [students, classFees, studentFees, schoolFeeData, hostel, asOfIso, currentSession]);
+
+  const summaryByStudentId = useMemo(() => {
+    const map = new Map<string, CompleteStudentFeeSummary>();
+    studentSummaries.forEach((s) => map.set(s.studentId, s));
+    return map;
+  }, [studentSummaries]);
+
+  // Unified studentRows view synced with authoritative School + Hostel totals
+  const studentRows = useMemo(() => {
+    return legacyStudentRows.map((row) => {
+      const sum = summaryByStudentId.get(row.student.id);
+      if (!sum) return row;
+      return {
+        ...row,
+        monthlyFee: sum.school.monthlyRate > 0 ? sum.school.monthlyRate : row.monthlyFee,
+        totalFee: sum.grandTotal.totalFees,
+        paidFee: sum.grandTotal.totalPaid,
+        remainingFee: sum.grandTotal.remainingBalance,
+        status: sum.grandTotal.status,
+      };
+    });
+  }, [legacyStudentRows, summaryByStudentId]);
 
   const classOptions = useMemo(() => {
     const set = new Set<string>();
@@ -195,31 +276,43 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [classes, studentRows]);
 
-  // Dashboard KPIs
+  // Dashboard KPIs (synced 1:1 with School + Hostel complete summaries)
   const kpis = useMemo(() => {
     let totalFees = 0;
     let totalPaid = 0;
     let totalRemaining = 0;
+    let schoolFeesTotal = 0;
+    let schoolPaidTotal = 0;
+    let hostelFeesTotal = 0;
+    let hostelPaidTotal = 0;
     let paidCount = 0;
     let partialCount = 0;
     let pendingCount = 0;
-    for (const r of studentRows) {
-      totalFees += r.totalFee;
-      totalPaid += r.paidFee;
-      totalRemaining += r.remainingFee;
-      if (r.status === 'Paid') paidCount += 1;
-      else if (r.status === 'Partial Paid') partialCount += 1;
+    for (const s of studentSummaries) {
+      totalFees += s.grandTotal.totalFees;
+      totalPaid += s.grandTotal.totalPaid;
+      totalRemaining += s.grandTotal.remainingBalance;
+      schoolFeesTotal += s.school.totalFees;
+      schoolPaidTotal += s.school.totalPaid;
+      hostelFeesTotal += s.hostel.totalFees;
+      hostelPaidTotal += s.hostel.totalPaid;
+      if (s.grandTotal.status === 'Paid') paidCount += 1;
+      else if (s.grandTotal.status === 'Partial Paid') partialCount += 1;
       else pendingCount += 1;
     }
     return {
       totalFees: roundMoney(totalFees),
       totalPaid: roundMoney(totalPaid),
       totalRemaining: roundMoney(totalRemaining),
+      schoolFeesTotal: roundMoney(schoolFeesTotal),
+      schoolPaidTotal: roundMoney(schoolPaidTotal),
+      hostelFeesTotal: roundMoney(hostelFeesTotal),
+      hostelPaidTotal: roundMoney(hostelPaidTotal),
       paidCount,
       partialCount,
       pendingCount,
     };
-  }, [studentRows]);
+  }, [studentSummaries]);
 
   // Filtered dashboard rows
   const filteredDashRows = useMemo(() => {
@@ -241,7 +334,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
   const collectCandidates = useMemo(() => {
     const q = collectSearch.trim().toLowerCase();
     const list = !q
-      ? studentRows.slice(0, 24)
+      ? studentRows.slice(0, 30)
       : studentRows.filter(
           (r) =>
             r.student.name.toLowerCase().includes(q) ||
@@ -249,7 +342,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
             (r.student.rollNo || '').toLowerCase().includes(q) ||
             r.className.toLowerCase().includes(q)
         );
-    return list.slice(0, 30);
+    return list.slice(0, 40);
   }, [studentRows, collectSearch]);
 
   const selectedRow = useMemo(() => {
@@ -257,20 +350,91 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
     return studentRows.find((r) => r.student.id === selectedStudentId) || studentRows[0] || null;
   }, [selectedStudentId, studentRows]);
 
+  const activeStudentId = selectedRow?.student.id || '';
+
+  const refreshLiveStudentSummary = useCallback(async (studentId: string) => {
+    if (!studentId) {
+      setLiveSummary(null);
+      setLiveSummaryError(null);
+      return;
+    }
+    const reqId = ++summaryReqIdRef.current;
+    setLoadingLiveSummary(true);
+    setLiveSummaryError(null);
+    try {
+      const res = await fetchStudentCompleteFeeSummaryApi(studentId);
+      if (summaryReqIdRef.current !== reqId) return; // ignore stale response when switching students
+      setLiveSummary(res.summary);
+    } catch (err) {
+      if (summaryReqIdRef.current !== reqId) return;
+      setLiveSummaryError(err instanceof Error ? err.message : 'Unable to sync from server.');
+    } finally {
+      if (summaryReqIdRef.current === reqId) {
+        setLoadingLiveSummary(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'collect' || !activeStudentId) return;
+    // Never show another student's cached live summary while switching
+    setLiveSummary((prev) => (prev?.studentId === activeStudentId ? prev : null));
+    void refreshLiveStudentSummary(activeStudentId);
+  }, [activeTab, activeStudentId, refreshLiveStudentSummary]);
+
+  const selectedSummary = useMemo<CompleteStudentFeeSummary | null>(() => {
+    if (!activeStudentId) return null;
+    if (liveSummary && liveSummary.studentId === activeStudentId) {
+      return liveSummary;
+    }
+    return summaryByStudentId.get(activeStudentId) || null;
+  }, [activeStudentId, liveSummary, summaryByStudentId]);
+
+  // Keep category safely valid when switching students
+  useEffect(() => {
+    if (!selectedSummary) return;
+    if (collectCategory === 'Hostel' && !selectedSummary.hostel.hasRecords) {
+      setCollectCategory('School');
+    }
+  }, [selectedSummary, collectCategory]);
+
+  const activeSchoolBill = useMemo(() => {
+    if (!selectedSummary || selectedSchoolBillKey === 'general') return null;
+    const [kind, id] = selectedSchoolBillKey.split(':');
+    return (
+      selectedSummary.school.unpaidBills.find((b) => b.kind === kind && b.id === id) || null
+    );
+  }, [selectedSummary, selectedSchoolBillKey]);
+
   const enteredAmount = roundMoney(Math.max(0, Number(amountInput) || 0));
-  const projectedPaid = selectedRow ? roundMoney(selectedRow.paidFee + enteredAmount) : 0;
-  const projectedRemaining = selectedRow
-    ? roundMoney(Math.max(0, selectedRow.totalFee - projectedPaid))
-    : 0;
-  const projectedAdvance = selectedRow
-    ? roundMoney(Math.max(0, projectedPaid - selectedRow.totalFee))
-    : 0;
+
+  // Real-time category + combined live calculation before submission
+  const liveCategoryTotal =
+    collectCategory === 'Hostel'
+      ? selectedSummary?.hostel.totalFees ?? 0
+      : selectedSummary?.school.totalFees ?? 0;
+  const liveCategoryPaid =
+    collectCategory === 'Hostel'
+      ? selectedSummary?.hostel.totalPaid ?? 0
+      : selectedSummary?.school.totalPaid ?? 0;
+  const liveCategoryOutstanding =
+    collectCategory === 'Hostel'
+      ? selectedSummary?.hostel.remainingBalance ?? 0
+      : selectedSummary?.school.remainingBalance ?? 0;
+  const projectedCategoryPaid = roundMoney(liveCategoryPaid + enteredAmount);
+  const projectedCategoryRemaining = roundMoney(Math.max(0, liveCategoryTotal - projectedCategoryPaid));
+  const projectedAdvance = roundMoney(Math.max(0, projectedCategoryPaid - liveCategoryTotal));
+
+  const projectedGrandPaid = roundMoney((selectedSummary?.grandTotal.totalPaid ?? 0) + enteredAmount);
+  const projectedGrandRemaining = roundMoney(
+    Math.max(0, (selectedSummary?.grandTotal.remainingBalance ?? 0) - enteredAmount)
+  );
   const projectedStatus: StudentFeeStatus =
-    selectedRow && projectedPaid >= selectedRow.totalFee && (selectedRow.totalFee > 0 || projectedPaid > 0)
+    projectedCategoryPaid >= liveCategoryTotal && (liveCategoryTotal > 0 || projectedCategoryPaid > 0)
       ? 'Paid'
-      : projectedPaid > 0
-      ? 'Partial Paid'
-      : 'Pending';
+      : projectedCategoryPaid > 0
+        ? 'Partial Paid'
+        : 'Pending';
 
   const formatMonthsSummary = (months: string[]) => {
     if (months.length === 0) return '';
@@ -288,40 +452,43 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
       } else {
         const base = formatMonthsSummary(next);
         setMonthLabel(isCollectAdvanceFull ? `${base} (Advance / Full)` : base);
-        if (selectedRow && selectedRow.monthlyFee > 0) {
-          setAmountInput(String(roundMoney(selectedRow.monthlyFee * next.length)));
+        const rate = selectedSummary?.school.monthlyRate ?? selectedRow?.monthlyFee ?? 0;
+        if (rate > 0) {
+          setAmountInput(String(roundMoney(rate * next.length)));
         }
       }
       return next;
     });
   };
 
-  // Flattened payment history
+  // Flattened unified payment history (School v2 + Legacy + Hostel)
   const allPayments = useMemo(() => {
     const flat: Array<{
       student: StudentRecord;
-      payment: FeePaymentEntry;
+      tx: CompletePaymentTransaction;
       totalFee: number;
       totalPaid: number;
       currentRemaining: number;
     }> = [];
-    for (const r of studentRows) {
-      for (const p of r.payments) {
+    for (const s of studentSummaries) {
+      const stuObj = students.find((st) => st.id === s.studentId);
+      if (!stuObj) continue;
+      for (const tx of s.payments) {
         flat.push({
-          student: r.student,
-          payment: p,
-          totalFee: r.totalFee,
-          totalPaid: r.paidFee,
-          currentRemaining: r.remainingFee,
+          student: stuObj,
+          tx,
+          totalFee: s.grandTotal.totalFees,
+          totalPaid: s.grandTotal.totalPaid,
+          currentRemaining: s.grandTotal.remainingBalance,
         });
       }
     }
     return flat.sort((a, b) => {
-      const dateCmp = (b.payment.date || '').localeCompare(a.payment.date || '');
+      const dateCmp = (b.tx.date || '').localeCompare(a.tx.date || '');
       if (dateCmp !== 0) return dateCmp;
-      return (b.payment.recordedAt || '').localeCompare(a.payment.recordedAt || '');
+      return (b.tx.recordedAt || '').localeCompare(a.tx.recordedAt || '');
     });
-  }, [studentRows]);
+  }, [studentSummaries, students]);
 
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
@@ -329,22 +496,51 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
       if (historyClassFilter !== 'ALL' && item.student.className !== historyClassFilter) {
         return false;
       }
-      if (historyModeFilter !== 'ALL' && item.payment.mode !== historyModeFilter) {
+      if (historyCategoryFilter !== 'ALL' && item.tx.category !== historyCategoryFilter) {
+        return false;
+      }
+      if (historyModeFilter !== 'ALL' && item.tx.method !== historyModeFilter) {
         return false;
       }
       if (!q) return true;
       return (
         item.student.name.toLowerCase().includes(q) ||
         (item.student.admissionNo || '').toLowerCase().includes(q) ||
-        (item.payment.receiptNo || '').toLowerCase().includes(q) ||
-        (item.payment.reference || '').toLowerCase().includes(q) ||
-        (item.payment.monthLabel || '').toLowerCase().includes(q)
+        (item.tx.receiptNo || '').toLowerCase().includes(q) ||
+        (item.tx.reference || '').toLowerCase().includes(q) ||
+        (item.tx.periodLabel || '').toLowerCase().includes(q) ||
+        (item.tx.category || '').toLowerCase().includes(q)
       );
     });
-  }, [allPayments, historySearch, historyClassFilter, historyModeFilter]);
+  }, [allPayments, historySearch, historyClassFilter, historyCategoryFilter, historyModeFilter]);
 
-  const handleJumpToCollect = (studentId: string) => {
+  const openUnifiedReceipt = useCallback(
+    (student: StudentRecord, tx: CompletePaymentTransaction, summary?: CompleteStudentFeeSummary | null) => {
+      if (tx.receiptSource === 'school-v2' && tx.schoolV2Payment) {
+        setSchoolV2Receipt(tx.schoolV2Payment);
+        return;
+      }
+      if (tx.receiptSource === 'hostel' && tx.hostelPayment) {
+        setHostelReceipt(tx.hostelPayment);
+        return;
+      }
+      if (tx.receiptSource === 'school-legacy' && tx.legacyPayment) {
+        setReceipt({
+          student,
+          payment: tx.legacyPayment,
+          totalFee: summary?.school.totalFees ?? 0,
+          totalPaid: summary?.school.totalPaid ?? 0,
+          remainingAfter: tx.remainingBalanceAfter ?? summary?.school.remainingBalance ?? 0,
+        });
+      }
+    },
+    []
+  );
+
+  const resetCollectForm = (studentId: string) => {
     setSelectedStudentId(studentId);
+    setCollectCategory('School');
+    setSelectedSchoolBillKey('general');
     setAmountInput('');
     setSelectedCollectMonths([]);
     setIsCollectAdvanceFull(false);
@@ -352,6 +548,10 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
     setReferenceInput('');
     setNoteInput('');
     setVerifiedChecked(false);
+  };
+
+  const handleJumpToCollect = (studentId: string) => {
+    resetCollectForm(studentId);
     setActiveTab('collect');
     setMobileNavOpen(false);
   };
@@ -364,7 +564,8 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedRow) {
+    if (submittingPayment) return;
+    if (!selectedRow || !selectedSummary) {
       showToast('error', 'Please select a student first.');
       return;
     }
@@ -382,54 +583,90 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
 
     setSubmittingPayment(true);
     try {
-      const baseMonth =
-        monthLabel.trim() ||
-        formatMonthsSummary(selectedCollectMonths) ||
-        'Tuition Fee';
-      const finalMonthLabel =
-        isCollectAdvanceFull && !/advance|full/i.test(baseMonth)
-          ? `${baseMonth} (Advance / Full)`
-          : baseMonth;
-      const autoAdvanceNote = isCollectAdvanceFull
-        ? noteInput.trim() || 'Pahle hi pura / advance jama kiya gaya.'
-        : noteInput.trim();
-      const result = await recordStudentFeePaymentApi({
-        studentId: selectedRow.student.id,
-        amount: enteredAmount,
-        date: paymentDate,
-        monthLabel: finalMonthLabel,
-        mode: paymentMode,
-        reference: referenceInput.trim(),
-        note: autoAdvanceNote,
-        verified: true,
-      });
-      await onRefreshData();
-
-      const updatedTotalPaid = roundMoney(result.record.paidAmount);
-      const updatedRemaining =
-        result.payment.remainingBalanceAfter !== undefined
-          ? roundMoney(result.payment.remainingBalanceAfter)
-          : roundMoney(Math.max(0, selectedRow.totalFee - updatedTotalPaid));
-
-      setReceipt({
-        student: selectedRow.student,
-        payment: result.payment,
-        totalFee: selectedRow.totalFee,
-        totalPaid: updatedTotalPaid,
-        remainingAfter: updatedRemaining,
-      });
-
-      setAmountInput('');
-      setSelectedCollectMonths([]);
-      setIsCollectAdvanceFull(false);
-      setMonthLabel('Tuition Fee');
-      setReferenceInput('');
-      setNoteInput('');
-      setVerifiedChecked(false);
-      showToast(
-        'success',
-        `Payment of ${fmtInr(result.payment.amount)} recorded for ${selectedRow.student.name}. Receipt generated.`
-      );
+      if (collectCategory === 'Hostel') {
+        const hostelMethod: HostelPaymentMethod =
+          paymentMode === 'UPI' || paymentMode === 'Bank Transfer' || paymentMode === 'Cash'
+            ? paymentMode
+            : 'Other';
+        const res = await collectHostelPaymentApi({
+          studentId: selectedRow.student.id,
+          amount: enteredAmount,
+          paymentDate,
+          method: hostelMethod,
+          transactionRef: referenceInput.trim(),
+          notes: noteInput.trim(),
+        });
+        await onRefreshData();
+        await refreshLiveStudentSummary(selectedRow.student.id);
+        setHostelReceipt(res.transaction);
+        resetCollectForm(selectedRow.student.id);
+        showToast(
+          'success',
+          `Hostel payment of ${fmtInr(res.transaction.amount)} recorded for ${selectedRow.student.name}. Receipt ${res.transaction.receiptNo}.`
+        );
+      } else if (activeSchoolBill) {
+        if (enteredAmount > activeSchoolBill.remainingAmount + 0.01) {
+          showToast(
+            'error',
+            `Amount (${fmtInr(enteredAmount)}) exceeds selected bill balance (${fmtInr(activeSchoolBill.remainingAmount)}). Switch to "General / Advance" to collect extra amount.`
+          );
+          setSubmittingPayment(false);
+          return;
+        }
+        const res = await recordSchoolFeePaymentV2Api({
+          billKind: activeSchoolBill.kind,
+          billId: activeSchoolBill.id,
+          amount: enteredAmount,
+          date: paymentDate,
+          method: paymentMode,
+          reference: referenceInput.trim(),
+          notes: noteInput.trim(),
+          verified: true,
+        });
+        await onRefreshData();
+        await refreshLiveStudentSummary(selectedRow.student.id);
+        setSchoolV2Receipt(res.payment);
+        resetCollectForm(selectedRow.student.id);
+        showToast(
+          'success',
+          `School fee payment of ${fmtInr(res.payment.amount)} recorded for ${selectedRow.student.name}. Receipt ${res.payment.receiptNo}.`
+        );
+      } else {
+        // Pure payment credit against admission-date accrued school fees or advance (billTotalDue: 0 avoids double-counting!)
+        const baseMonth =
+          monthLabel.trim() ||
+          formatMonthsSummary(selectedCollectMonths) ||
+          'Tuition Fee';
+        const finalMonthLabel =
+          isCollectAdvanceFull && !/advance|full/i.test(baseMonth)
+            ? `${baseMonth} (Advance / Full)`
+            : baseMonth;
+        const autoAdvanceNote = isCollectAdvanceFull
+          ? noteInput.trim() || 'Pahle hi pura / advance jama kiya gaya.'
+          : noteInput.trim();
+        const res = await recordSchoolFeeAdvancePaymentApi({
+          studentId: selectedRow.student.id,
+          amount: enteredAmount,
+          billTotalDue: 0,
+          isAdvanceFull: isCollectAdvanceFull,
+          date: paymentDate,
+          session: currentSession,
+          months: selectedCollectMonths,
+          monthsLabel: finalMonthLabel,
+          method: paymentMode,
+          reference: referenceInput.trim(),
+          notes: autoAdvanceNote,
+          verified: true,
+        });
+        await onRefreshData();
+        await refreshLiveStudentSummary(selectedRow.student.id);
+        setSchoolV2Receipt(res.payment);
+        resetCollectForm(selectedRow.student.id);
+        showToast(
+          'success',
+          `School payment of ${fmtInr(res.payment.amount)} recorded for ${selectedRow.student.name}. Receipt ${res.payment.receiptNo}.`
+        );
+      }
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Could not record payment.');
     } finally {
@@ -443,6 +680,9 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
     try {
       await deleteStudentFeePaymentApi(studentId, paymentId);
       await onRefreshData();
+      if (activeStudentId === studentId) {
+        await refreshLiveStudentSummary(studentId);
+      }
       setConfirmDeleteKey(null);
       showToast('success', 'Payment entry removed and logged in audit trail.');
     } catch (err) {
@@ -711,7 +951,8 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                     {fmtInr(kpis.totalFees)}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    {studentRows.length} total students
+                    School {fmtInr(kpis.schoolFeesTotal)}
+                    {kpis.hostelFeesTotal > 0 ? ` · Hostel ${fmtInr(kpis.hostelFeesTotal)}` : ''}
                   </p>
                 </div>
 
@@ -726,7 +967,8 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                     {fmtInr(kpis.totalPaid)}
                   </p>
                   <p className="text-[11px] text-emerald-700/80 mt-1">
-                    {kpis.paidCount} Paid · {kpis.partialCount} Partial Paid
+                    School {fmtInr(kpis.schoolPaidTotal)}
+                    {kpis.hostelPaidTotal > 0 ? ` · Hostel ${fmtInr(kpis.hostelPaidTotal)}` : ''}
                   </p>
                 </div>
 
@@ -741,7 +983,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                     {fmtInr(kpis.totalRemaining)}
                   </p>
                   <p className="text-[11px] text-rose-700/80 mt-1">
-                    {kpis.pendingCount} fully pending
+                    {kpis.paidCount} Paid · {kpis.partialCount} Partial · {kpis.pendingCount} Pending
                   </p>
                 </div>
 
@@ -773,6 +1015,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
               <AdmissionAutoBillingCard
                 schoolName={settings.schoolName}
                 onDataUpdated={onRefreshData}
+                onOpenStudentLedger={(sid) => handleJumpToCollect(sid)}
               />
 
               {/* Filter Bar */}
@@ -986,9 +1229,9 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
 
           {/* 2. FEES COLLECTION */}
           {activeTab === 'collect' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left: Student Search & Selector */}
-              <div className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs p-4 space-y-3 h-fit">
+              <div className="lg:col-span-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs p-4 space-y-3 lg:sticky lg:top-20 h-fit">
                 <h2 className="text-sm font-bold text-[#0b245b]">
                   1. Search &amp; Select Student
                 </h2>
@@ -1002,7 +1245,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                     className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25 focus:border-[#0b245b]"
                   />
                 </div>
-                <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
+                <div className="max-h-[460px] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
                   {collectCandidates.length === 0 ? (
                     <p className="p-6 text-center text-xs text-slate-400">
                       No matching students found.
@@ -1010,18 +1253,12 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                   ) : (
                     collectCandidates.map((r) => {
                       const active = selectedRow?.student.id === r.student.id;
+                      const sum = summaryByStudentId.get(r.student.id);
                       return (
                         <button
                           key={r.student.id}
                           type="button"
-                          onClick={() => {
-                            setSelectedStudentId(r.student.id);
-                            setSelectedCollectMonths([]);
-                            setIsCollectAdvanceFull(false);
-                            setMonthLabel('Tuition Fee');
-                            setAmountInput('');
-                            setVerifiedChecked(false);
-                          }}
+                          onClick={() => resetCollectForm(r.student.id)}
                           className={`w-full text-left px-3.5 py-2.5 transition flex items-center justify-between gap-2 cursor-pointer ${
                             active
                               ? 'bg-[#0b245b] text-white'
@@ -1031,32 +1268,43 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                           <div className="min-w-0">
                             <p className="text-xs font-bold truncate">{r.student.name}</p>
                             <p
-                              className={`text-[11px] truncate ${
+                              className={`text-[10px] truncate ${
                                 active ? 'text-blue-200' : 'text-slate-500'
                               }`}
                             >
                               {r.className} · Roll {r.student.rollNo || '—'} ·{' '}
                               {r.student.admissionNo || 'No Adm'}
                             </p>
+                            {sum && sum.hostel.hasRecords && (
+                              <span
+                                className={`inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded ${
+                                  active
+                                    ? 'bg-amber-400/20 text-amber-200'
+                                    : 'bg-amber-50 text-amber-800'
+                                }`}
+                              >
+                                School + Hostel
+                              </span>
+                            )}
                           </div>
                           <div className="text-right shrink-0">
                             <p
-                              className={`text-xs font-bold ${
+                              className={`text-xs font-bold tabular-nums ${
                                 active
                                   ? 'text-amber-300'
                                   : r.remainingFee > 0
-                                  ? 'text-rose-700'
-                                  : 'text-emerald-700'
+                                    ? 'text-rose-700'
+                                    : 'text-emerald-700'
                               }`}
                             >
-                              {r.remainingFee > 0 ? fmtInr(r.remainingFee) : 'Paid'}
+                              {r.remainingFee > 0 ? fmtInr(r.remainingFee) : r.totalFee > 0 ? 'Paid' : 'No Plan'}
                             </p>
                             <p
                               className={`text-[10px] ${
                                 active ? 'text-blue-200' : 'text-slate-400'
                               }`}
                             >
-                              {r.remainingFee > 0 ? 'due' : 'cleared'}
+                              {r.remainingFee > 0 ? 'due' : r.totalFee > 0 ? 'cleared' : 'setup'}
                             </p>
                           </div>
                         </button>
@@ -1066,402 +1314,451 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* Right: Payment Form & Live Auto-Calculation */}
-              <div className="lg:col-span-7 space-y-4">
-                {selectedRow ? (
-                  <form
-                    onSubmit={handleRecordPayment}
-                    className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-5 space-y-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
-                      <div>
-                        <p className="text-[11px] uppercase tracking-wider font-bold text-slate-400">
-                          2. Collect Fee From
-                        </p>
-                        <h3 className="text-lg font-extrabold text-[#0b245b]">
-                          {selectedRow.student.name}
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                          {selectedRow.className} · Roll {selectedRow.student.rollNo || '—'} · Adm:{' '}
-                          <span className="font-mono font-semibold">
-                            {selectedRow.student.admissionNo || '—'}
-                          </span>
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-lg px-2.5 py-1 text-xs font-bold ${feeStatusBadgeClass(
-                          selectedRow.status
-                        )}`}
-                      >
-                        {selectedRow.status}
-                      </span>
-                    </div>
+              {/* Right: Complete Summary -> Collection Form -> All-Time History & Receipts */}
+              <div className="lg:col-span-8 space-y-5 min-w-0">
+                {selectedRow && selectedSummary ? (
+                  <>
+                    {/* 1–4. Selected Student Info + School + Hostel + Combined Grand Total */}
+                    <StudentCompleteFeeSummaryCards
+                      summary={selectedSummary}
+                      syncing={loadingLiveSummary}
+                      fetchError={liveSummaryError}
+                    />
 
-                    {/* Current Balance Overview */}
-                    <div className="grid grid-cols-3 gap-2.5 text-center">
-                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                        <p className="text-[10px] font-bold uppercase text-slate-500">Total Fees</p>
-                        <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">
-                          {fmtInr(selectedRow.totalFee)}
-                        </p>
-                      </div>
-                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
-                        <p className="text-[10px] font-bold uppercase text-emerald-700">Paid Fees</p>
-                        <p className="text-sm sm:text-base font-extrabold text-emerald-700 mt-0.5">
-                          {fmtInr(selectedRow.paidFee)}
-                        </p>
-                      </div>
-                      {selectedRow.paidFee > selectedRow.totalFee ? (
-                        <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3">
-                          <p className="text-[10px] font-bold uppercase text-indigo-700">Advance Jama</p>
-                          <p className="text-sm sm:text-base font-extrabold text-indigo-700 mt-0.5">
-                            {fmtInr(roundMoney(selectedRow.paidFee - selectedRow.totalFee))}
+                    {/* 5. New Payment Collection Form */}
+                    <form
+                      onSubmit={handleRecordPayment}
+                      className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                        <div>
+                          <p className="text-[11px] uppercase tracking-wider font-bold text-slate-400">
+                            2. Record New Payment
                           </p>
+                          <h3 className="text-base font-extrabold text-[#0b245b]">
+                            Collect {collectCategory} Fee — {selectedSummary.studentName}
+                          </h3>
                         </div>
-                      ) : (
-                        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3">
-                          <p className="text-[10px] font-bold uppercase text-rose-700">Remaining</p>
-                          <p className="text-sm sm:text-base font-extrabold text-rose-700 mt-0.5">
-                            {fmtInr(selectedRow.remainingFee)}
-                          </p>
-                        </div>
-                      )}
-                    </div>
 
-                    {/* Month Selector: Select which month(s) parent is paying for */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0b245b]">
-                          Kis Mahine ka Jama Hai? (Select Month(s))
-                        </span>
-                        <div className="flex items-center gap-1.5">
+                        {/* School / Hostel Separation Toggle */}
+                        <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 border border-slate-200">
                           <button
                             type="button"
                             onClick={() => {
-                              const all = [...ACADEMIC_MONTHS];
-                              setSelectedCollectMonths(all);
-                              setIsCollectAdvanceFull(true);
-                              setMonthLabel('Full Year (Apr–Mar) (Advance / Full)');
-                              const yearlyAmt =
-                                selectedRow.annualFee > 0
-                                  ? selectedRow.annualFee
-                                  : selectedRow.monthlyFee > 0
-                                  ? roundMoney(selectedRow.monthlyFee * 12)
-                                  : selectedRow.totalFee;
-                              if (yearlyAmt > 0) setAmountInput(String(yearlyAmt));
-                              if (!noteInput.trim()) {
-                                setNoteInput('Full year fees advance jama kiya gaya.');
+                              setCollectCategory('School');
+                              setSelectedSchoolBillKey('general');
+                              setAmountInput('');
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                              collectCategory === 'School'
+                                ? 'bg-[#0b245b] text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-[#0b245b]'
+                            }`}
+                          >
+                            <School className="w-3.5 h-3.5" />
+                            School Fee
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!selectedSummary.hostel.hasRecords}
+                            onClick={() => {
+                              setCollectCategory('Hostel');
+                              setSelectedSchoolBillKey('general');
+                              setAmountInput(
+                                selectedSummary.hostel.remainingBalance > 0
+                                  ? String(selectedSummary.hostel.remainingBalance)
+                                  : ''
+                              );
+                            }}
+                            title={
+                              selectedSummary.hostel.hasRecords
+                                ? 'Collect Hostel Fee'
+                                : 'Student is not enrolled in Hostel'
+                            }
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                              collectCategory === 'Hostel'
+                                ? 'bg-amber-600 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-amber-700'
+                            }`}
+                          >
+                            <BedDouble className="w-3.5 h-3.5" />
+                            Hostel Fee
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Optional School Bill Selector (separate unpaid bills vs general/admission-date fee) */}
+                      {collectCategory === 'School' && selectedSummary.school.unpaidBills.length > 0 && (
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-[#0b245b]">
+                            Apply Payment To (School)
+                          </label>
+                          <select
+                            value={selectedSchoolBillKey}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSelectedSchoolBillKey(val);
+                              if (val !== 'general') {
+                                const [kind, id] = val.split(':');
+                                const found = selectedSummary.school.unpaidBills.find(
+                                  (b) => b.kind === kind && b.id === id
+                                );
+                                if (found) {
+                                  setAmountInput(String(found.remainingAmount));
+                                  setMonthLabel(found.label);
+                                }
                               }
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer transition"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#0b245b]"
                           >
-                            <Sparkles className="w-3 h-3" />
-                            Full Year (12 Mo) Advance
-                          </button>
-                          {selectedCollectMonths.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedCollectMonths([]);
-                                setMonthLabel('Tuition Fee');
-                              }}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:text-rose-600 cursor-pointer"
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                        {ACADEMIC_MONTHS.map((m) => {
-                          const picked = selectedCollectMonths.includes(m);
-                          return (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() => toggleCollectMonth(m)}
-                              className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold border transition cursor-pointer ${
-                                picked
-                                  ? 'bg-[#0b245b] text-white border-[#0b245b] shadow-2xs'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#0b245b]/40'
-                              }`}
-                            >
-                              {picked && <Check className="w-3 h-3 text-[#e5a91f]" />}
-                              {m.slice(0, 3)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {selectedCollectMonths.length > 0 && selectedRow.monthlyFee > 0 && (
-                        <p className="text-[11px] text-slate-600 font-medium">
-                          {selectedCollectMonths.length} month(s) selected × {fmtInr(selectedRow.monthlyFee)}/mo ={' '}
-                          <span className="font-extrabold text-[#0b245b]">
-                            {fmtInr(roundMoney(selectedCollectMonths.length * selectedRow.monthlyFee))}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Quick Fill Amount Chips */}
-                    <div className="flex flex-wrap gap-2">
-                      {selectedRow.monthlyFee > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAmountInput(String(selectedRow.monthlyFee));
-                            setMonthLabel('Monthly Tuition Fee');
-                          }}
-                          className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 cursor-pointer"
-                        >
-                          Monthly ({fmtInr(selectedRow.monthlyFee)})
-                        </button>
-                      )}
-                      {selectedRow.quarterlyFee > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAmountInput(String(selectedRow.quarterlyFee));
-                            setMonthLabel('Quarterly Fee (3 Months)');
-                          }}
-                          className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 cursor-pointer"
-                        >
-                          Quarterly ({fmtInr(selectedRow.quarterlyFee)})
-                        </button>
-                      )}
-                      {selectedRow.annualFee > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAmountInput(String(selectedRow.annualFee));
-                            setMonthLabel('Annual Fee');
-                          }}
-                          className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 cursor-pointer"
-                        >
-                          Annual ({fmtInr(selectedRow.annualFee)})
-                        </button>
-                      )}
-                      {selectedRow.remainingFee > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAmountInput(String(selectedRow.remainingFee));
-                            setMonthLabel('Full Balance Settlement');
-                          }}
-                          className="rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 cursor-pointer"
-                        >
-                          Full Remaining ({fmtInr(selectedRow.remainingFee)})
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Advance / Already Paid Full Checkbox */}
-                    <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isCollectAdvanceFull}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setIsCollectAdvanceFull(checked);
-                          if (checked) {
-                            const base =
-                              selectedCollectMonths.length > 0
-                                ? formatMonthsSummary(selectedCollectMonths)
-                                : monthLabel.replace(/\s*\(Advance\s*\/\s*Full\)/gi, '').trim() || 'Tuition Fee';
-                            setMonthLabel(`${base} (Advance / Full)`);
-                          } else {
-                            setMonthLabel((curr) =>
-                              curr.replace(/\s*\(Advance\s*\/\s*Full\)/gi, '').trim() || 'Tuition Fee'
-                            );
-                          }
-                        }}
-                        className="mt-0.5 h-4 w-4 accent-indigo-600 rounded shrink-0 cursor-pointer"
-                      />
-                      <span className="text-xs text-indigo-950 leading-snug">
-                        <span className="font-extrabold block">
-                          Pahle hi pura paisa / Advance Jama hai
-                        </span>
-                        <span className="text-[11px] text-indigo-800/90">
-                          Isse receipt aur Khatabook me saaf dikhega ki parent ne advance ya poora paisa ek saath jama kar diya hai.
-                        </span>
-                      </span>
-                    </label>
-
-                    {/* Input Fields */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Fee Amount (₹) *
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          step="0.01"
-                          required
-                          placeholder="Enter amount received"
-                          value={amountInput}
-                          onChange={(e) => setAmountInput(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-[#0b245b] focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Payment Date *
-                        </label>
-                        <input
-                          type="date"
-                          required
-                          value={paymentDate}
-                          onChange={(e) => setPaymentDate(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Payment Method *
-                        </label>
-                        <select
-                          value={paymentMode}
-                          onChange={(e) => setPaymentMode(e.target.value as FeePaymentMode)}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
-                        >
-                          {FEE_MODES.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
+                            <option value="general">
+                              General / Advance / Admission-Date Fee (Balance: {fmtInr(selectedSummary.school.remainingBalance)})
                             </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Fee Purpose / Month
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={monthLabel}
-                          onChange={(e) => setMonthLabel(e.target.value)}
-                          placeholder="e.g. Tuition Fee, Jan-Mar"
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Transaction Ref / UTR (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={referenceInput}
-                          onChange={(e) => setReferenceInput(e.target.value)}
-                          placeholder="UPI ref, Cheque no, Bank UTR"
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Remarks / Note (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={180}
-                          value={noteInput}
-                          onChange={(e) => setNoteInput(e.target.value)}
-                          placeholder="Optional note on receipt"
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Live Automatic Calculation Box */}
-                    <div
-                      className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
-                        projectedAdvance > 0
-                          ? 'bg-indigo-50/80 border-indigo-200'
-                          : 'bg-blue-50/70 border-blue-200'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-bold text-[#0b245b]">
-                          Live Jama &amp; Baki Hisab
-                        </p>
-                        <span
-                          className={`inline-block rounded-lg px-2.5 py-1 font-bold text-[11px] w-fit ${
-                            projectedAdvance > 0
-                              ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
-                              : feeStatusBadgeClass(projectedStatus)
-                          }`}
-                        >
-                          {projectedAdvance > 0
-                            ? `Advance Jama: ${fmtInr(projectedAdvance)}`
-                            : `New Status: ${projectedStatus}`}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                        <div className="rounded-lg bg-white/90 border border-slate-200/80 px-2 py-1.5">
-                          <p className="text-[10px] font-bold uppercase text-slate-500">Total Fee</p>
-                          <p className="text-xs font-extrabold text-slate-900">
-                            {fmtInr(selectedRow.totalFee)}
-                          </p>
+                            {selectedSummary.school.unpaidBills.map((b) => (
+                              <option key={`${b.kind}:${b.id}`} value={`${b.kind}:${b.id}`}>
+                                {b.kind === 'external' ? '[External]' : '[Monthly]'} {b.label} ({b.billNo}) — Due {fmtInr(b.remainingAmount)}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                        <div className="rounded-lg bg-white/90 border border-emerald-200 px-2 py-1.5">
-                          <p className="text-[10px] font-bold uppercase text-emerald-700">Abhi Jama</p>
-                          <p className="text-xs font-extrabold text-emerald-700">
-                            {fmtInr(enteredAmount)}
-                          </p>
-                        </div>
-                        <div className="rounded-lg bg-white/90 border border-rose-200 px-2 py-1.5">
-                          <p className="text-[10px] font-bold uppercase text-rose-700">Baki Rahega</p>
-                          <p className="text-xs font-extrabold text-rose-700">
-                            {fmtInr(projectedRemaining)}
-                          </p>
-                        </div>
-                        <div className="rounded-lg bg-white/90 border border-indigo-200 px-2 py-1.5">
-                          <p className="text-[10px] font-bold uppercase text-indigo-700">Advance Credit</p>
-                          <p className="text-xs font-extrabold text-indigo-700">
-                            {fmtInr(projectedAdvance)}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Mandatory Verification Gate */}
-                    <label className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={verifiedChecked}
-                        onChange={(e) => setVerifiedChecked(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 accent-emerald-600 rounded shrink-0 cursor-pointer"
-                      />
-                      <span className="text-xs font-semibold text-amber-950 leading-relaxed">
-                        I verify that this payment of{' '}
-                        <span className="font-extrabold">
-                          {enteredAmount > 0 ? fmtInr(enteredAmount) : '₹0'}
-                        </span>{' '}
-                        via <span className="font-extrabold">{paymentMode}</span> has actually been
-                        received and verified. Do not mark a payment as successful until verified.
-                      </span>
-                    </label>
-
-                    <button
-                      type="submit"
-                      disabled={submittingPayment || !verifiedChecked || enteredAmount <= 0}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold py-3 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm"
-                    >
-                      {submittingPayment ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Receipt className="w-4 h-4" />
                       )}
-                      {submittingPayment
-                        ? 'Recording Verified Payment...'
-                        : 'Confirm Verified Payment & Generate Receipt'}
-                    </button>
-                  </form>
+
+                      {/* Month Selector (School general payments) */}
+                      {collectCategory === 'School' && selectedSchoolBillKey === 'general' && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[#0b245b]">
+                              Kis Mahine ka Jama Hai? (Select Month(s))
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const all = [...ACADEMIC_MONTHS];
+                                  setSelectedCollectMonths(all);
+                                  setIsCollectAdvanceFull(true);
+                                  setMonthLabel('Full Year (Apr–Mar) (Advance / Full)');
+                                  const yearlyAmt =
+                                    selectedSummary.school.monthlyRate > 0
+                                      ? roundMoney(selectedSummary.school.monthlyRate * 12)
+                                      : selectedRow.annualFee > 0
+                                        ? selectedRow.annualFee
+                                        : selectedSummary.school.totalFees;
+                                  if (yearlyAmt > 0) setAmountInput(String(yearlyAmt));
+                                  if (!noteInput.trim()) {
+                                    setNoteInput('Full year fees advance jama kiya gaya.');
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer transition"
+                              >
+                                <Sparkles className="w-3 h-3" />
+                                Full Year (12 Mo) Advance
+                              </button>
+                              {selectedCollectMonths.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCollectMonths([]);
+                                    setMonthLabel('Tuition Fee');
+                                  }}
+                                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:text-rose-600 cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                            {ACADEMIC_MONTHS.map((m) => {
+                              const picked = selectedCollectMonths.includes(m);
+                              return (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  onClick={() => toggleCollectMonth(m)}
+                                  className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold border transition cursor-pointer ${
+                                    picked
+                                      ? 'bg-[#0b245b] text-white border-[#0b245b] shadow-2xs'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:border-[#0b245b]/40'
+                                  }`}
+                                >
+                                  {picked && <Check className="w-3 h-3 text-[#e5a91f]" />}
+                                  {m.slice(0, 3)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Quick Fill Amount Chips */}
+                      <div className="flex flex-wrap gap-2">
+                        {collectCategory === 'School' && selectedSummary.school.monthlyRate > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAmountInput(String(selectedSummary.school.monthlyRate));
+                              setMonthLabel('Monthly Tuition Fee');
+                            }}
+                            className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 cursor-pointer"
+                          >
+                            1 Month ({fmtInr(selectedSummary.school.monthlyRate)})
+                          </button>
+                        )}
+                        {collectCategory === 'Hostel' && selectedSummary.hostel.monthlyRate > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setAmountInput(String(selectedSummary.hostel.monthlyRate))}
+                            className="rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 cursor-pointer"
+                          >
+                            1 Month Hostel ({fmtInr(selectedSummary.hostel.monthlyRate)})
+                          </button>
+                        )}
+                        {liveCategoryOutstanding > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAmountInput(
+                                String(activeSchoolBill ? activeSchoolBill.remainingAmount : liveCategoryOutstanding)
+                              );
+                              if (!activeSchoolBill && collectCategory === 'School') {
+                                setMonthLabel('Full Balance Settlement');
+                              }
+                            }}
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 cursor-pointer"
+                          >
+                            Full {collectCategory} Remaining ({fmtInr(activeSchoolBill ? activeSchoolBill.remainingAmount : liveCategoryOutstanding)})
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Advance / Already Paid Full Checkbox (School general) */}
+                      {collectCategory === 'School' && selectedSchoolBillKey === 'general' && (
+                        <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isCollectAdvanceFull}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setIsCollectAdvanceFull(checked);
+                              if (checked) {
+                                const base =
+                                  selectedCollectMonths.length > 0
+                                    ? formatMonthsSummary(selectedCollectMonths)
+                                    : monthLabel.replace(/\s*\(Advance\s*\/\s*Full\)/gi, '').trim() || 'Tuition Fee';
+                                setMonthLabel(`${base} (Advance / Full)`);
+                              } else {
+                                setMonthLabel((curr) =>
+                                  curr.replace(/\s*\(Advance\s*\/\s*Full\)/gi, '').trim() || 'Tuition Fee'
+                                );
+                              }
+                            }}
+                            className="mt-0.5 h-4 w-4 accent-indigo-600 rounded shrink-0 cursor-pointer"
+                          />
+                          <span className="text-xs text-indigo-950 leading-snug">
+                            <span className="font-extrabold block">
+                              Pahle hi pura paisa / Advance Jama hai
+                            </span>
+                            <span className="text-[11px] text-indigo-800/90">
+                              Receipt aur Khatabook me saaf dikhega ki advance / poora paisa ek saath jama kiya gaya hai.
+                            </span>
+                          </span>
+                        </label>
+                      )}
+
+                      {/* Input Fields */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Amount Being Collected Now (₹) *
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            step="0.01"
+                            required
+                            placeholder="Enter amount received"
+                            value={amountInput}
+                            onChange={(e) => setAmountInput(e.target.value)}
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-[#0b245b] focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Payment Date *
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={paymentDate}
+                            onChange={(e) => setPaymentDate(e.target.value)}
+                            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Payment Method *
+                          </label>
+                          <select
+                            value={paymentMode}
+                            onChange={(e) => setPaymentMode(e.target.value as FeePaymentMode)}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
+                          >
+                            {FEE_MODES.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {collectCategory === 'School' && (
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Fee Purpose / Month
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={monthLabel}
+                              onChange={(e) => setMonthLabel(e.target.value)}
+                              placeholder="e.g. Tuition Fee, Jan-Mar"
+                              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Transaction Ref / UTR (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={referenceInput}
+                            onChange={(e) => setReferenceInput(e.target.value)}
+                            placeholder="UPI ref, Cheque no, Bank UTR"
+                            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Remarks / Note (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={180}
+                            value={noteInput}
+                            onChange={(e) => setNoteInput(e.target.value)}
+                            placeholder="Optional note on receipt"
+                            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b245b]/25"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Real-Time Fee Summary During Collection */}
+                      <div
+                        className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
+                          projectedAdvance > 0
+                            ? 'bg-indigo-50/80 border-indigo-200'
+                            : 'bg-blue-50/70 border-blue-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-black text-[#0b245b]">
+                            Live Real-Time {collectCategory} Fee Calculation
+                          </p>
+                          <span
+                            className={`inline-block rounded-lg px-2.5 py-1 font-bold text-[11px] w-fit ${
+                              projectedAdvance > 0
+                                ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
+                                : feeStatusBadgeClass(projectedStatus)
+                            }`}
+                          >
+                            {projectedAdvance > 0
+                              ? `Advance Credit: ${fmtInr(projectedAdvance)}`
+                              : `After Save: ${projectedStatus}`}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center tabular-nums">
+                          <div className="rounded-lg bg-white/95 border border-slate-200 px-2 py-1.5">
+                            <p className="text-[10px] font-bold uppercase text-slate-500">Total Fees</p>
+                            <p className="text-xs font-extrabold text-slate-900">{fmtInr(liveCategoryTotal)}</p>
+                          </div>
+                          <div className="rounded-lg bg-white/95 border border-slate-200 px-2 py-1.5">
+                            <p className="text-[10px] font-bold uppercase text-slate-500">Prev. Paid</p>
+                            <p className="text-xs font-extrabold text-emerald-700">{fmtInr(liveCategoryPaid)}</p>
+                          </div>
+                          <div className="rounded-lg bg-white/95 border border-amber-200 px-2 py-1.5">
+                            <p className="text-[10px] font-bold uppercase text-amber-700">Collecting Now</p>
+                            <p className="text-xs font-extrabold text-amber-800">{fmtInr(enteredAmount)}</p>
+                          </div>
+                          <div className="rounded-lg bg-white/95 border border-emerald-200 px-2 py-1.5">
+                            <p className="text-[10px] font-bold uppercase text-emerald-700">New Total Paid</p>
+                            <p className="text-xs font-extrabold text-emerald-700">{fmtInr(projectedCategoryPaid)}</p>
+                          </div>
+                          <div className="rounded-lg bg-white/95 border border-rose-200 px-2 py-1.5 col-span-2 sm:col-span-1">
+                            <p className="text-[10px] font-bold uppercase text-rose-700">Remaining After</p>
+                            <p className="text-xs font-extrabold text-rose-700">{fmtInr(projectedCategoryRemaining)}</p>
+                          </div>
+                        </div>
+                        {selectedSummary.hostel.hasRecords && enteredAmount > 0 && (
+                          <div className="text-[11px] text-[#0b245b] font-semibold border-t border-blue-200/70 pt-2 flex flex-wrap justify-between gap-2 tabular-nums">
+                            <span>Combined Grand Paid After: <strong>{fmtInr(projectedGrandPaid)}</strong></span>
+                            <span>Combined Grand Balance After: <strong>{fmtInr(projectedGrandRemaining)}</strong></span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Mandatory Verification Gate */}
+                      <label className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={verifiedChecked}
+                          onChange={(e) => setVerifiedChecked(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-emerald-600 rounded shrink-0 cursor-pointer"
+                        />
+                        <span className="text-xs font-semibold text-amber-950 leading-relaxed">
+                          I verify that this {collectCategory} fee payment of{' '}
+                          <span className="font-extrabold">
+                            {enteredAmount > 0 ? fmtInr(enteredAmount) : '₹0'}
+                          </span>{' '}
+                          via <span className="font-extrabold">{paymentMode}</span> has actually been
+                          received and verified. Balances will update only after saving succeeds.
+                        </span>
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={submittingPayment || !verifiedChecked || enteredAmount <= 0}
+                        className={`w-full inline-flex items-center justify-center gap-2 rounded-xl text-white text-sm font-bold py-3 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm ${
+                          collectCategory === 'Hostel'
+                            ? 'bg-amber-600 hover:bg-amber-700'
+                            : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
+                      >
+                        {submittingPayment ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Receipt className="w-4 h-4" />
+                        )}
+                        {submittingPayment
+                          ? `Saving ${collectCategory} Payment...`
+                          : `Confirm Verified ${collectCategory} Payment & Generate Receipt`}
+                      </button>
+                    </form>
+
+                    {/* 6 & 7. Complete All-Time Fee History & Payment Transaction Receipts */}
+                    <StudentAllTimeHistoryPanel
+                      summary={selectedSummary}
+                      onOpenReceipt={(tx) =>
+                        openUnifiedReceipt(selectedRow.student, tx, selectedSummary)
+                      }
+                    />
+                  </>
                 ) : (
                   <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center text-sm text-slate-500">
                     No students found. Add students in the School Portal or Manage Student Fees section first.
@@ -1486,6 +1783,17 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                   />
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <select
+                    value={historyCategoryFilter}
+                    onChange={(e) =>
+                      setHistoryCategoryFilter(e.target.value as 'ALL' | 'School' | 'Hostel')
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                  >
+                    <option value="ALL">All Categories</option>
+                    <option value="School">School Fees</option>
+                    <option value="Hostel">Hostel Fees</option>
+                  </select>
                   <select
                     value={historyClassFilter}
                     onChange={(e) => setHistoryClassFilter(e.target.value)}
@@ -1518,7 +1826,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
               <div className="flex items-center justify-between text-xs text-slate-500 px-1">
                 <span>
                   Showing <strong className="text-slate-800">{filteredHistory.length}</strong>{' '}
-                  recorded payments
+                  recorded payments (School + Hostel)
                 </span>
                 <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -1536,7 +1844,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                       <tr className="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                         <th className="px-4 py-3">Receipt / Date</th>
                         <th className="px-3 py-3">Student</th>
-                        <th className="px-3 py-3">Purpose / Method</th>
+                        <th className="px-3 py-3">Category / Period / Method</th>
                         <th className="px-3 py-3 text-right">Amount Paid</th>
                         <th className="px-3 py-3 text-right">Balance After</th>
                         <th className="px-3 py-3">Recorded By</th>
@@ -1551,47 +1859,58 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredHistory.map(({ student, payment, totalFee, totalPaid, currentRemaining }) => {
-                          const rowKey = `${student.id}:${payment.id}`;
+                        filteredHistory.map(({ student, tx, currentRemaining }) => {
+                          const rowKey = `${student.id}:${tx.id}`;
                           const remAfter =
-                            payment.remainingBalanceAfter !== undefined
-                              ? payment.remainingBalanceAfter
+                            tx.remainingBalanceAfter !== undefined
+                              ? tx.remainingBalanceAfter
                               : currentRemaining;
+                          const canDeleteLegacy =
+                            isSuperAdmin && tx.receiptSource === 'school-legacy' && tx.legacyPayment;
                           return (
                             <tr key={rowKey} className="hover:bg-slate-50/75">
                               <td className="px-4 py-3">
                                 <p className="font-mono font-bold text-[#0b245b]">
-                                  {payment.receiptNo || payment.id.slice(-8).toUpperCase()}
+                                  {tx.receiptNo}
                                 </p>
                                 <p className="text-[11px] text-slate-500">
-                                  {fmtFeePortalDate(payment.date)}
+                                  {fmtFeePortalDate(tx.date)} · {tx.session}
                                 </p>
                               </td>
                               <td className="px-3 py-3">
                                 <p className="font-bold text-slate-900">{student.name}</p>
                                 <p className="text-[11px] text-slate-500">
-                                  {student.className} · Roll {payment.rollNo || student.rollNo || '—'}
+                                  {student.className} · Roll {student.rollNo || '—'}
                                 </p>
                               </td>
                               <td className="px-3 py-3">
-                                <p className="font-semibold text-slate-800">
-                                  {payment.monthLabel || 'Tuition Fee'}
-                                </p>
-                                <p className="text-[11px] text-slate-500">
-                                  {payment.mode}
-                                  {payment.reference ? ` · Ref: ${payment.reference}` : ''}
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold border ${
+                                      tx.category === 'Hostel'
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-blue-50 text-[#0b245b] border-blue-200'
+                                    }`}
+                                  >
+                                    {tx.category}
+                                  </span>
+                                  <span className="font-semibold text-slate-800">{tx.periodLabel}</span>
+                                </div>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                  {tx.method}
+                                  {tx.reference ? ` · Ref: ${tx.reference}` : ''}
                                 </p>
                               </td>
-                              <td className="px-3 py-3 text-right font-extrabold text-emerald-700 text-sm">
-                                {fmtInr(payment.amount)}
+                              <td className="px-3 py-3 text-right font-extrabold text-emerald-700 text-sm tabular-nums">
+                                {fmtInr(tx.amount)}
                               </td>
-                              <td className="px-3 py-3 text-right font-bold text-rose-700">
+                              <td className="px-3 py-3 text-right font-bold text-rose-700 tabular-nums">
                                 {fmtInr(remAfter)}
                               </td>
                               <td className="px-3 py-3 text-slate-600">
-                                <p className="font-medium">{payment.recordedBy || 'Admin'}</p>
-                                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700">
-                                  <CheckCircle2 className="w-2.5 h-2.5" /> Verified
+                                <p className="font-medium">{tx.collectedBy || 'Admin'}</p>
+                                <span className={`inline-flex items-center gap-0.5 text-[10px] font-bold ${tx.status === 'Confirmed' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                  <CheckCircle2 className="w-2.5 h-2.5" /> {tx.status}
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -1599,26 +1918,24 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      setReceipt({
+                                      openUnifiedReceipt(
                                         student,
-                                        payment,
-                                        totalFee,
-                                        totalPaid,
-                                        remainingAfter: remAfter,
-                                      })
+                                        tx,
+                                        summaryByStudentId.get(student.id)
+                                      )
                                     }
                                     className="inline-flex items-center gap-1 rounded-lg bg-[#0b245b] hover:bg-[#103075] text-white font-bold px-2.5 py-1.5 cursor-pointer"
                                   >
                                     <Receipt className="w-3 h-3" />
-                                    PDF
+                                    Receipt
                                   </button>
-                                  {isSuperAdmin && (
+                                  {canDeleteLegacy && tx.legacyPayment && (
                                     confirmDeleteKey === rowKey ? (
                                       <div className="inline-flex items-center gap-1">
                                         <button
                                           type="button"
                                           disabled={deletingKey === rowKey}
-                                          onClick={() => handleDeletePayment(student.id, payment.id)}
+                                          onClick={() => handleDeletePayment(student.id, tx.legacyPayment!.id)}
                                           className="rounded-lg bg-rose-600 text-white font-bold px-2 py-1.5 cursor-pointer disabled:opacity-60"
                                         >
                                           {deletingKey === rowKey ? '...' : 'Confirm'}
@@ -1655,11 +1972,11 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
 
               {/* Mobile Payment History Cards */}
               <div className="md:hidden space-y-2.5">
-                {filteredHistory.map(({ student, payment, totalFee, totalPaid, currentRemaining }) => {
-                  const rowKey = `${student.id}:${payment.id}`;
+                {filteredHistory.map(({ student, tx, currentRemaining }) => {
+                  const rowKey = `${student.id}:${tx.id}`;
                   const remAfter =
-                    payment.remainingBalanceAfter !== undefined
-                      ? payment.remainingBalanceAfter
+                    tx.remainingBalanceAfter !== undefined
+                      ? tx.remainingBalanceAfter
                       : currentRemaining;
                   return (
                     <div
@@ -1668,19 +1985,29 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-sm font-bold text-[#0b245b]">{student.name}</p>
-                          <p className="text-[11px] font-mono text-slate-500">
-                            {payment.receiptNo || payment.id.slice(-8).toUpperCase()} ·{' '}
-                            {fmtFeePortalDate(payment.date)}
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold border ${
+                                tx.category === 'Hostel'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-blue-50 text-[#0b245b] border-blue-200'
+                              }`}
+                            >
+                              {tx.category}
+                            </span>
+                            <p className="text-sm font-bold text-[#0b245b]">{student.name}</p>
+                          </div>
+                          <p className="text-[11px] font-mono text-slate-500 mt-0.5">
+                            {tx.receiptNo} · {fmtFeePortalDate(tx.date)} · {tx.session}
                           </p>
                         </div>
-                        <p className="text-sm font-extrabold text-emerald-700">
-                          {fmtInr(payment.amount)}
+                        <p className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                          {fmtInr(tx.amount)}
                         </p>
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-slate-600">
                         <span>
-                          {payment.mode} · {payment.monthLabel || 'Tuition Fee'}
+                          {tx.method} · {tx.periodLabel}
                         </span>
                         <span className="font-semibold text-rose-700">
                           Bal: {fmtInr(remAfter)}
@@ -1690,18 +2017,16 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            setReceipt({
+                            openUnifiedReceipt(
                               student,
-                              payment,
-                              totalFee,
-                              totalPaid,
-                              remainingAfter: remAfter,
-                            })
+                              tx,
+                              summaryByStudentId.get(student.id)
+                            )
                           }
                           className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0b245b] text-white text-xs font-bold py-2 cursor-pointer"
                         >
                           <Receipt className="w-3.5 h-3.5" />
-                          View / Download PDF
+                          View / Print Receipt
                         </button>
                       </div>
                     </div>
@@ -1839,7 +2164,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
         })}
       </nav>
 
-      {/* Automatic Official Fee Receipt Modal */}
+      {/* Automatic Official Fee Receipt Modals (Legacy, School v2 & Hostel) */}
       {receipt && (
         <FeeReceiptModal
           settings={settings}
@@ -1849,6 +2174,20 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
           totalPaid={receipt.totalPaid}
           remainingAfter={receipt.remainingAfter}
           onClose={() => setReceipt(null)}
+        />
+      )}
+      {schoolV2Receipt && (
+        <SchoolPaymentReceiptModal
+          settings={settings}
+          payment={schoolV2Receipt}
+          onClose={() => setSchoolV2Receipt(null)}
+        />
+      )}
+      {hostelReceipt && (
+        <HostelReceiptModal
+          settings={settings}
+          payment={hostelReceipt}
+          onClose={() => setHostelReceipt(null)}
         />
       )}
     </div>
