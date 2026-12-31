@@ -1,9 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpDown,
+  BookOpen,
+  Calendar,
+  ChevronRight,
   Download,
   Eye,
   FilePlus2,
+  FolderArchive,
+  GraduationCap,
   Loader2,
   Lock,
   Pencil,
@@ -19,7 +25,6 @@ import {
   ResultCardRecord,
   SchoolClass,
   SchoolSettings,
-  STANDARD_EXAMS,
 } from '../types/school';
 import { CircularProgressRing } from './CircularProgressRing';
 import { ReportCardPreview } from './ReportCardPreview';
@@ -44,6 +49,29 @@ interface ResultsListViewProps {
   onToggleResultsPublished?: (published: boolean) => Promise<void>;
 }
 
+function normSessionKey(session: string | undefined, fallback: string): string {
+  const clean = String(session || '').trim();
+  return clean || String(fallback || '2026-27').trim() || '2026-27';
+}
+
+function normExamKey(examName: string | undefined): string {
+  return String(examName || '').trim().toUpperCase() || 'UNTITLED EXAM';
+}
+
+function formatExamLabel(examKey: string): string {
+  const upper = examKey.trim().toUpperCase();
+  if (upper === 'HALF YEARLY EXAMINATION') return 'Half Yearly Examination';
+  if (upper === 'FINAL YEAR EXAMINATION') return 'Final Year Examination';
+  return examKey.trim();
+}
+
+function formatExamShort(examKey: string): string {
+  const upper = examKey.trim().toUpperCase();
+  if (upper === 'HALF YEARLY EXAMINATION') return 'Half Yearly';
+  if (upper === 'FINAL YEAR EXAMINATION') return 'Final Year';
+  return examKey.trim();
+}
+
 export const ResultsListView: React.FC<ResultsListViewProps> = ({
   authUser,
   results,
@@ -59,10 +87,14 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 }) => {
   const isSuperAdmin = authUser.role === 'super_admin';
   const resultCreationEnabled = settings.resultCreationEnabled ?? true;
+  const defaultSession = normSessionKey(settings.defaultSession, '2026-27');
+
+  // Step-by-step Year → Exam Type → Class selection (never dumps mixed years/exams blindly)
+  const [selectedSession, setSelectedSession] = useState<string>('');
+  const [selectedExam, setSelectedExam] = useState<string>('');
   const [selectedClass, setSelectedClass] = useState<string>(
     isSuperAdmin ? 'ALL' : authUser.assignedClass
   );
-  const [selectedExam, setSelectedExam] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<'ALL' | 'Pass' | 'Fail'>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [previewResult, setPreviewResult] = useState<ResultCardRecord | null>(null);
@@ -78,28 +110,129 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   const modalCardRef = useRef<HTMLDivElement | null>(null);
 
   const effectiveClass = isSuperAdmin ? selectedClass : authUser.assignedClass;
+  const hasSelectedYearAndExam = Boolean(selectedSession && selectedExam);
+
+  // Build Year / Session archive summaries (newest year first)
+  const yearSummaries = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        session: string;
+        totalResults: number;
+        exams: Set<string>;
+        classes: Set<string>;
+      }
+    >();
+
+    for (const r of results) {
+      const key = normSessionKey(r.session, defaultSession);
+      let entry = map.get(key);
+      if (!entry) {
+        entry = { session: key, totalResults: 0, exams: new Set(), classes: new Set() };
+        map.set(key, entry);
+      }
+      entry.totalResults += 1;
+      entry.exams.add(normExamKey(r.examName));
+      if (r.className.trim()) entry.classes.add(r.className.trim().toLowerCase());
+    }
+
+    // Always include default active session so users can see it clearly even before first result
+    if (defaultSession && !map.has(defaultSession)) {
+      map.set(defaultSession, {
+        session: defaultSession,
+        totalResults: 0,
+        exams: new Set(),
+        classes: new Set(),
+      });
+    }
+
+    return Array.from(map.values())
+      .map((item) => ({
+        session: item.session,
+        totalResults: item.totalResults,
+        examCount: item.exams.size,
+        classCount: item.classes.size,
+      }))
+      .sort((a, b) => b.session.localeCompare(a.session, undefined, { numeric: true }));
+  }, [results, defaultSession]);
+
+  // All saved results for the selected academic year
+  const sessionResults = useMemo(() => {
+    if (!selectedSession) return [];
+    return results.filter(
+      (r) => normSessionKey(r.session, defaultSession) === selectedSession
+    );
+  }, [results, selectedSession, defaultSession]);
+
+  // Exam Type summaries inside the selected academic year
+  const examSummaries = useMemo(() => {
+    if (!selectedSession) return [];
+    const map = new Map<
+      string,
+      {
+        examKey: string;
+        totalResults: number;
+        passCount: number;
+        failCount: number;
+        classes: Set<string>;
+      }
+    >();
+
+    for (const r of sessionResults) {
+      const key = normExamKey(r.examName);
+      let entry = map.get(key);
+      if (!entry) {
+        entry = { examKey: key, totalResults: 0, passCount: 0, failCount: 0, classes: new Set() };
+        map.set(key, entry);
+      }
+      entry.totalResults += 1;
+      if (r.status === 'Pass') entry.passCount += 1;
+      else entry.failCount += 1;
+      if (r.className.trim()) entry.classes.add(r.className.trim().toLowerCase());
+    }
+
+    return Array.from(map.values())
+      .map((item) => ({
+        examKey: item.examKey,
+        label: formatExamLabel(item.examKey),
+        shortLabel: formatExamShort(item.examKey),
+        totalResults: item.totalResults,
+        passCount: item.passCount,
+        failCount: item.failCount,
+        classCount: item.classes.size,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
+  }, [sessionResults, selectedSession]);
+
+  // Results scoped strictly to chosen Year + Exam Type
+  const yearExamResults = useMemo(() => {
+    if (!selectedSession || !selectedExam) return [];
+    return sessionResults.filter((r) => normExamKey(r.examName) === selectedExam);
+  }, [sessionResults, selectedSession, selectedExam]);
+
+  // Class counts inside chosen Year + Exam Type
+  const classCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of yearExamResults) {
+      const key = r.className.trim().toLowerCase();
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [yearExamResults]);
 
   const classOptions = useMemo(() => {
     if (!isSuperAdmin) return [authUser.assignedClass];
     const base = new Set<string>(getAllAvailableClasses(classes));
-    results.forEach((r) => base.add(r.className));
-    return Array.from(base);
-  }, [classes, results, isSuperAdmin, authUser.assignedClass]);
-
-  const examOptions = useMemo(() => {
-    const set = new Set<string>(STANDARD_EXAMS);
-    results.forEach((r) => {
-      if (r.examName.trim()) set.add(r.examName.trim().toUpperCase());
+    yearExamResults.forEach((r) => {
+      if (r.className.trim()) base.add(r.className);
     });
-    return Array.from(set);
-  }, [results]);
+    return Array.from(base);
+  }, [classes, yearExamResults, isSuperAdmin, authUser.assignedClass]);
 
   const baseResults = useMemo(() => {
-    return results.filter((r) => {
+    if (!hasSelectedYearAndExam) return [];
+    return yearExamResults.filter((r) => {
       if (effectiveClass !== 'ALL' && r.className.toLowerCase() !== effectiveClass.toLowerCase()) {
-        return false;
-      }
-      if (selectedExam !== 'ALL' && r.examName.trim().toUpperCase() !== selectedExam) {
         return false;
       }
       if (selectedStatus !== 'ALL' && r.status !== selectedStatus) {
@@ -117,7 +250,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
       }
       return true;
     });
-  }, [results, effectiveClass, selectedExam, selectedStatus, searchTerm]);
+  }, [hasSelectedYearAndExam, yearExamResults, effectiveClass, selectedStatus, searchTerm]);
 
   const filteredResults = useMemo(() => {
     return [...baseResults].sort((a, b) => {
@@ -126,6 +259,29 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
       return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
     });
   }, [baseResults]);
+
+  const handleSelectSession = (session: string) => {
+    setSelectedSession(session);
+    setSelectedExam('');
+    setSelectedClass(isSuperAdmin ? 'ALL' : authUser.assignedClass);
+    setSelectedStatus('ALL');
+    setSearchTerm('');
+  };
+
+  const handleSelectExam = (examKey: string) => {
+    setSelectedExam(examKey);
+    setSelectedClass(isSuperAdmin ? 'ALL' : authUser.assignedClass);
+    setSelectedStatus('ALL');
+    setSearchTerm('');
+  };
+
+  const handleResetSelection = () => {
+    setSelectedSession('');
+    setSelectedExam('');
+    setSelectedClass(isSuperAdmin ? 'ALL' : authUser.assignedClass);
+    setSelectedStatus('ALL');
+    setSearchTerm('');
+  };
 
   const handlePrintList = () => {
     setPreviewResult(null);
@@ -151,8 +307,9 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 
   const handleDownloadAllPdf = async () => {
     if (!filteredResults.length || exportState) return;
-    const scopeName =
-      effectiveClass !== 'ALL' ? `${effectiveClass}_Results` : 'All_Classes_Results';
+    const scopeName = `${selectedSession}_${formatExamShort(selectedExam)}_${
+      effectiveClass !== 'ALL' ? effectiveClass : 'All_Classes'
+    }_Results`;
     setExportState({
       scope: 'all',
       current: 0,
@@ -198,25 +355,32 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <div className="no-print lg:sticky lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-7 px-3.5 sm:px-6 lg:px-7 py-3 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5">
+      {/* Top Sticky Header */}
+      <div className="no-print lg:sticky lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-6 px-3.5 sm:px-6 lg:px-7 py-3 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5">
         <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0f1b33] tracking-tight">Results</h1>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0f1b33] tracking-tight flex items-center gap-2">
+              <FolderArchive className="w-5 h-5 text-[#0b245b] shrink-0" />
+              <span>Results Archive</span>
+            </h1>
             <p className="text-xs font-medium text-stone-500 mt-0.5 tabular-nums">
-              <span className="sm:hidden">
-                {filteredResults.length} {filteredResults.length === 1 ? 'result' : 'results'}
-                {!isSuperAdmin ? ` · ${authUser.assignedClass}` : ''}
-                {selectedStatus !== 'ALL' ? ` · ${selectedStatus} Only` : ''}
-              </span>
-              <span className="hidden sm:inline">
-                {!isSuperAdmin
-                  ? `${authUser.assignedClass} · Roll Nos auto-ranked by total marks (highest = Roll 01)`
-                  : 'Roll Nos auto-update per class by total marks (highest = Roll 01)'}
-              </span>
+              {hasSelectedYearAndExam ? (
+                <>
+                  <span className="font-bold text-[#0b245b]">{selectedSession}</span> ·{' '}
+                  <span className="font-bold text-[#0f1b33]">{formatExamShort(selectedExam)}</span> ·{' '}
+                  {filteredResults.length} {filteredResults.length === 1 ? 'result' : 'results'}
+                  {effectiveClass !== 'ALL' ? ` · ${effectiveClass}` : ' · All Classes'}
+                </>
+              ) : (
+                <>
+                  {results.length} total saved {results.length === 1 ? 'result' : 'results'} across{' '}
+                  {yearSummaries.length} academic {yearSummaries.length === 1 ? 'year' : 'years'} · Select Year &amp; Exam Type to view
+                </>
+              )}
             </p>
           </div>
 
-          {/* Mobile Compact Header Actions: Create + 3-Dots */}
+          {/* Mobile Compact Header Actions */}
           <div className="flex sm:hidden items-center gap-2 shrink-0">
             <button
               type="button"
@@ -227,17 +391,20 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   : 'bg-red-100 text-red-800 border border-red-200'
               }`}
             >
-              {resultCreationEnabled ? (
-                <FilePlus2 className="w-4 h-4" />
-              ) : (
-                <Lock className="w-4 h-4" />
-              )}
+              {resultCreationEnabled ? <FilePlus2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
               {resultCreationEnabled ? 'Create' : 'OFF'}
             </button>
 
             <MobileActionMenu
               label="Result options"
               items={[
+                {
+                  id: 'change-year-exam',
+                  label: 'Change Year / Exam',
+                  icon: <ArrowLeft className="w-4 h-4 text-[#0b245b]" />,
+                  hidden: !selectedSession,
+                  onClick: handleResetSelection,
+                },
                 {
                   id: 'download-all-pdf',
                   label:
@@ -247,7 +414,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   icon: <Download className="w-4 h-4 text-amber-700" />,
                   tone: 'amber',
                   disabled: isBusy,
-                  hidden: filteredResults.length === 0,
+                  hidden: !hasSelectedYearAndExam || filteredResults.length === 0,
                   onClick: () => void handleDownloadAllPdf(),
                 },
                 {
@@ -255,7 +422,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   label: recalculating ? 'Ranking Roll Nos...' : 'Auto-Rank Roll Nos',
                   icon: <ArrowUpDown className="w-4 h-4 text-[#0b245b]" />,
                   disabled: recalculating,
-                  hidden: !onRecalculateRolls || results.length === 0,
+                  hidden: !hasSelectedYearAndExam || !onRecalculateRolls || filteredResults.length === 0,
                   onClick: () => void handleAutoRankRolls(),
                 },
                 {
@@ -265,7 +432,11 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                     : resultsPublished
                       ? 'Student Publish: ON (Hide)'
                       : 'Student Publish: OFF (Publish)',
-                  icon: <Power className={`w-4 h-4 ${resultsPublished ? 'text-emerald-700' : 'text-amber-700'}`} />,
+                  icon: (
+                    <Power
+                      className={`w-4 h-4 ${resultsPublished ? 'text-emerald-700' : 'text-amber-700'}`}
+                    />
+                  ),
                   tone: resultsPublished ? 'default' : 'amber',
                   disabled: togglingResultPublish,
                   hidden: !onToggleResultsPublished,
@@ -275,6 +446,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   id: 'print-list',
                   label: 'Print Results List',
                   icon: <Printer className="w-4 h-4 text-[#0b245b]" />,
+                  hidden: !hasSelectedYearAndExam || filteredResults.length === 0,
                   onClick: handlePrintList,
                 },
                 {
@@ -282,81 +454,39 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   label: 'Status: All Results',
                   active: selectedStatus === 'ALL',
                   dividerBefore: true,
+                  hidden: !hasSelectedYearAndExam,
                   onClick: () => setSelectedStatus('ALL'),
                 },
                 {
                   id: 'status-pass',
                   label: `Status: Pass Only (≥${settings.passPercentage}%)`,
                   active: selectedStatus === 'Pass',
+                  hidden: !hasSelectedYearAndExam,
                   onClick: () => setSelectedStatus('Pass'),
                 },
                 {
                   id: 'status-fail',
                   label: `Status: Fail Only (<${settings.passPercentage}%)`,
                   active: selectedStatus === 'Fail',
+                  hidden: !hasSelectedYearAndExam,
                   onClick: () => setSelectedStatus('Fail'),
                 },
               ]}
             />
           </div>
 
-          {/* Desktop Full Filters & Action Buttons */}
+          {/* Desktop Action Buttons */}
           <div className="hidden sm:flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search student, roll, grade..."
-                className="h-10 pl-9 pr-3 w-44 sm:w-52 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
-              />
-            </div>
-
-            <select
-              value={selectedExam}
-              onChange={(e) => setSelectedExam(e.target.value)}
-              aria-label="Filter by Examination"
-              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-medium focus:outline-none focus:border-[#0b245b] cursor-pointer"
-            >
-              <option value="ALL">All Exams</option>
-              {examOptions.map((ex) => (
-                <option key={ex} value={ex}>
-                  {ex === 'HALF YEARLY EXAMINATION'
-                    ? 'Half Yearly Examination'
-                    : ex === 'FINAL YEAR EXAMINATION'
-                      ? 'Final Year Examination'
-                      : ex}
-                </option>
-              ))}
-            </select>
-
-            {isSuperAdmin && (
-              <select
-                value={selectedClass}
-                onChange={(e) => setSelectedClass(e.target.value)}
-                aria-label="Filter by Class"
-                className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-medium focus:outline-none focus:border-[#0b245b] cursor-pointer"
+            {selectedSession && (
+              <button
+                type="button"
+                onClick={handleResetSelection}
+                className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-stone-200 bg-white text-[#0b245b] text-xs font-bold hover:bg-stone-50 cursor-pointer whitespace-nowrap"
               >
-                <option value="ALL">All Classes</option>
-                {classOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Change Year / Exam
+              </button>
             )}
-
-            <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value as 'ALL' | 'Pass' | 'Fail')}
-              aria-label="Filter by Pass/Fail"
-              className="h-10 px-3 text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-medium focus:outline-none focus:border-[#0b245b] cursor-pointer"
-            >
-              <option value="ALL">All Status</option>
-              <option value="Pass">Pass Only (&ge;{settings.passPercentage})</option>
-              <option value="Fail">Fail Only (&lt;{settings.passPercentage})</option>
-            </select>
 
             <button
               type="button"
@@ -372,15 +502,11 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   : 'bg-red-100 text-red-800 border border-red-200 hover:bg-red-200'
               }`}
             >
-              {resultCreationEnabled ? (
-                <FilePlus2 className="w-4 h-4" />
-              ) : (
-                <Lock className="w-4 h-4" />
-              )}
+              {resultCreationEnabled ? <FilePlus2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
               {resultCreationEnabled ? 'Create Result' : 'Create Result OFF'}
             </button>
 
-            {filteredResults.length > 0 && (
+            {hasSelectedYearAndExam && filteredResults.length > 0 && (
               <button
                 type="button"
                 disabled={isBusy}
@@ -401,7 +527,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               </button>
             )}
 
-            {onRecalculateRolls && results.length > 0 && (
+            {hasSelectedYearAndExam && onRecalculateRolls && filteredResults.length > 0 && (
               <button
                 type="button"
                 disabled={recalculating}
@@ -443,66 +569,96 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handlePrintList}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-stone-200 bg-white text-[#0f1b33] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4" />
-              Print List
-            </button>
+            {hasSelectedYearAndExam && filteredResults.length > 0 && (
+              <button
+                type="button"
+                onClick={handlePrintList}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-stone-200 bg-white text-[#0f1b33] text-sm font-semibold hover:bg-stone-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4" />
+                Print List
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Mobile Compact Essential Filter Bar (Search + Class & Exam only) */}
-        <div className="sm:hidden space-y-2">
-          <div className="relative">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search student name or roll..."
-              className="w-full h-9 pl-9 pr-3 text-xs bg-[#eef1f6]/70 border border-stone-200 rounded-xl text-[#0f1b33] focus:bg-white focus:outline-none focus:border-[#0b245b]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {isSuperAdmin && (
+        {/* Active Year / Exam / Class Filter Bar (only shown once BOTH Year and Exam are chosen) */}
+        {hasSelectedYearAndExam && (
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-0.5">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
               <select
-                value={selectedClass}
-                onChange={(e) => setSelectedClass(e.target.value)}
-                aria-label="Filter by Class"
-                className="h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-semibold focus:outline-none focus:border-[#0b245b] min-w-0"
+                value={selectedSession}
+                onChange={(e) => handleSelectSession(e.target.value)}
+                aria-label="Select Academic Year"
+                className="h-9 px-3 text-xs sm:text-sm bg-[#eef1f6] border border-stone-200 rounded-xl text-[#0b245b] font-extrabold focus:outline-none focus:border-[#0b245b] cursor-pointer"
               >
-                <option value="ALL">All Classes</option>
-                {classOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                {yearSummaries.map((yr) => (
+                  <option key={yr.session} value={yr.session}>
+                    Year: {yr.session} ({yr.totalResults})
                   </option>
                 ))}
               </select>
-            )}
-            <select
-              value={selectedExam}
-              onChange={(e) => setSelectedExam(e.target.value)}
-              aria-label="Filter by Examination"
-              className={`h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-semibold focus:outline-none focus:border-[#0b245b] min-w-0 ${
-                !isSuperAdmin ? 'col-span-2' : ''
-              }`}
-            >
-              <option value="ALL">All Exams</option>
-              {examOptions.map((ex) => (
-                <option key={ex} value={ex}>
-                  {ex === 'HALF YEARLY EXAMINATION'
-                    ? 'Half Yearly'
-                    : ex === 'FINAL YEAR EXAMINATION'
-                      ? 'Final Year'
-                      : ex}
-                </option>
-              ))}
-            </select>
+
+              <select
+                value={selectedExam}
+                onChange={(e) => handleSelectExam(e.target.value)}
+                aria-label="Select Exam Type"
+                className="h-9 px-3 text-xs sm:text-sm bg-[#eef1f6] border border-stone-200 rounded-xl text-[#0b245b] font-extrabold focus:outline-none focus:border-[#0b245b] cursor-pointer"
+              >
+                {examSummaries.map((ex) => (
+                  <option key={ex.examKey} value={ex.examKey}>
+                    {ex.shortLabel} ({ex.totalResults})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+              {isSuperAdmin && (
+                <select
+                  value={selectedClass}
+                  onChange={(e) => setSelectedClass(e.target.value)}
+                  aria-label="Filter by Class"
+                  className="h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-bold focus:outline-none focus:border-[#0b245b] cursor-pointer"
+                >
+                  <option value="ALL">All Classes ({yearExamResults.length})</option>
+                  {classOptions.map((c) => {
+                    const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
+                    return (
+                      <option key={c} value={c}>
+                        {c} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              )}
+
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value as 'ALL' | 'Pass' | 'Fail')}
+                aria-label="Filter by Pass/Fail"
+                className={`h-9 px-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] font-semibold focus:outline-none focus:border-[#0b245b] cursor-pointer ${
+                  !isSuperAdmin ? 'col-span-2 sm:col-span-1' : ''
+                }`}
+              >
+                <option value="ALL">All Status</option>
+                <option value="Pass">Pass Only (&ge;{settings.passPercentage})</option>
+                <option value="Fail">Fail Only (&lt;{settings.passPercentage})</option>
+              </select>
+            </div>
+
+            <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search student, roll, grade..."
+                className="w-full h-9 pl-9 pr-3 text-xs sm:text-sm bg-white border border-stone-200 rounded-xl text-[#0f1b33] focus:outline-none focus:border-[#0b245b]"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {exportState && (
           <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#fff8e6] border border-[#e5a91f] text-xs font-bold text-[#0f1b33]">
@@ -566,258 +722,455 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
         </div>
       )}
 
-      {/* Main Results Table Card */}
-      <div
-        className={`bg-white border border-stone-200/90 rounded-2xl p-5 shadow-xs ${
-          previewResult ? 'no-print' : 'print-only-container'
-        }`}
-      >
-        <h2 className="text-center text-base font-extrabold text-[#0f1b33] mb-4">
-          {settings.schoolName} — {effectiveClass === 'ALL' ? 'All Classes' : effectiveClass}
-          {selectedExam !== 'ALL'
-            ? ` · ${
-                selectedExam === 'HALF YEARLY EXAMINATION'
-                  ? 'Half Yearly Examination'
-                  : selectedExam === 'FINAL YEAR EXAMINATION'
-                    ? 'Final Year Examination'
-                    : selectedExam
-              }`
-            : ''}{' '}
-          Result
-        </h2>
-
-        {filteredResults.length === 0 ? (
-          <div className="py-14 text-center">
-            <p className="text-sm font-medium text-stone-600 mb-3">
-              No result cards found
-              {effectiveClass !== 'ALL' ? ` in ${effectiveClass}` : ''}.
-            </p>
-            <button
-              type="button"
-              onClick={onCreateResult}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0b245b] text-white text-sm font-bold hover:bg-[#081b45] transition-colors cursor-pointer"
-            >
-              <FilePlus2 className="w-4 h-4" />
-              Create Result Card
-            </button>
+      {/* STEP 1: SELECT ACADEMIC YEAR */}
+      {!selectedSession && (
+        <div className="no-print bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0b245b]">
+                <Calendar className="w-3.5 h-3.5 text-[#e5a91f]" />
+                Step 1 of 2 · Academic Year
+              </div>
+              <h2 className="text-lg font-extrabold text-[#0f1b33] mt-0.5">
+                Pehle Year (Session) select karein
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Sabhi saalon (years) ke results yahan safely save hain. Kisi bhi year par click karke uske exams aur results dekhein.
+              </p>
+            </div>
           </div>
-        ) : (
-          <>
-            {/* Mobile Compact Essential Result Cards */}
-            <div className="sm:hidden divide-y divide-stone-100 -mx-2">
-              {filteredResults.map((row) => {
-                const isExportingRow = exportState?.scope === `single:${row.id}`;
-                return (
-                  <div key={row.id} className="py-3 px-2 flex items-center justify-between gap-2.5">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-extrabold text-[#0b245b] tabular-nums shrink-0">
-                          #{row.rollNo}
-                        </span>
-                        <span className="text-sm font-extrabold text-[#0f1b33] truncate">
-                          {row.studentName}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 tabular-nums">
-                        <span className="font-semibold text-stone-700">
-                          {row.className} ({row.section})
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-bold text-[#0f1b33]">
-                          {row.totalObtained}/{row.totalMax} ({row.percentage.toFixed(1)}%)
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-extrabold text-[#0b245b]">{row.grade}</span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={`font-bold ${
-                            row.status === 'Pass' ? 'text-emerald-600' : 'text-red-600'
-                          }`}
-                        >
-                          {row.status}
-                        </span>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center gap-1 shrink-0 no-print">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewResult(row)}
-                        title="View Report Card"
-                        className="w-9 h-9 rounded-lg border border-stone-200 bg-white text-[#0b245b] flex items-center justify-center cursor-pointer"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleSingleDownloadPdf(row)}
-                        title="Download A4 PDF"
-                        className="w-9 h-9 rounded-lg bg-[#0b245b] text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
-                      >
-                        {isExportingRow ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Download className="w-4 h-4" />
-                        )}
-                      </button>
-                      <MobileActionMenu
-                        showAlways
-                        label={`Actions for ${row.studentName}`}
-                        buttonClassName="!w-9 !h-9 !rounded-lg !border-stone-200"
-                        items={[
-                          {
-                            id: 'edit',
-                            label: 'Edit Result',
-                            icon: <Pencil className="w-4 h-4 text-[#0b245b]" />,
-                            onClick: () => onEditResult(row),
-                          },
-                          {
-                            id: 'delete',
-                            label:
-                              confirmDeleteId === row.id
-                                ? 'Tap Again to Confirm Delete'
-                                : 'Delete Result',
-                            icon: <Trash2 className="w-4 h-4 text-red-600" />,
-                            tone: 'danger',
-                            dividerBefore: true,
-                            onClick: () => {
-                              if (confirmDeleteId === row.id) {
-                                void onDeleteResult(row.id, row.studentName).then(() =>
-                                  setConfirmDeleteId(null)
-                                );
-                              } else {
-                                setConfirmDeleteId(row.id);
-                              }
-                            },
-                          },
-                        ]}
-                      />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {yearSummaries.map((yr) => {
+              const isCurrent = yr.session === defaultSession;
+              return (
+                <button
+                  key={yr.session}
+                  type="button"
+                  onClick={() => handleSelectSession(yr.session)}
+                  className="group text-left rounded-2xl border border-stone-200 bg-white hover:border-[#0b245b] hover:bg-blue-50/40 p-4 transition-all cursor-pointer flex items-center justify-between gap-3 shadow-2xs"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-lg font-black text-[#0f1b33] tabular-nums">
+                        {yr.session}
+                      </span>
+                      {isCurrent && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#e5a91f]/20 text-[#0b245b] text-[10px] font-extrabold">
+                          Current
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-semibold text-stone-500 tabular-nums">
+                      {yr.totalResults} {yr.totalResults === 1 ? 'result' : 'results'} · {yr.examCount}{' '}
+                      {yr.examCount === 1 ? 'exam' : 'exams'} · {yr.classCount}{' '}
+                      {yr.classCount === 1 ? 'class' : 'classes'}
                     </div>
                   </div>
-                );
-              })}
+                  <div className="w-9 h-9 rounded-xl bg-[#eef1f6] group-hover:bg-[#0b245b] text-[#0b245b] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-5 h-5" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* STEP 2: SELECT EXAM TYPE INSIDE CHOSEN YEAR */}
+      {selectedSession && !selectedExam && (
+        <div className="no-print bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <button
+                type="button"
+                onClick={handleResetSelection}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#0b245b] hover:underline mb-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to Years
+              </button>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0b245b] block">
+                <BookOpen className="w-3.5 h-3.5 text-[#e5a91f]" />
+                Step 2 of 2 · Year {selectedSession} · Exam Type
+              </div>
+              <h2 className="text-lg font-extrabold text-[#0f1b33] mt-0.5">
+                {selectedSession} me konsa Exam dekhna hai?
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Exam type select karte hi us exam ke sabhi classes ke results aur class selector khul jayenge.
+              </p>
+            </div>
+          </div>
+
+          {examSummaries.length === 0 ? (
+            <div className="py-10 text-center space-y-3 rounded-xl bg-stone-50 border border-dashed border-stone-300">
+              <p className="text-sm font-semibold text-stone-600">
+                Year <span className="font-extrabold text-[#0b245b]">{selectedSession}</span> me abhi koi result save nahi hai.
+              </p>
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleResetSelection}
+                  className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold text-slate-700 hover:bg-stone-100 cursor-pointer"
+                >
+                  Choose Another Year
+                </button>
+                <button
+                  type="button"
+                  onClick={onCreateResult}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] cursor-pointer"
+                >
+                  <FilePlus2 className="w-4 h-4" />
+                  Create Result
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {examSummaries.map((ex) => (
+                <button
+                  key={ex.examKey}
+                  type="button"
+                  onClick={() => handleSelectExam(ex.examKey)}
+                  className="group text-left rounded-2xl border border-stone-200 bg-white hover:border-[#0b245b] hover:bg-blue-50/40 p-4 transition-all cursor-pointer flex items-center justify-between gap-3 shadow-2xs"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="text-sm font-extrabold text-[#0f1b33] truncate">
+                      {ex.label}
+                    </div>
+                    <div className="text-xs font-semibold text-stone-500 tabular-nums">
+                      {ex.totalResults} {ex.totalResults === 1 ? 'result' : 'results'} · {ex.classCount}{' '}
+                      {ex.classCount === 1 ? 'class' : 'classes'}
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
+                      <span className="text-emerald-700">{ex.passCount} Pass</span>
+                      <span className="text-stone-300">·</span>
+                      <span className="text-red-600">{ex.failCount} Fail</span>
+                    </div>
+                  </div>
+                  <div className="w-9 h-9 rounded-xl bg-[#eef1f6] group-hover:bg-[#0b245b] text-[#0b245b] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-5 h-5" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* STEP 3: RESULTS TABLE (ONLY AFTER YEAR + EXAM TYPE ARE SELECTED) */}
+      {hasSelectedYearAndExam && (
+        <div
+          className={`bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 ${
+            previewResult ? 'no-print' : 'print-only-container'
+          }`}
+        >
+          {/* Breadcrumb + Quick Class Selector Pills */}
+          <div className="no-print space-y-3 pb-3 border-b border-stone-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={handleResetSelection}
+                  className="text-stone-500 hover:text-[#0b245b] hover:underline cursor-pointer"
+                >
+                  All Years
+                </button>
+                <ChevronRight className="w-3.5 h-3.5 text-stone-300" />
+                <button
+                  type="button"
+                  onClick={() => setSelectedExam('')}
+                  className="text-[#0b245b] hover:underline cursor-pointer"
+                >
+                  {selectedSession}
+                </button>
+                <ChevronRight className="w-3.5 h-3.5 text-stone-300" />
+                <span className="text-[#0f1b33]">{formatExamLabel(selectedExam)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedExam('')}
+                className="text-xs font-bold text-[#0b245b] hover:underline cursor-pointer"
+              >
+                Switch Exam Type
+              </button>
             </div>
 
-            {/* Desktop Full 10-Column Results Table */}
-            <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#0f1b33] text-white text-xs font-bold">
-                  <th className="py-3 px-4 rounded-tl-xl">Roll</th>
-                  <th className="py-3 px-4">Name</th>
-                  <th className="py-3 px-4">Class</th>
-                  <th className="py-3 px-4">Section</th>
-                  <th className="py-3 px-4">Exam</th>
-                  <th className="py-3 px-4">Total</th>
-                  <th className="py-3 px-4 text-center">%</th>
-                  <th className="py-3 px-4">Grade</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right rounded-tr-xl no-print">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 text-sm">
+            {isSuperAdmin && classOptions.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedClass('ALL')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer border transition-colors ${
+                    effectiveClass === 'ALL'
+                      ? 'bg-[#0b245b] text-white border-[#0b245b]'
+                      : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-[#0b245b]'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  All Classes ({yearExamResults.length})
+                </button>
+                {classOptions.map((c) => {
+                  const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
+                  if (count === 0 && effectiveClass !== c) return null;
+                  const active = effectiveClass.toLowerCase() === c.toLowerCase();
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setSelectedClass(c)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer border transition-colors tabular-nums ${
+                        active
+                          ? 'bg-amber-500 text-[#0b245b] border-amber-500'
+                          : 'bg-white text-stone-700 border-stone-200 hover:border-[#0b245b]'
+                      }`}
+                    >
+                      {c} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <h2 className="text-center text-base font-extrabold text-[#0f1b33]">
+            {settings.schoolName} — {selectedSession} · {formatExamLabel(selectedExam)} ·{' '}
+            {effectiveClass === 'ALL' ? 'All Classes' : effectiveClass} Result
+          </h2>
+
+          {filteredResults.length === 0 ? (
+            <div className="py-14 text-center">
+              <p className="text-sm font-medium text-stone-600 mb-3">
+                No result cards found in {selectedSession} · {formatExamShort(selectedExam)}
+                {effectiveClass !== 'ALL' ? ` (${effectiveClass})` : ''}.
+              </p>
+              <button
+                type="button"
+                onClick={onCreateResult}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0b245b] text-white text-sm font-bold hover:bg-[#081b45] transition-colors cursor-pointer"
+              >
+                <FilePlus2 className="w-4 h-4" />
+                Create Result Card
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Mobile Compact Essential Result Cards */}
+              <div className="sm:hidden divide-y divide-stone-100 -mx-2">
                 {filteredResults.map((row) => {
                   const isExportingRow = exportState?.scope === `single:${row.id}`;
                   return (
-                    <tr key={row.id} className="hover:bg-orange-50/30 transition-colors">
-                      <td className="py-3 px-4 font-bold text-[#0b245b] tabular-nums">
-                        {row.rollNo}
-                      </td>
-                      <td className="py-3 px-4 font-bold text-[#0f1b33]">{row.studentName}</td>
-                      <td className="py-3 px-4 text-stone-700 font-medium">{row.className}</td>
-                      <td className="py-3 px-4 text-stone-700">{row.section}</td>
-                      <td className="py-3 px-4 text-xs font-medium text-stone-600">
-                        {row.examName.toUpperCase() === 'HALF YEARLY EXAMINATION'
-                          ? 'Half Yearly'
-                          : row.examName.toUpperCase() === 'FINAL YEAR EXAMINATION'
-                            ? 'Final Year'
-                            : row.examName}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-[#0f1b33] tabular-nums">
-                        {row.totalObtained}/{row.totalMax}
-                      </td>
-                      <td className="py-2 px-4 text-center">
-                        <CircularProgressRing
-                          percentage={row.percentage}
-                          size={38}
-                          strokeWidth={4}
-                          fontSize={9}
-                        />
-                      </td>
-                      <td className="py-3 px-4 font-extrabold text-[#0f1b33]">{row.grade}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`font-bold ${
-                            row.status === 'Pass' ? 'text-emerald-600' : 'text-red-600'
-                          }`}
-                        >
-                          {row.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right no-print">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleSingleDownloadPdf(row)}
-                            title="Download Full A4 PDF"
-                            className="p-1.5 rounded-lg text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            {isExportingRow ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Download className="w-4 h-4" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewResult(row)}
-                            title="View Report Card"
-                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEditResult(row)}
-                            title="Edit Result"
-                            className="p-1.5 rounded-lg text-stone-600 hover:text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          {confirmDeleteId === row.id ? (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await onDeleteResult(row.id, row.studentName);
-                                setConfirmDeleteId(null);
-                              }}
-                              className="px-2 py-1 text-xs font-bold bg-red-600 text-white rounded-lg hover:bg-red-700 cursor-pointer"
-                            >
-                              Confirm
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(row.id)}
-                              title="Delete Result"
-                              className="p-1.5 rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
+                    <div key={row.id} className="py-3 px-2 flex items-center justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold text-[#0b245b] tabular-nums shrink-0">
+                            #{row.rollNo}
+                          </span>
+                          <span className="text-sm font-extrabold text-[#0f1b33] truncate">
+                            {row.studentName}
+                          </span>
                         </div>
-                      </td>
-                    </tr>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 tabular-nums">
+                          <span className="font-semibold text-stone-700">
+                            {row.className} ({row.section})
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-bold text-[#0f1b33]">
+                            {row.totalObtained}/{row.totalMax} ({row.percentage.toFixed(1)}%)
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-extrabold text-[#0b245b]">{row.grade}</span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`font-bold ${
+                              row.status === 'Pass' ? 'text-emerald-600' : 'text-red-600'
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0 no-print">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewResult(row)}
+                          title="View Report Card"
+                          className="w-9 h-9 rounded-lg border border-stone-200 bg-white text-[#0b245b] flex items-center justify-center cursor-pointer"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSingleDownloadPdf(row)}
+                          title="Download A4 PDF"
+                          className="w-9 h-9 rounded-lg bg-[#0b245b] text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
+                        >
+                          {isExportingRow ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Download className="w-4 h-4" />
+                          )}
+                        </button>
+                        <MobileActionMenu
+                          showAlways
+                          label={`Actions for ${row.studentName}`}
+                          buttonClassName="!w-9 !h-9 !rounded-lg !border-stone-200"
+                          items={[
+                            {
+                              id: 'edit',
+                              label: 'Edit Result',
+                              icon: <Pencil className="w-4 h-4 text-[#0b245b]" />,
+                              onClick: () => onEditResult(row),
+                            },
+                            {
+                              id: 'delete',
+                              label:
+                                confirmDeleteId === row.id
+                                  ? 'Tap Again to Confirm Delete'
+                                  : 'Delete Result',
+                              icon: <Trash2 className="w-4 h-4 text-red-600" />,
+                              tone: 'danger',
+                              dividerBefore: true,
+                              onClick: () => {
+                                if (confirmDeleteId === row.id) {
+                                  void onDeleteResult(row.id, row.studentName).then(() =>
+                                    setConfirmDeleteId(null)
+                                  );
+                                } else {
+                                  setConfirmDeleteId(row.id);
+                                }
+                              },
+                            },
+                          ]}
+                        />
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-          </>
-        )}
-      </div>
+              </div>
+
+              {/* Desktop Full 10-Column Results Table */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#0f1b33] text-white text-xs font-bold">
+                      <th className="py-3 px-4 rounded-tl-xl">Roll</th>
+                      <th className="py-3 px-4">Name</th>
+                      <th className="py-3 px-4">Class</th>
+                      <th className="py-3 px-4">Section</th>
+                      <th className="py-3 px-4">Year / Exam</th>
+                      <th className="py-3 px-4">Total</th>
+                      <th className="py-3 px-4 text-center">%</th>
+                      <th className="py-3 px-4">Grade</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right rounded-tr-xl no-print">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-sm">
+                    {filteredResults.map((row) => {
+                      const isExportingRow = exportState?.scope === `single:${row.id}`;
+                      return (
+                        <tr key={row.id} className="hover:bg-orange-50/30 transition-colors">
+                          <td className="py-3 px-4 font-bold text-[#0b245b] tabular-nums">
+                            {row.rollNo}
+                          </td>
+                          <td className="py-3 px-4 font-bold text-[#0f1b33]">{row.studentName}</td>
+                          <td className="py-3 px-4 text-stone-700 font-medium">{row.className}</td>
+                          <td className="py-3 px-4 text-stone-700">{row.section}</td>
+                          <td className="py-3 px-4 text-xs font-medium text-stone-600">
+                            <span className="font-bold text-[#0b245b]">
+                              {normSessionKey(row.session, defaultSession)}
+                            </span>{' '}
+                            · {formatExamShort(normExamKey(row.examName))}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-[#0f1b33] tabular-nums">
+                            {row.totalObtained}/{row.totalMax}
+                          </td>
+                          <td className="py-2 px-4 text-center">
+                            <CircularProgressRing
+                              percentage={row.percentage}
+                              size={38}
+                              strokeWidth={4}
+                              fontSize={9}
+                            />
+                          </td>
+                          <td className="py-3 px-4 font-extrabold text-[#0f1b33]">{row.grade}</td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`font-bold ${
+                                row.status === 'Pass' ? 'text-emerald-600' : 'text-red-600'
+                              }`}
+                            >
+                              {row.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right no-print">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleSingleDownloadPdf(row)}
+                                title="Download Full A4 PDF"
+                                className="p-1.5 rounded-lg text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {isExportingRow ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Download className="w-4 h-4" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPreviewResult(row)}
+                                title="View Report Card"
+                                className="p-1.5 rounded-lg text-stone-600 hover:text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onEditResult(row)}
+                                title="Edit Result"
+                                className="p-1.5 rounded-lg text-stone-600 hover:text-[#0b245b] hover:bg-orange-50 transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              {confirmDeleteId === row.id ? (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await onDeleteResult(row.id, row.studentName);
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="px-2 py-1 text-xs font-bold bg-red-600 text-white rounded-lg hover:bg-red-700 cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(row.id)}
+                                  title="Delete Result"
+                                  className="p-1.5 rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Report Card Quick-View Modal */}
       {previewResult && (
@@ -829,7 +1182,7 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   {previewResult.studentName} — Report Card
                 </h3>
                 <p className="text-xs text-white/85">
-                  {previewResult.className} · Section {previewResult.section} · Roll{' '}
+                  {previewResult.session} · {previewResult.examName} · {previewResult.className} ({previewResult.section}) · Roll{' '}
                   {previewResult.rollNo}
                 </p>
               </div>

@@ -2,7 +2,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
-  FilePlus2,
   FileSpreadsheet,
   IndianRupee,
   Loader2,
@@ -12,13 +11,11 @@ import {
   Phone,
   Printer,
   Trash2,
-  Trophy,
   User,
   X,
 } from 'lucide-react';
 import {
   AttendanceRecord,
-  findAllMatchingStudentResults,
   parseDateLikeToIso,
   ResultCardRecord,
   SCHOOL_EMBLEM_URL,
@@ -103,18 +100,14 @@ function getInitials(name: string): string {
 
 export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   student,
-  results,
   attendance = [],
   settings,
   hostel,
   studentFees = [],
-  hideResultActions = false,
   onClose,
   onEdit,
   onDelete,
   onExportExcel,
-  onMakeResult,
-  onViewResult,
   onOpenFeeLedger,
   onOpenCombinedFeeBill,
   onOpenHostel,
@@ -124,11 +117,6 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [photoUrl, setPhotoUrl] = useState(student.photoDataUrl || '');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoMsg, setPhotoMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
-  const stuResults = useMemo(
-    () => findAllMatchingStudentResults(student, results),
-    [student, results]
-  );
 
   const attendanceStats = useMemo(() => {
     let present = 0;
@@ -472,49 +460,6 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
             </div>
           )}
 
-          {/* Saved Results */}
-          {stuResults.length > 0 && (
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase text-emerald-700 flex items-center gap-1.5">
-                <Trophy className="w-3.5 h-3.5" />
-                Saved Exam Results ({stuResults.length})
-              </div>
-              <div className="space-y-1.5">
-                {stuResults.map((res, idx) => (
-                  <div
-                    key={res.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/75 border border-emerald-200"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 truncate">
-                        {res.examName} ({res.session})
-                      </div>
-                      <div className="text-[11px] text-slate-600 tabular-nums">
-                        Marks: {res.totalObtained}/{res.totalMax} · {res.percentage.toFixed(1)}% ·{' '}
-                        <span
-                          className={
-                            res.status === 'Pass'
-                              ? 'font-bold text-emerald-700'
-                              : 'font-bold text-red-700'
-                          }
-                        >
-                          {res.status}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onViewResult(student, stuResults, idx)}
-                      className="no-print px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer shrink-0"
-                    >
-                      View Result
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Fee & Hostel Summary */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -630,16 +575,6 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               <Pencil className="w-3.5 h-3.5" />
               Edit Profile
             </button>
-            {!hideResultActions && (
-              <button
-                type="button"
-                onClick={() => onMakeResult(student)}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold rounded-full bg-[#0b245b] text-white hover:bg-[#081b45] cursor-pointer"
-              >
-                <FilePlus2 className="w-3.5 h-3.5" />
-                Create Result
-              </button>
-            )}
           </div>
         </div>
       </div>

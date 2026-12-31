@@ -764,10 +764,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   <>
                     {' '}
                     · <span className="font-semibold text-[#0f1b33]">{studentSummary.activeCount} Active</span>
-                    <span className="hidden sm:inline">
-                      {' '}
-                      · <span className="font-semibold text-emerald-700">{studentSummary.withResultsCount} Results Saved</span>
-                    </span>
                     {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
                   </>
                 )}
@@ -1674,87 +1670,64 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           isDup ? 'text-red-900' : 'text-[#0f1b33]'
                         }`}
                       >
-                        {(() => {
-                          const studentResults = findAllMatchingStudentResults(s, results);
-                          const existingRes = studentResults[0];
-                          return (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setViewingStudent(s)}
-                                title="Open Student Profile"
-                                className="flex items-center gap-2.5 text-left group cursor-pointer"
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setViewingStudent(s)}
+                            title="Open Student Profile"
+                            className="flex items-center gap-2.5 text-left group cursor-pointer"
+                          >
+                            <span className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 bg-[#0b245b]/10 text-[#0b245b] flex items-center justify-center shrink-0 text-[11px] font-black">
+                              {s.photoDataUrl ? (
+                                <img
+                                  src={s.photoDataUrl}
+                                  alt={s.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                s.name
+                                  .trim()
+                                  .split(/\s+/)
+                                  .slice(0, 2)
+                                  .map((p) => p[0]?.toUpperCase() || '')
+                                  .join('') || 'ST'
+                              )}
+                            </span>
+                            <span className="group-hover:text-[#0b245b] group-hover:underline">
+                              {s.name}
+                            </span>
+                          </button>
+                          {(() => {
+                            const isHostelStu = activeHostelIds.has(s.id);
+                            const roomNo = hostelRoomByStudentId.get(s.id);
+                            return (
+                              <span
+                                title={
+                                  isHostelStu
+                                    ? roomNo
+                                      ? `Hostel Student · Room ${roomNo}`
+                                      : 'Hostel Student (Room pending allocation)'
+                                    : 'School Student'
+                                }
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none border ${
+                                  isHostelStu
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-blue-50 text-[#0b245b] border-blue-200'
+                                }`}
                               >
-                                <span className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 bg-[#0b245b]/10 text-[#0b245b] flex items-center justify-center shrink-0 text-[11px] font-black">
-                                  {s.photoDataUrl ? (
-                                    <img
-                                      src={s.photoDataUrl}
-                                      alt={s.name}
-                                      className="w-full h-full object-cover"
-                                    />
-                                  ) : (
-                                    s.name
-                                      .trim()
-                                      .split(/\s+/)
-                                      .slice(0, 2)
-                                      .map((p) => p[0]?.toUpperCase() || '')
-                                      .join('') || 'ST'
-                                  )}
-                                </span>
-                                <span className="group-hover:text-[#0b245b] group-hover:underline">
-                                  {s.name}
-                                </span>
-                              </button>
-                              {(() => {
-                                const isHostelStu = activeHostelIds.has(s.id);
-                                const roomNo = hostelRoomByStudentId.get(s.id);
-                                return (
-                                  <span
-                                    title={
-                                      isHostelStu
-                                        ? roomNo
-                                          ? `Hostel Student · Room ${roomNo}`
-                                          : 'Hostel Student (Room pending allocation)'
-                                        : 'School Student'
-                                    }
-                                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none border ${
-                                      isHostelStu
-                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                        : 'bg-blue-50 text-[#0b245b] border-blue-200'
-                                    }`}
-                                  >
-                                    {isHostelStu ? (roomNo ? `Hostel · ${roomNo}` : 'Hostel') : 'School'}
-                                  </span>
-                                );
-                              })()}
-                              {dupInfo && (
-                                <span
-                                  title={`${dupInfo.reason} (${dupInfo.count} times)`}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold leading-none"
-                                >
-                                  Duplicate ×{dupInfo.count}
-                                </span>
-                              )}
-                              {existingRes && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setViewingResultState({
-                                      student: s,
-                                      studentResults,
-                                      activeIndex: 0,
-                                    })
-                                  }
-                                  title={`View Result (${existingRes.examName} · ${existingRes.percentage.toFixed(1)}%)`}
-                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer tabular-nums"
-                                >
-                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                  {existingRes.percentage.toFixed(0)}%
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })()}
+                                {isHostelStu ? (roomNo ? `Hostel · ${roomNo}` : 'Hostel') : 'School'}
+                              </span>
+                            );
+                          })()}
+                          {dupInfo && (
+                            <span
+                              title={`${dupInfo.reason} (${dupInfo.count} times)`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold leading-none"
+                            >
+                              Duplicate ×{dupInfo.count}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className={`py-3 px-3 text-xs font-semibold ${isDup ? 'text-red-800' : 'text-stone-700'}`}>
                         {s.className} · {s.section}
@@ -1829,40 +1802,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                               Bill
                             </button>
                           )}
-                          {!hideResultActions && (() => {
-                            const studentResults = findAllMatchingStudentResults(s, results);
-                            const hasResult = studentResults.length > 0;
-                            if (hasResult) {
-                              return (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setViewingResultState({
-                                      student: s,
-                                      studentResults,
-                                      activeIndex: 0,
-                                    })
-                                  }
-                                  title="View Saved Result Card right here"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-full cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 whitespace-nowrap"
-                                >
-                                  <Trophy className="w-3 h-3" />
-                                  View Result
-                                </button>
-                              );
-                            }
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => onMakeResultForStudent(s)}
-                                title="Create Result Card"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 ml-1 text-xs font-bold rounded-full cursor-pointer bg-[#0b245b]/10 text-[#0b245b] hover:bg-[#0b245b]/20 whitespace-nowrap"
-                              >
-                                <FilePlus2 className="w-3 h-3" />
-                                Result
-                              </button>
-                            );
-                          })()}
                         </div>
                       </td>
                     </tr>
@@ -3633,26 +3572,6 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                                 className="p-1.5 rounded-md text-slate-600 hover:text-[#0b245b] hover:bg-blue-50 cursor-pointer"
                               >
                                 <Eye className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setViewingClass(null);
-                                  onMakeResultForStudent(stu);
-                                }}
-                                title={hasResult ? 'Result Created — Open Result Card' : 'Create Result Card'}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
-                                  hasResult
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-blue-50 text-[#0b245b] hover:bg-blue-100'
-                                }`}
-                              >
-                                {hasResult ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                ) : (
-                                  <FilePlus2 className="w-3.5 h-3.5" />
-                                )}
-                                Result
                               </button>
                             </div>
                           </td>
