@@ -1214,7 +1214,13 @@ export function updateOnlineAdmissionFeeApi(
 
 export function reviewOnlineAdmissionApi(
   id: string,
-  payload: { action: 'approve' | 'reject' | 'pending'; admissionDate?: string; adminRemarks?: string }
+  payload: {
+    action: 'approve' | 'reject' | 'pending';
+    admissionDate?: string;
+    adminRemarks?: string;
+    admissionType?: 'School Only' | 'Hostel + School';
+    roomId?: string;
+  }
 ): Promise<{ application: OnlineAdmissionRecord }> {
   return erpRequest(`/api/online-admission/admin/${encodeURIComponent(id)}/review`, {
     method: 'POST',

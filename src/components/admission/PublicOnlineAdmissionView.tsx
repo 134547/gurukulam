@@ -912,15 +912,44 @@ export const PublicOnlineAdmissionView: React.FC<PublicOnlineAdmissionViewProps>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Admission Type *</label>
-                  <select
-                    value={admissionType}
-                    onChange={(e) => setAdmissionType(e.target.value as OnlineAdmissionType)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 bg-white font-semibold"
-                  >
-                    <option value="School Only">School Only (Day Scholar)</option>
-                    <option value="Hostel + School">Hostel + School (Residential)</option>
-                  </select>
+                  <label className="block font-bold text-slate-700 mb-1">Admission Type (School / Hostel) *</label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-300 bg-slate-50 p-1">
+                    {(
+                      [
+                        { value: 'School Only', label: 'School Only', sub: 'Day Scholar' },
+                        { value: 'Hostel + School', label: 'Hostel + School', sub: 'Residential' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = admissionType === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setAdmissionType(opt.value)}
+                          className={`rounded-lg px-2 py-1.5 text-center transition-colors cursor-pointer ${
+                            active
+                              ? opt.value === 'Hostel + School'
+                                ? 'bg-amber-500 text-[#0b245b] shadow-2xs'
+                                : 'bg-[#0b245b] text-white shadow-2xs'
+                              : 'text-slate-700 hover:bg-white'
+                          }`}
+                        >
+                          <div className="text-[11px] font-extrabold leading-tight">{opt.label}</div>
+                          <div
+                            className={`text-[9.5px] font-semibold ${
+                              active
+                                ? opt.value === 'Hostel + School'
+                                  ? 'text-[#0b245b]/80'
+                                  : 'text-white/80'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {opt.sub}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Academic Session</label>

@@ -67,7 +67,7 @@ import {
   type HostelModuleData,
   type StaffAccountRecord,
 } from '../types/erp';
-import { savePortalSettingsApi } from '../services/apiClient';
+import { savePortalSettingsApi, type SaveStudentPayload } from '../services/apiClient';
 import { updateStaffAccountApi } from '../services/erpApiClient';
 import { StudentImportModal } from './StudentImportModal';
 import { TeacherFaceAttendance } from './TeacherFaceAttendance';
@@ -180,7 +180,7 @@ interface StudentsViewProps {
   settings: SchoolSettings;
   onSaveStudent: (
     id: string | null,
-    data: Omit<StudentRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+    data: SaveStudentPayload
   ) => Promise<void>;
   onDeleteStudent: (id: string, name: string) => Promise<void>;
   onBulkDeleteStudents: (payload: {
@@ -265,6 +265,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     session: settings.defaultSession || '2026-27',
     admissionDate: todayIsoDate(),
     status: 'Active' as 'Active' | 'Inactive',
+    studentType: 'School' as 'School' | 'Hostel',
+    hostelRoomId: '',
+    hostelBedNo: 'Bed 1',
+    hostelMonthlyFee: '',
     photoDataUrl: '',
     dob: '',
     bloodGroup: '',
@@ -278,17 +282,38 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     [classes, canManageAllClasses, authUser.assignedClass]
   );
 
-  // Active hostel allocations lookup (single source of truth for School vs Hostel tag)
-  const { activeHostelIds, hostelRoomByStudentId } = useMemo(() => {
+  // Active hostel allocations + saved studentType lookup (single source of truth for School vs Hostel tag)
+  const { activeHostelIds, hostelRoomByStudentId, activeAllocationByStudentId } = useMemo(() => {
     const ids = new Set<string>();
     const rooms = new Map<string, string>();
+    const allocs = new Map<string, NonNullable<HostelModuleData['allocations']>[number]>();
     for (const a of hostel?.allocations || []) {
       if (a.status === 'Active' && a.studentId) {
         ids.add(a.studentId);
+        allocs.set(a.studentId, a);
         if (a.roomNo) rooms.set(a.studentId, a.roomNo);
       }
     }
-    return { activeHostelIds: ids, hostelRoomByStudentId: rooms };
+    for (const s of students) {
+      if (s.studentType === 'Hostel') {
+        ids.add(s.id);
+      }
+    }
+    return {
+      activeHostelIds: ids,
+      hostelRoomByStudentId: rooms,
+      activeAllocationByStudentId: allocs,
+    };
+  }, [hostel?.allocations, students]);
+
+  const hostelRoomOccupancy = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of hostel?.allocations || []) {
+      if (a.status === 'Active' && a.roomId) {
+        counts.set(a.roomId, (counts.get(a.roomId) ?? 0) + 1);
+      }
+    }
+    return counts;
   }, [hostel?.allocations]);
 
   const studentTypeCounts = useMemo(() => {
@@ -564,6 +589,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       session: settings.defaultSession || '2026-27',
       admissionDate: todayIsoDate(),
       status: 'Active',
+      studentType: studentTypeFilter === 'Hostel' ? 'Hostel' : 'School',
+      hostelRoomId: '',
+      hostelBedNo: 'Bed 1',
+      hostelMonthlyFee: '',
       photoDataUrl: '',
       dob: '',
       bloodGroup: '',
@@ -578,6 +607,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setEditingId(s.id);
     setFormError(null);
     setStudentPhotoError(null);
+    const activeAlloc = activeAllocationByStudentId.get(s.id);
+    const isHostel = Boolean(activeAlloc) || s.studentType === 'Hostel';
     setForm({
       name: s.name,
       className: canManageAllClasses ? s.className : authUser.assignedClass,
@@ -591,6 +622,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       session: s.session,
       admissionDate: s.admissionDate || parseDateLikeToIso(s.createdAt) || todayIsoDate(),
       status: s.status,
+      studentType: isHostel ? 'Hostel' : 'School',
+      hostelRoomId: activeAlloc?.roomId || '',
+      hostelBedNo: activeAlloc?.bedNo || 'Bed 1',
+      hostelMonthlyFee:
+        activeAlloc?.monthlyHostelFee !== undefined ? String(activeAlloc.monthlyHostelFee) : '',
       photoDataUrl: s.photoDataUrl || '',
       dob: s.dob || '',
       bloodGroup: s.bloodGroup || '',
@@ -622,7 +658,38 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setSaving(true);
     setFormError(null);
     try {
-      await onSaveStudent(editingId, form);
+      const payload: SaveStudentPayload = {
+        name: form.name,
+        className: form.className,
+        section: form.section,
+        rollNo: form.rollNo,
+        admissionNo: form.admissionNo,
+        fatherName: form.fatherName,
+        motherName: form.motherName,
+        phone: form.phone,
+        gender: form.gender,
+        session: form.session,
+        admissionDate: form.admissionDate,
+        status: form.status,
+        studentType: form.studentType,
+        photoDataUrl: form.photoDataUrl,
+        dob: form.dob,
+        bloodGroup: form.bloodGroup,
+        address: form.address,
+      };
+      if (form.studentType === 'Hostel' && form.hostelRoomId) {
+        payload.hostelRoomId = form.hostelRoomId;
+        payload.hostelBedNo = form.hostelBedNo.trim() || 'Bed 1';
+        if (form.hostelMonthlyFee.trim() !== '') {
+          payload.hostelMonthlyFee = Math.max(0, Math.round(Number(form.hostelMonthlyFee) || 0));
+        }
+      }
+      await onSaveStudent(editingId, payload);
+      setActionNotice(
+        editingId
+          ? `Updated "${form.name}" (${form.studentType}).`
+          : `Added "${form.name}" as ${form.studentType} student.`
+      );
       setShowForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to save student.');
@@ -1379,6 +1446,137 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               />
             </div>
           </div>
+
+          {/* Student Category: School vs Hostel */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-[#0f1b33]">
+                  Student Type (School / Hostel) *
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Choose whether this student is a Day Scholar (School) or Residential (Hostel).
+                </p>
+              </div>
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      studentType: 'School',
+                    }))
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                    form.studentType === 'School'
+                      ? 'bg-[#0b245b] text-white shadow-2xs'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  School
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      studentType: 'Hostel',
+                    }))
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                    form.studentType === 'Hostel'
+                      ? 'bg-amber-500 text-[#0b245b] shadow-2xs'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  Hostel
+                </button>
+              </div>
+            </div>
+
+            {form.studentType === 'Hostel' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/80">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Hostel Room (Optional)
+                  </label>
+                  <select
+                    value={form.hostelRoomId}
+                    onChange={(e) => {
+                      const roomId = e.target.value;
+                      const pickedRoom = (hostel?.rooms || []).find((r) => r.id === roomId);
+                      setForm((prev) => ({
+                        ...prev,
+                        hostelRoomId: roomId,
+                        hostelMonthlyFee: pickedRoom
+                          ? String(pickedRoom.monthlyFee)
+                          : prev.hostelMonthlyFee,
+                      }));
+                    }}
+                    className="w-full h-9 px-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0b245b]"
+                  >
+                    <option value="">Assign Room Later</option>
+                    {(hostel?.rooms || []).map((room) => {
+                      const occupied = hostelRoomOccupancy.get(room.id) ?? 0;
+                      const isCurrentRoom =
+                        editingId && activeAllocationByStudentId.get(editingId)?.roomId === room.id;
+                      const isFull = !isCurrentRoom && occupied >= room.totalBeds;
+                      return (
+                        <option key={room.id} value={room.id} disabled={isFull}>
+                          {room.wingBlock} · Room {room.roomNo} ({occupied}/{room.totalBeds} beds) — ₹
+                          {room.monthlyFee}/mo{isFull ? ' [FULL]' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Bed No. (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={30}
+                    placeholder="e.g. Bed 1"
+                    disabled={!form.hostelRoomId}
+                    value={form.hostelBedNo}
+                    onChange={(e) => setForm({ ...form, hostelBedNo: e.target.value })}
+                    className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg bg-white disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Monthly Hostel Fee (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Auto from room"
+                    disabled={!form.hostelRoomId}
+                    value={form.hostelMonthlyFee}
+                    onChange={(e) => setForm({ ...form, hostelMonthlyFee: e.target.value })}
+                    className="w-full h-9 px-3 text-sm border border-slate-200 rounded-lg bg-white disabled:bg-slate-100 font-mono-num"
+                  />
+                </div>
+                {!form.hostelRoomId && (
+                  <div className="sm:col-span-3 text-[11px] font-medium text-amber-800">
+                    Student will be saved in the <strong>Hostel</strong> list. You can allocate a specific room anytime from Edit Student or the Hostel module.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {editingId &&
+              form.studentType === 'School' &&
+              activeAllocationByStudentId.has(editingId) && (
+                <div className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Switching to <strong>School</strong> will vacate Room{' '}
+                  <strong>{activeAllocationByStudentId.get(editingId)?.roomNo}</strong> (all past hostel fee &amp; payment history will remain safe).
+                </div>
+              )}
+          </div>
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
@@ -1516,7 +1714,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                       isHostelStu
                                         ? roomNo
                                           ? `Hostel Student · Room ${roomNo}`
-                                          : 'Hostel Student'
+                                          : 'Hostel Student (Room pending allocation)'
                                         : 'School Student'
                                     }
                                     className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none border ${
@@ -1525,7 +1723,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                         : 'bg-blue-50 text-[#0b245b] border-blue-200'
                                     }`}
                                   >
-                                    {isHostelStu ? 'Hostel' : 'School'}
+                                    {isHostelStu ? (roomNo ? `Hostel · ${roomNo}` : 'Hostel') : 'School'}
                                   </span>
                                 );
                               })()}

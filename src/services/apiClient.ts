@@ -303,9 +303,19 @@ export interface ExtractedStudentDraft {
   gender: 'Male' | 'Female' | 'Other';
 }
 
+export type SaveStudentPayload = Omit<
+  StudentRecord,
+  'id' | 'ownerId' | 'createdAt' | 'updatedAt'
+> & {
+  studentType?: 'School' | 'Hostel';
+  hostelRoomId?: string;
+  hostelBedNo?: string;
+  hostelMonthlyFee?: number;
+};
+
 export function saveStudentApi(
   id: string | null,
-  data: Omit<StudentRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+  data: SaveStudentPayload
 ): Promise<{ student: StudentRecord }> {
   return apiRequest<{ student: StudentRecord }>('/api/students', {
     method: 'POST',

@@ -48,7 +48,7 @@ import {
   type SchoolFeeModuleData,
   type SchoolFeePaymentRecord,
 } from '../types/schoolFee';
-import { deleteStudentFeePaymentApi } from '../services/apiClient';
+import { deleteStudentFeePaymentApi, type SaveStudentPayload } from '../services/apiClient';
 import {
   collectHostelPaymentApi,
   fetchStudentCompleteFeeSummaryApi,
@@ -115,7 +115,7 @@ interface FeePortalWorkspaceProps {
   onRefreshData: () => Promise<void>;
   onSaveStudent: (
     id: string | null,
-    data: Omit<StudentRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+    data: SaveStudentPayload
   ) => Promise<void>;
   onDeleteStudent: (id: string) => Promise<void>;
   onBulkDeleteStudents: (payload: {

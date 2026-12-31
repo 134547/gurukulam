@@ -128,6 +128,7 @@ import {
   saveApprovalRules,
   saveStaffAccount,
   setStudentAdmissionDate,
+  setStudentType,
   type StoredStaffAccount,
   toPublicStaffAccount,
   updateApprovalRequest,
@@ -1157,6 +1158,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           return { next: { ...cur, allocations }, result: alloc };
         });
         await mirrorHostelAllocationToSql(alloc);
+        await setStudentType(student.id, status === 'Active' ? 'Hostel' : 'School').catch(() => {});
         await appendActivityLog(
           actor.name,
           status === 'Vacated' ? 'Vacated Hostel Student' : 'Allocated Hostel Room',
@@ -1934,6 +1936,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         });
 
         await mirrorHostelAllocationToSql(allocation);
+        await setStudentType(student.id, 'Hostel').catch(() => {});
         await appendActivityLog(
           actor.name,
           'Admitted Hostel Student',
@@ -2009,6 +2012,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           return;
         }
         await mirrorHostelAllocationToSql(result.allocation);
+        await setStudentType(result.allocation.studentId, 'School').catch(() => {});
         await appendActivityLog(
           actor.name,
           'Recorded Hostel Leaving',
@@ -6101,6 +6105,11 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
       }
       const adminRemarks = sanitizeStr(String(b.adminRemarks || ''), 300);
       const requestedAdmissionDate = sanitizeStr(String(b.admissionDate || ''), 20);
+      const requestedAdmissionType: OnlineAdmissionType | undefined =
+        b.admissionType === 'Hostel + School' || b.admissionType === 'School Only'
+          ? b.admissionType
+          : undefined;
+      const requestedRoomId = sanitizeStr(String(b.roomId || ''), 80);
 
       const admData = await getOnlineAdmissionData();
       const target = admData.applications.find((a) => a.id === id);
@@ -6109,11 +6118,30 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         return;
       }
 
+      const finalAdmissionType: OnlineAdmissionType = requestedAdmissionType || target.admissionType;
       const nextStatus: OnlineAdmissionStatus =
         action === 'approve' ? 'Approved' : action === 'reject' ? 'Rejected' : 'Pending';
       const resolvedAdmDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedAdmissionDate)
         ? requestedAdmissionDate
         : target.admissionDate || getIstTodayIso();
+
+      if (action === 'approve' && finalAdmissionType === 'Hostel + School' && requestedRoomId) {
+        const curHostel = await getHostelData();
+        const targetRoom = curHostel.rooms.find((r) => r.id === requestedRoomId);
+        if (!targetRoom) {
+          res.status(400).json({ error: 'Selected Hostel Room was not found.' });
+          return;
+        }
+        const occupied = curHostel.allocations.filter(
+          (a) => a.roomId === targetRoom.id && a.status === 'Active'
+        ).length;
+        if (occupied >= targetRoom.totalBeds) {
+          res.status(400).json({
+            error: `Room ${targetRoom.roomNo} is already full (${targetRoom.totalBeds}/${targetRoom.totalBeds} beds).`,
+          });
+          return;
+        }
+      }
 
       let enrolledStudentId = target.enrolledStudentId;
       let enrolledAdmissionNo = target.enrolledAdmissionNo;
@@ -6130,6 +6158,8 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         }, 0);
         const newStudentId = makeSafeId('stu');
         const admissionNo = target.regNo;
+        const resolvedStudentType: 'School' | 'Hostel' =
+          finalAdmissionType === 'Hostel + School' ? 'Hostel' : 'School';
 
         const studentRecord: StudentRecord = {
           id: newStudentId,
@@ -6145,6 +6175,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
           gender: target.gender,
           session: target.session || admData.config.sessionLabel || '2026-27',
           status: 'Active',
+          studentType: resolvedStudentType,
           admissionDate: resolvedAdmDate,
           photoDataUrl: target.studentPhotoDataUrl || '',
           createdAt: nowLabel(),
@@ -6153,6 +6184,44 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
 
         await upsertStudent(studentRecord);
         await setStudentAdmissionDate(newStudentId, resolvedAdmDate).catch(() => {});
+        await setStudentType(newStudentId, resolvedStudentType).catch(() => {});
+
+        if (resolvedStudentType === 'Hostel' && requestedRoomId) {
+          let createdAlloc: HostelAllocation | null = null;
+          await mutateHostelData((cur) => {
+            const room = cur.rooms.find((r) => r.id === requestedRoomId);
+            if (!room) return { next: cur, result: null };
+            const alloc: HostelAllocation = {
+              id: makeSafeId('hal'),
+              studentId: newStudentId,
+              studentName: studentRecord.name,
+              className: studentRecord.className,
+              section: studentRecord.section,
+              rollNo: studentRecord.rollNo,
+              roomId: room.id,
+              wingBlock: room.wingBlock,
+              roomNo: room.roomNo,
+              bedNo: 'Bed 1',
+              monthlyHostelFee: target.feeSnapshot?.hostelMonthlyFee || room.monthlyFee,
+              admittedOn: resolvedAdmDate,
+              guardianPhone: studentRecord.phone || '',
+              status: 'Active',
+              notes: `Auto-allocated on Online Admission approval (${target.regNo})`,
+              updatedBy: actor.name,
+              updatedAt: nowLabel(),
+            };
+            const allocations = [alloc, ...cur.allocations];
+            const synced = syncHostelBillingEngine({ ...cur, allocations }, getIstTodayIso(), actor.name);
+            createdAlloc = alloc;
+            return {
+              next: { ...cur, allocations, installments: synced.installments },
+              result: alloc,
+            };
+          });
+          if (createdAlloc) {
+            await mirrorHostelAllocationToSql(createdAlloc).catch(() => {});
+          }
+        }
 
         if (target.studentPhotoDataUrl) {
           await mutateIdCardData((curCards) => {
@@ -6185,6 +6254,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         const prev = cur.applications[idx];
         const nextRec: OnlineAdmissionRecord = {
           ...prev,
+          admissionType: finalAdmissionType,
           status: nextStatus,
           admissionDate: resolvedAdmDate,
           adminRemarks: adminRemarks || prev.adminRemarks,
@@ -6205,7 +6275,7 @@ export function registerErpRoutes(app: Express, deps: ErpRoutesDeps): void {
         actor.name,
         `${nextStatus} Online Admission`,
         'Online Admissions',
-        `${updatedRecord.studentName} (${updatedRecord.regNo}) — ${nextStatus}${
+        `${updatedRecord.studentName} (${updatedRecord.regNo}) — ${nextStatus} (${updatedRecord.admissionType})${
           enrolledAdmissionNo ? ` • Enrolled Adm#: ${enrolledAdmissionNo}` : ''
         }`
       );

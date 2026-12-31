@@ -90,6 +90,7 @@ const PATHS = {
   homework: `${ERP_PREFIX}/homework.json`,
   timetable: `${ERP_PREFIX}/timetable.json`,
   studentAdmissionDates: `${ERP_PREFIX}/student-admission-dates.json`,
+  studentTypes: `${ERP_PREFIX}/student-types.json`,
   smsDispatchLogs: `${ERP_PREFIX}/sms-dispatch-logs.json`,
   smsWebhookEvents: `${ERP_PREFIX}/sms-webhook-events.json`,
   academicCalendars: `${ERP_PREFIX}/academic-calendars.json`,
@@ -1087,6 +1088,61 @@ export async function deleteStudentAdmissionDate(studentId: string): Promise<voi
     if (!(studentId in map)) return;
     delete map[studentId];
     await writeJsonToStorage(PATHS.studentAdmissionDates, map);
+  });
+}
+
+// ---------- STUDENT TYPES (SCHOOL VS HOSTEL SIDE MAP — ZERO MIGRATION) ----------
+
+export async function getStudentTypeMap(): Promise<Record<string, 'School' | 'Hostel'>> {
+  const raw = await readJsonFromStorage<Record<string, string>>(PATHS.studentTypes, {});
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: Record<string, 'School' | 'Hostel'> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === 'Hostel' || v === 'School') {
+      clean[k] = v;
+    }
+  }
+  return clean;
+}
+
+export async function setStudentType(
+  studentId: string,
+  studentType: 'School' | 'Hostel'
+): Promise<void> {
+  if (!studentId || (studentType !== 'School' && studentType !== 'Hostel')) return;
+  await enqueueWrite('studentTypes', async () => {
+    const map = await getStudentTypeMap();
+    if (map[studentId] === studentType) return;
+    map[studentId] = studentType;
+    await writeJsonToStorage(PATHS.studentTypes, map);
+  });
+}
+
+export async function deleteStudentType(studentId: string): Promise<void> {
+  if (!studentId) return;
+  await enqueueWrite('studentTypes', async () => {
+    const map = await getStudentTypeMap();
+    if (!(studentId in map)) return;
+    delete map[studentId];
+    await writeJsonToStorage(PATHS.studentTypes, map);
+  });
+}
+
+export async function deleteBulkStudentTypes(studentIds: string[]): Promise<void> {
+  const ids = studentIds.filter(Boolean);
+  if (ids.length === 0) return;
+  await enqueueWrite('studentTypes', async () => {
+    const map = await getStudentTypeMap();
+    let changed = false;
+    for (const id of ids) {
+      if (id in map) {
+        delete map[id];
+        changed = true;
+      }
+    }
+    if (changed) {
+      await writeJsonToStorage(PATHS.studentTypes, map);
+    }
   });
 }
 

@@ -1678,6 +1678,7 @@ function SchoolPortalApp() {
               <OnlineAdmissionsAdminView
                 authUser={authUser}
                 isSuperAdmin={isSuperAdmin}
+                hostel={erp.hostel}
                 onRefreshData={refreshData}
               />
             )}

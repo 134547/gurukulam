@@ -152,6 +152,7 @@ export interface StudentRecord {
   gender: 'Male' | 'Female' | 'Other';
   session: string;
   status: 'Active' | 'Inactive';
+  studentType?: 'School' | 'Hostel';
   admissionDate?: string; // YYYY-MM-DD
   photoDataUrl?: string;
   dob?: string; // YYYY-MM-DD

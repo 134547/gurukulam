@@ -23,6 +23,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { AuthUser } from '../../types/school';
+import type { HostelModuleData } from '../../types/erp';
 import {
   computeAdmissionFeeBreakdown,
   DEFAULT_ONLINE_ADMISSION_CONFIG,
@@ -48,11 +49,13 @@ import { AdmissionFeeEditorModal } from './AdmissionFeeEditorModal';
 interface OnlineAdmissionsAdminViewProps {
   authUser: AuthUser;
   isSuperAdmin: boolean;
+  hostel?: HostelModuleData;
   onRefreshData?: () => Promise<void> | void;
 }
 
 export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps> = ({
   isSuperAdmin,
+  hostel,
   onRefreshData,
 }) => {
   const [config, setConfig] = useState<OnlineAdmissionConfig>(DEFAULT_ONLINE_ADMISSION_CONFIG);
@@ -90,6 +93,8 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
   } | null>(null);
   const [reviewDate, setReviewDate] = useState('');
   const [reviewRemarks, setReviewRemarks] = useState('');
+  const [reviewAdmissionType, setReviewAdmissionType] = useState<OnlineAdmissionType>('School Only');
+  const [reviewRoomId, setReviewRoomId] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<OnlineAdmissionRecord | null>(null);
@@ -208,6 +213,8 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
     setReviewTarget({ app, action });
     setReviewDate(app.admissionDate || new Date().toISOString().slice(0, 10));
     setReviewRemarks(app.adminRemarks || '');
+    setReviewAdmissionType(app.admissionType || 'School Only');
+    setReviewRoomId('');
   };
 
   const handleConfirmReview = async (e: React.FormEvent) => {
@@ -221,13 +228,20 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
         action: reviewTarget.action,
         admissionDate: reviewDate,
         adminRemarks: reviewRemarks.trim(),
+        admissionType: reviewTarget.action === 'approve' ? reviewAdmissionType : undefined,
+        roomId:
+          reviewTarget.action === 'approve' &&
+          reviewAdmissionType === 'Hostel + School' &&
+          reviewRoomId
+            ? reviewRoomId
+            : undefined,
       });
       setApplications((prev) =>
         prev.map((item) => (item.id === res.application.id ? res.application : item))
       );
       setNotice(
         reviewTarget.action === 'approve'
-          ? `Approved ${res.application.studentName} (${res.application.regNo}) & enrolled in Students Directory!`
+          ? `Approved ${res.application.studentName} (${res.application.regNo}) as ${res.application.admissionType} & enrolled in Students Directory!`
           : `Rejected application ${res.application.regNo} (${res.application.studentName}).`
       );
       setReviewTarget(null);
@@ -1051,20 +1065,87 @@ export const OnlineAdmissionsAdminView: React.FC<OnlineAdmissionsAdminViewProps>
                 </div>
               </div>
               {reviewTarget.action === 'approve' && (
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Confirmed Date of Admission
-                  </label>
-                  <input
-                    type="date"
-                    value={reviewDate}
-                    onChange={(e) => setReviewDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
-                  />
-                  <p className="text-[11px] text-emerald-700 mt-1">
-                    Approving will automatically add this student to the Students Directory with
-                    Admission No. <strong>{reviewTarget.app.regNo}</strong>.
-                  </p>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Admission Category (School / Hostel) *
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-300 bg-slate-50 p-1">
+                      {(
+                        [
+                          { value: 'School Only', label: 'School Only' },
+                          { value: 'Hostel + School', label: 'Hostel + School' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = reviewAdmissionType === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => {
+                              setReviewAdmissionType(opt.value);
+                              if (opt.value === 'School Only') setReviewRoomId('');
+                            }}
+                            className={`rounded-lg py-1.5 text-[11px] font-extrabold cursor-pointer transition-colors ${
+                              active
+                                ? opt.value === 'Hostel + School'
+                                  ? 'bg-amber-500 text-[#0b245b]'
+                                  : 'bg-[#0b245b] text-white'
+                                : 'text-slate-700 hover:bg-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {reviewAdmissionType === 'Hostel + School' && (
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Assign Hostel Room (Optional)
+                      </label>
+                      <select
+                        value={reviewRoomId}
+                        onChange={(e) => setReviewRoomId(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                      >
+                        <option value="">Assign Room Later (Mark as Hostel)</option>
+                        {(hostel?.rooms || []).map((room) => {
+                          const occupied = (hostel?.allocations || []).filter(
+                            (a) => a.roomId === room.id && a.status === 'Active'
+                          ).length;
+                          const isFull = occupied >= room.totalBeds;
+                          return (
+                            <option key={room.id} value={room.id} disabled={isFull}>
+                              {room.wingBlock} · Room {room.roomNo} ({occupied}/{room.totalBeds} beds) — ₹
+                              {room.monthlyFee}/mo{isFull ? ' [FULL]' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Confirmed Date of Admission
+                    </label>
+                    <input
+                      type="date"
+                      value={reviewDate}
+                      onChange={(e) => setReviewDate(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                    />
+                    <p className="text-[11px] text-emerald-700 mt-1">
+                      Approving will automatically add this student to the Students Directory under{' '}
+                      <strong>
+                        {reviewAdmissionType === 'Hostel + School' ? 'Hostel' : 'School'}
+                      </strong>{' '}
+                      with Admission No. <strong>{reviewTarget.app.regNo}</strong>.
+                    </p>
+                  </div>
                 </div>
               )}
               <div>

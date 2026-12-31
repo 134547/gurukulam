@@ -129,27 +129,35 @@ import {
   verifyPasswordHash,
 } from '../db/schoolRepo.ts';
 import { isSupabaseConfigured, SupabaseConfigError } from '../db/supabaseClient.ts';
-import type { PermissionKey } from '../types/erp.ts';
+import type { HostelAllocation, PermissionKey } from '../types/erp.ts';
 import {
   ALL_PERMISSION_KEYS,
   hasUserPermission,
   isSuperDesignation,
 } from '../types/erp.ts';
+import { syncHostelBillingEngine } from '../types/hostelFee.ts';
 import {
   appendLoginHistory,
+  deleteBulkStudentTypes,
   deleteStudentAdmissionDate,
+  deleteStudentType,
   ensureFeeControllerAccount,
   getFeeControllerUsername,
+  getHostelData,
   getOnlineAdmissionData,
   getStaffById,
   getStaffByUsername,
   getStudentAdmissionDateMap,
+  getStudentTypeMap,
   listStoredStaffAccounts,
   loadErpBootstrap,
+  mirrorHostelAllocationToSql,
+  mutateHostelData,
   mutateIdCardData,
   resolveEffectivePermissionsForStaff,
   setBulkStudentAdmissionDates,
   setStudentAdmissionDate,
+  setStudentType,
   updateStaffLastLogin,
   updateStaffPasswordHash,
   updateStaffProfilePhoto,
@@ -1636,6 +1644,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
       allSyllabusList,
       erpPayload,
       admissionDateMap,
+      studentTypeMap,
     ] = await Promise.all([
       getSettings(),
       listClasses(),
@@ -1660,6 +1669,7 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
         userId: user.id,
       }),
       getStudentAdmissionDateMap(),
+      getStudentTypeMap(),
     ]);
 
     const rawPortalSettings = await getPortalSettings(settings);
@@ -1691,6 +1701,11 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
         hostelProfilePhotos.set(prof.studentId, prof.photoDataUrl.trim());
       }
     }
+    const activeHostelStudentSet = new Set<string>(
+      (erpPayload.hostel?.allocations || [])
+        .filter((a) => a.status === 'Active' && a.studentId)
+        .map((a) => a.studentId)
+    );
     const idCardProfiles = erpPayload.idCards?.profiles || {};
     const hydratedStudents = allStudents.map((s) => {
       const cardProf = idCardProfiles[`student:${s.id}`];
@@ -1699,8 +1714,13 @@ app.get('/api/school/bootstrap', requireAuth, async (req: AuthedRequest, res) =>
         (cardProf?.photoDataUrl && cardProf.photoDataUrl.trim()) ||
         hostelProfilePhotos.get(s.id) ||
         undefined;
+      const resolvedType: 'School' | 'Hostel' =
+        studentTypeMap[s.id] === 'Hostel' || activeHostelStudentSet.has(s.id)
+          ? 'Hostel'
+          : 'School';
       return {
         ...s,
+        studentType: resolvedType,
         photoDataUrl: resolvedPhoto,
         dob: cardProf?.dob || s.dob || undefined,
         bloodGroup: cardProf?.bloodGroup || s.bloodGroup || undefined,
@@ -2130,11 +2150,124 @@ app.post('/api/students', requireAuth, async (req: AuthedRequest, res) => {
         ? (await getStudentAdmissionDateMap())[id] || parseDateLikeToIso(prev?.createdAt) || getIstTodayIso()
         : getIstTodayIso();
 
+    const requestedStudentType: 'School' | 'Hostel' | undefined =
+      data.studentType === 'Hostel' || data.studentType === 'School'
+        ? data.studentType
+        : undefined;
+    const requestedHostelRoomId = sanitizeStr(String(data.hostelRoomId || ''), 80);
+    const requestedHostelBedNo = sanitizeStr(String(data.hostelBedNo || 'Bed 1'), 30) || 'Bed 1';
+    const requestedHostelMonthlyFee =
+      data.hostelMonthlyFee !== undefined && data.hostelMonthlyFee !== '' && Number(data.hostelMonthlyFee) >= 0
+        ? Math.round(Number(data.hostelMonthlyFee) || 0)
+        : undefined;
+
+    if (requestedStudentType === 'Hostel' && requestedHostelRoomId) {
+      const curHostel = await getHostelData();
+      const targetRoom = curHostel.rooms.find((r) => r.id === requestedHostelRoomId);
+      if (!targetRoom) {
+        res.status(400).json({ error: 'Selected Hostel Room was not found.' });
+        return;
+      }
+      const occupied = curHostel.allocations.filter(
+        (a) => a.roomId === targetRoom.id && a.status === 'Active' && a.studentId !== id
+      ).length;
+      if (occupied >= targetRoom.totalBeds) {
+        res.status(400).json({
+          error: `Room ${targetRoom.roomNo} is already full (${targetRoom.totalBeds}/${targetRoom.totalBeds} beds).`,
+        });
+        return;
+      }
+    }
+
     const saved = await upsertStudent(record);
     if (photoExplicitlyCleared && isTursoConfigured()) {
       await setStudentPhotoUrlInTurso(saved.id, '');
     }
     await setStudentAdmissionDate(saved.id, resolvedAdmissionDate);
+
+    let resolvedStudentType: 'School' | 'Hostel' | undefined = requestedStudentType;
+    if (requestedStudentType) {
+      await setStudentType(saved.id, requestedStudentType);
+      const todayIso = getIstTodayIso();
+      if (requestedStudentType === 'Hostel' && requestedHostelRoomId) {
+        let savedAlloc: HostelAllocation | null = null;
+        await mutateHostelData((cur) => {
+          const room = cur.rooms.find((r) => r.id === requestedHostelRoomId);
+          if (!room) return { next: cur, result: null };
+          const existingIdx = cur.allocations.findIndex(
+            (a) => a.studentId === saved.id && a.status === 'Active'
+          );
+          const existing = existingIdx >= 0 ? cur.allocations[existingIdx] : undefined;
+          const alloc: HostelAllocation = {
+            id: existing?.id || makeSafeId('hal'),
+            studentId: saved.id,
+            studentName: saved.name,
+            className: saved.className,
+            section: saved.section,
+            rollNo: saved.rollNo,
+            roomId: room.id,
+            wingBlock: room.wingBlock,
+            roomNo: room.roomNo,
+            bedNo: requestedHostelBedNo || existing?.bedNo || 'Bed 1',
+            monthlyHostelFee:
+              requestedHostelMonthlyFee !== undefined
+                ? requestedHostelMonthlyFee
+                : existing?.monthlyHostelFee ?? room.monthlyFee,
+            admittedOn: existing?.admittedOn || resolvedAdmissionDate || todayIso,
+            guardianPhone: saved.phone || existing?.guardianPhone || '',
+            status: 'Active',
+            notes: existing?.notes || 'Updated via Students Directory',
+            updatedBy: user.name,
+            updatedAt: nowLabel(),
+          };
+          const allocations = [...cur.allocations];
+          if (existingIdx >= 0) allocations[existingIdx] = alloc;
+          else allocations.unshift(alloc);
+          const synced = syncHostelBillingEngine({ ...cur, allocations }, todayIso, user.name);
+          savedAlloc = alloc;
+          return {
+            next: { ...cur, allocations, installments: synced.installments },
+            result: alloc,
+          };
+        });
+        if (savedAlloc) {
+          await mirrorHostelAllocationToSql(savedAlloc).catch(() => {});
+        }
+      } else if (requestedStudentType === 'School') {
+        const vacatedAllocs: HostelAllocation[] = [];
+        await mutateHostelData((cur) => {
+          let changed = false;
+          const allocations = cur.allocations.map((a) => {
+            if (a.studentId === saved.id && a.status === 'Active') {
+              changed = true;
+              const updated: HostelAllocation = {
+                ...a,
+                status: 'Vacated',
+                vacatedOn: todayIso,
+                leavingReason: 'Switched to School (Day Scholar) via Students Directory',
+                updatedBy: user.name,
+                updatedAt: nowLabel(),
+              };
+              vacatedAllocs.push(updated);
+              return updated;
+            }
+            return a;
+          });
+          if (!changed) return { next: cur, result: null };
+          const synced = syncHostelBillingEngine({ ...cur, allocations }, todayIso, user.name);
+          return {
+            next: { ...cur, allocations, installments: synced.installments },
+            result: allocations,
+          };
+        });
+        for (const v of vacatedAllocs) {
+          await mirrorHostelAllocationToSql(v).catch(() => {});
+        }
+      }
+    } else {
+      const existingTypes = await getStudentTypeMap();
+      resolvedStudentType = existingTypes[saved.id];
+    }
 
     // Sync profile photo & extra fields with ID Cards profile store (non-destructive)
     if (
@@ -2169,11 +2302,14 @@ app.post('/api/students', requireAuth, async (req: AuthedRequest, res) => {
       user.name,
       existingId ? 'Updated Student' : 'Added Student',
       'Students',
-      `${existingId ? 'Updated' : 'Enrolled'} ${saved.name} (${saved.className})`
+      `${existingId ? 'Updated' : 'Enrolled'} ${saved.name} (${saved.className})${
+        resolvedStudentType ? ` [${resolvedStudentType}]` : ''
+      }`
     );
     res.json({
       student: {
         ...saved,
+        studentType: resolvedStudentType || 'School',
         photoDataUrl: photoExplicitlyCleared ? '' : photoDataUrl,
         dob: record.dob,
         bloodGroup: record.bloodGroup,
@@ -2389,6 +2525,37 @@ app.post('/api/students/bulk-delete', requireAuth, async (req: AuthedRequest, re
         ? user.assignedClass
         : undefined;
     const deletedCount = await deleteStudentsByIds(cleanIds, allowedClass);
+    await deleteBulkStudentTypes(cleanIds).catch(() => {});
+    if (cleanIds.length > 0) {
+      const idSet = new Set(cleanIds);
+      const vacatedAllocs: HostelAllocation[] = [];
+      const todayIso = getIstTodayIso();
+      await mutateHostelData((cur) => {
+        let changed = false;
+        const allocations = cur.allocations.map((a) => {
+          if (idSet.has(a.studentId) && a.status === 'Active') {
+            changed = true;
+            const upd: HostelAllocation = {
+              ...a,
+              status: 'Vacated',
+              vacatedOn: todayIso,
+              leavingReason: 'Student deleted from directory',
+              updatedBy: user.name,
+              updatedAt: nowLabel(),
+            };
+            vacatedAllocs.push(upd);
+            return upd;
+          }
+          return a;
+        });
+        if (!changed) return { next: cur, result: null };
+        const synced = syncHostelBillingEngine({ ...cur, allocations }, todayIso, user.name);
+        return { next: { ...cur, allocations, installments: synced.installments }, result: allocations };
+      }).catch(() => {});
+      for (const v of vacatedAllocs) {
+        await mirrorHostelAllocationToSql(v).catch(() => {});
+      }
+    }
     await appendActivityLog(
       user.name,
       'Bulk Deleted Students',
@@ -2416,6 +2583,34 @@ app.delete('/api/students/:id', requireAuth, async (req: AuthedRequest, res) => 
     }
     await deleteStudentById(id);
     await deleteStudentAdmissionDate(id);
+    await deleteStudentType(id).catch(() => {});
+    const vacatedAllocs: HostelAllocation[] = [];
+    const todayIso = getIstTodayIso();
+    await mutateHostelData((cur) => {
+      let changed = false;
+      const allocations = cur.allocations.map((a) => {
+        if (a.studentId === id && a.status === 'Active') {
+          changed = true;
+          const upd: HostelAllocation = {
+            ...a,
+            status: 'Vacated',
+            vacatedOn: todayIso,
+            leavingReason: 'Student deleted from directory',
+            updatedBy: user.name,
+            updatedAt: nowLabel(),
+          };
+          vacatedAllocs.push(upd);
+          return upd;
+        }
+        return a;
+      });
+      if (!changed) return { next: cur, result: null };
+      const synced = syncHostelBillingEngine({ ...cur, allocations }, todayIso, user.name);
+      return { next: { ...cur, allocations, installments: synced.installments }, result: allocations };
+    }).catch(() => {});
+    for (const v of vacatedAllocs) {
+      await mirrorHostelAllocationToSql(v).catch(() => {});
+    }
     await appendActivityLog(
       user.name,
       'Deleted Student',

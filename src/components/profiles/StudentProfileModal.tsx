@@ -159,6 +159,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const activeHostel = hostel?.allocations.find(
     (a) => a.studentId === student.id && a.status === 'Active'
   );
+  const isHostelStudent = Boolean(activeHostel) || student.studentType === 'Hostel';
   const hostelFeeRec = hostel?.fees.find((f) => f.studentId === student.id);
   const hostelVisitorsCount =
     hostel?.visitors.filter((v) => v.studentId === student.id).length || 0;
@@ -275,6 +276,19 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   }`}
                 >
                   {student.status}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    isHostelStudent
+                      ? 'bg-[#e5a91f] text-[#0b245b]'
+                      : 'bg-sky-200/95 text-[#0b245b]'
+                  }`}
+                >
+                  {isHostelStudent
+                    ? activeHostel?.roomNo
+                      ? `Hostel · Room ${activeHostel.roomNo}`
+                      : 'Hostel'
+                    : 'School'}
                 </span>
                 {student.admissionNo && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono-num font-bold bg-white/15 text-white">
@@ -573,9 +587,13 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                       {hostelVisitorsCount} visits · {hostelLeavesCount} leaves
                     </div>
                   </>
+                ) : isHostelStudent ? (
+                  <div className="text-[11px] font-semibold text-amber-800">
+                    Hostel Student (Room not allocated yet — assign room from Edit or Hostel module)
+                  </div>
                 ) : (
                   <div className="text-[11px] font-medium text-slate-600">
-                    Day Scholar (Not currently allocated to a hostel room)
+                    School Student / Day Scholar (Not allocated to a hostel room)
                   </div>
                 )}
               </div>
