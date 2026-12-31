@@ -225,6 +225,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     (authUser.assignedClass === 'ALL' &&
       hasAnyPermission(authUser, ['manage_students', 'manage_fees', 'manage_hostel']));
   const [studentSubTab, setStudentSubTab] = useState<'directory' | 'upload'>('directory');
+  const [studentTypeFilter, setStudentTypeFilter] = useState<'ALL' | 'School' | 'Hostel'>('ALL');
   const [classFilter, setClassFilter] = useState(canManageAllClasses ? 'ALL' : authUser.assignedClass);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Active' | 'Inactive'>('ALL');
   const [sortBy, setSortBy] = useState<'class-roll' | 'name-asc' | 'roll-asc'>('class-roll');
@@ -276,6 +277,38 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     () => (canManageAllClasses ? getAllAvailableClasses(classes) : [authUser.assignedClass]),
     [classes, canManageAllClasses, authUser.assignedClass]
   );
+
+  // Active hostel allocations lookup (single source of truth for School vs Hostel tag)
+  const { activeHostelIds, hostelRoomByStudentId } = useMemo(() => {
+    const ids = new Set<string>();
+    const rooms = new Map<string, string>();
+    for (const a of hostel?.allocations || []) {
+      if (a.status === 'Active' && a.studentId) {
+        ids.add(a.studentId);
+        if (a.roomNo) rooms.set(a.studentId, a.roomNo);
+      }
+    }
+    return { activeHostelIds: ids, hostelRoomByStudentId: rooms };
+  }, [hostel?.allocations]);
+
+  const studentTypeCounts = useMemo(() => {
+    let all = 0;
+    let hostelCount = 0;
+    for (const s of students) {
+      if (
+        effectiveClassFilter !== 'ALL' &&
+        s.className.toLowerCase() !== effectiveClassFilter.toLowerCase()
+      ) {
+        continue;
+      }
+      if (statusFilter !== 'ALL' && s.status !== statusFilter) {
+        continue;
+      }
+      all += 1;
+      if (activeHostelIds.has(s.id)) hostelCount += 1;
+    }
+    return { all, school: all - hostelCount, hostel: hostelCount };
+  }, [students, effectiveClassFilter, statusFilter, activeHostelIds]);
 
   // Prune stale selections whenever students list changes
   useEffect(() => {
@@ -362,6 +395,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         if (statusFilter !== 'ALL' && s.status !== statusFilter) {
           return false;
         }
+        if (studentTypeFilter === 'Hostel' && !activeHostelIds.has(s.id)) {
+          return false;
+        }
+        if (studentTypeFilter === 'School' && activeHostelIds.has(s.id)) {
+          return false;
+        }
         if (
           effectiveClassFilter !== 'ALL' &&
           s.className.toLowerCase() !== effectiveClassFilter.toLowerCase()
@@ -394,7 +433,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         if (c !== 0) return c;
         return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true });
       });
-  }, [students, effectiveClassFilter, statusFilter, sortBy, search, showDuplicatesOnly, duplicateMap]);
+  }, [
+    students,
+    effectiveClassFilter,
+    statusFilter,
+    studentTypeFilter,
+    activeHostelIds,
+    sortBy,
+    search,
+    showDuplicatesOnly,
+    duplicateMap,
+  ]);
 
   const studentSummary = useMemo(() => {
     let activeCount = 0;
@@ -420,6 +469,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         : isSuperAdmin
           ? 'All Classes'
           : authUser.assignedClass;
+    if (studentTypeFilter !== 'ALL') {
+      scopeLabel = `${scopeLabel}_${studentTypeFilter}`;
+    }
 
     if (mode === 'selected') {
       targetList = filtered.filter((s) => selectedIds.has(s.id));
@@ -454,14 +506,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
-  const classCountMap = useMemo(() => {
+  const { classCountMap, allClassesTabTotal } = useMemo(() => {
     const map = new Map<string, number>();
+    let total = 0;
     for (const s of students) {
+      if (statusFilter !== 'ALL' && s.status !== statusFilter) continue;
+      if (studentTypeFilter === 'Hostel' && !activeHostelIds.has(s.id)) continue;
+      if (studentTypeFilter === 'School' && activeHostelIds.has(s.id)) continue;
       const key = s.className.trim().toLowerCase();
       map.set(key, (map.get(key) ?? 0) + 1);
+      total += 1;
     }
-    return map;
-  }, [students]);
+    return { classCountMap: map, allClassesTabTotal: total };
+  }, [students, statusFilter, studentTypeFilter, activeHostelIds]);
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((s) => selectedIds.has(s.id));
@@ -617,11 +674,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
-  const deleteAllScopeLabel = search.trim()
-    ? `${filtered.length} matching search results`
-    : effectiveClassFilter !== 'ALL'
-      ? `all ${filtered.length} students in ${effectiveClassFilter}`
-      : `all ${students.length} enrolled students across all classes`;
+  const deleteAllScopeLabel =
+    search.trim() || studentTypeFilter !== 'ALL'
+      ? `${filtered.length} matching ${studentTypeFilter !== 'ALL' ? `${studentTypeFilter} ` : ''}student${filtered.length === 1 ? '' : 's'}`
+      : effectiveClassFilter !== 'ALL'
+        ? `all ${filtered.length} students in ${effectiveClassFilter}`
+        : `all ${students.length} enrolled students across all classes`;
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -761,7 +819,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 {
                   id: 'delete-all',
                   label:
-                    effectiveClassFilter !== 'ALL' && !search.trim() && statusFilter === 'ALL'
+                    effectiveClassFilter !== 'ALL' &&
+                    !search.trim() &&
+                    statusFilter === 'ALL' &&
+                    studentTypeFilter === 'ALL'
                       ? `Delete All (${effectiveClassFilter})`
                       : 'Delete All Students',
                   icon: <Trash2 className="w-4 h-4 text-red-600" />,
@@ -773,7 +834,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       type: 'all',
                       count: filtered.length,
                       scopeLabel: deleteAllScopeLabel,
-                      filteredOnly: Boolean(search.trim() || statusFilter !== 'ALL'),
+                      filteredOnly: Boolean(
+                        search.trim() || statusFilter !== 'ALL' || studentTypeFilter !== 'ALL'
+                      ),
                     }),
                 },
               ]}
@@ -830,6 +893,59 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           )}
         </div>
 
+        {/* All / School / Hostel Section Tabs */}
+        {studentSubTab === 'directory' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="inline-flex items-center rounded-xl border border-stone-200 bg-[#eef1f6] p-1 gap-1 w-full sm:w-auto">
+              {(
+                [
+                  { id: 'ALL', label: 'All', count: studentTypeCounts.all },
+                  { id: 'School', label: 'School', count: studentTypeCounts.school },
+                  { id: 'Hostel', label: 'Hostel', count: studentTypeCounts.hostel },
+                ] as const
+              ).map((tab) => {
+                const active = studentTypeFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStudentTypeFilter(tab.id)}
+                    className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? tab.id === 'Hostel'
+                          ? 'bg-amber-500 text-[#0b245b] shadow-2xs'
+                          : 'bg-[#0b245b] text-white shadow-2xs'
+                        : 'text-stone-700 hover:text-[#0b245b] hover:bg-white/70'
+                    }`}
+                  >
+                    {tab.id === 'Hostel' && <Building2 className="w-3.5 h-3.5" />}
+                    {tab.id === 'School' && <GraduationCap className="w-3.5 h-3.5" />}
+                    <span>{tab.label}</span>
+                    <span
+                      className={`rounded-md px-1.5 py-0.2 text-[10px] font-black tabular-nums ${
+                        active
+                          ? tab.id === 'Hostel'
+                            ? 'bg-[#0b245b]/15 text-[#0b245b]'
+                            : 'bg-white/20 text-white'
+                          : 'bg-stone-200/80 text-stone-700'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="hidden md:inline text-[11px] font-semibold text-stone-500 tabular-nums">
+              {studentTypeFilter === 'ALL'
+                ? `${studentTypeCounts.school} School · ${studentTypeCounts.hostel} Hostel`
+                : studentTypeFilter === 'Hostel'
+                  ? `Showing Hostel students (${studentTypeCounts.hostel})`
+                  : `Showing School students (${studentTypeCounts.school})`}
+            </span>
+          </div>
+        )}
+
         {/* Filter & Sort Controls Row */}
         {studentSubTab === 'directory' && (
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 pt-0.5">
@@ -853,7 +969,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     aria-label="Filter by Class"
                     className="h-9 px-3 sm:px-3.5 text-xs sm:text-sm bg-white border border-stone-200 rounded-full font-semibold text-[#0f1b33] focus:outline-none focus:border-[#0b245b] min-w-0"
                   >
-                    <option value="ALL">All Classes ({students.length})</option>
+                    <option value="ALL">All Classes ({allClassesTabTotal})</option>
                     {classOptions.map((c) => {
                       const count = classCountMap.get(c.trim().toLowerCase()) ?? 0;
                       return (
@@ -899,14 +1015,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     type: 'all',
                     count: filtered.length,
                     scopeLabel: deleteAllScopeLabel,
-                    filteredOnly: Boolean(search.trim() || statusFilter !== 'ALL'),
+                    filteredOnly: Boolean(
+                      search.trim() || statusFilter !== 'ALL' || studentTypeFilter !== 'ALL'
+                    ),
                   })
                 }
                 className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 cursor-pointer whitespace-nowrap"
                 title="Delete All Students"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                {effectiveClassFilter !== 'ALL' && !search.trim() && statusFilter === 'ALL'
+                {effectiveClassFilter !== 'ALL' &&
+                !search.trim() &&
+                statusFilter === 'ALL' &&
+                studentTypeFilter === 'ALL'
                   ? `Delete All (${effectiveClassFilter})`
                   : 'Delete All'}
               </button>
@@ -1386,6 +1507,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                   {s.name}
                                 </span>
                               </button>
+                              {(() => {
+                                const isHostelStu = activeHostelIds.has(s.id);
+                                const roomNo = hostelRoomByStudentId.get(s.id);
+                                return (
+                                  <span
+                                    title={
+                                      isHostelStu
+                                        ? roomNo
+                                          ? `Hostel Student · Room ${roomNo}`
+                                          : 'Hostel Student'
+                                        : 'School Student'
+                                    }
+                                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none border ${
+                                      isHostelStu
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-blue-50 text-[#0b245b] border-blue-200'
+                                    }`}
+                                  >
+                                    {isHostelStu ? 'Hostel' : 'School'}
+                                  </span>
+                                );
+                              })()}
                               {dupInfo && (
                                 <span
                                   title={`${dupInfo.reason} (${dupInfo.count} times)`}

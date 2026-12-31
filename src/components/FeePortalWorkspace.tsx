@@ -2122,6 +2122,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                 results={results}
                 classes={classes}
                 settings={settings}
+                hostel={hostel}
                 studentFees={studentFees}
                 hideResultActions={true}
                 onSaveStudent={onSaveStudent}
