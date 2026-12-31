@@ -4,6 +4,7 @@ import {
   Check,
   KeyRound,
   Loader2,
+  LogOut,
   ShieldCheck,
   Trash2,
   Upload,
@@ -21,6 +22,7 @@ interface ProfileViewProps {
   user: AuthUser;
   teachers?: TeacherRecord[];
   onUpdateUserPhoto: (photoDataUrl: string) => void;
+  onSignOut?: () => void;
 }
 
 const MAX_RAW_FILE_BYTES = 10 * 1024 * 1024;
@@ -88,6 +90,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
   teachers = [],
   onUpdateUserPhoto,
+  onSignOut,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -281,17 +284,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-extrabold text-slate-900">{displayName}</h2>
-              <span
-                className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
-                  user.role === 'super_admin'
-                    ? 'bg-amber-100 text-amber-900'
-                    : 'bg-blue-100 text-[#0b245b]'
-                }`}
-              >
-                {user.role === 'super_admin' ? 'Super Admin' : 'Class Admin'}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-extrabold text-slate-900">{displayName}</h2>
+                <span
+                  className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
+                    user.role === 'super_admin'
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-blue-100 text-[#0b245b]'
+                  }`}
+                >
+                  {user.role === 'super_admin' ? 'Super Admin' : 'Class Admin'}
+                </span>
+              </div>
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-600 hover:text-white text-red-700 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign Out
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 mt-2.5">

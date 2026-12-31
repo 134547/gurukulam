@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
+  ChevronUp,
   ClipboardCheck,
   ClipboardList,
   Crown,
@@ -471,7 +472,20 @@ function SchoolPortalApp() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [settingsInitialModule, setSettingsInitialModule] = useState<SettingsModuleKey | null>(null);
   const [sibaqMenuOpen, setSibaqMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [logoErr, setLogoErr] = useState(false);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [profileMenuOpen]);
 
   const handleNavigate = useCallback((tab: NavTab) => {
     if (tab === 'staff') {
@@ -993,48 +1007,79 @@ function SchoolPortalApp() {
             </nav>
           </div>
 
-          {/* Logged-in User, Install App & Sign Out Footer */}
+          {/* Logged-in User Profile Menu (Profile + Sign Out) & Install App Footer */}
           <div className="p-3 border-t border-white/15 space-y-2 bg-[#071940]/75">
-            <button
-              type="button"
-              onClick={() => handleSelectTab('profile')}
-              className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl transition-colors text-left cursor-pointer ${
-                activeTab === 'profile'
-                  ? 'bg-white/15 ring-1 ring-[#e5a91f]'
-                  : 'hover:bg-white/10'
-              }`}
-              title="Open Profile"
-            >
-              <div className="w-9 h-9 rounded-full border-2 border-[#e5a91f] bg-[#0b245b] text-white flex items-center justify-center shrink-0 overflow-hidden">
-                {authUser.photoDataUrl ? (
-                  <img
-                    src={authUser.photoDataUrl}
-                    alt={authUser.classTeacherName || authUser.name}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <UserCircle2 className="w-5 h-5 text-[#e5a91f]" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold text-white truncate">
-                  {authUser.classTeacherName || authUser.name}
+            <div ref={profileMenuRef} className="relative">
+              {profileMenuOpen && (
+                <div className="absolute bottom-full left-0 right-0 mb-2 rounded-2xl bg-[#071940] border border-[#e5a91f]/45 shadow-2xl p-1.5 space-y-1 z-40">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      handleSelectTab('profile');
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      activeTab === 'profile'
+                        ? 'bg-white/15 text-[#e5a91f]'
+                        : 'text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <UserCircle2 className="w-4 h-4 text-[#e5a91f] shrink-0" />
+                    My Profile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      handleSignOut();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-rose-200 hover:bg-rose-500/25 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    Sign Out
+                  </button>
                 </div>
-                <div className="text-[11px] text-blue-200/80 truncate">
-                  @{authUser.username} · {settings.defaultSession || '2026-27'}
+              )}
+
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                aria-expanded={profileMenuOpen}
+                className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl transition-colors text-left cursor-pointer ${
+                  activeTab === 'profile' || profileMenuOpen
+                    ? 'bg-white/15 ring-1 ring-[#e5a91f]'
+                    : 'hover:bg-white/10'
+                }`}
+                title="Profile & Sign Out"
+              >
+                <div className="w-9 h-9 rounded-full border-2 border-[#e5a91f] bg-[#0b245b] text-white flex items-center justify-center shrink-0 overflow-hidden">
+                  {authUser.photoDataUrl ? (
+                    <img
+                      src={authUser.photoDataUrl}
+                      alt={authUser.classTeacherName || authUser.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <UserCircle2 className="w-5 h-5 text-[#e5a91f]" />
+                  )}
                 </div>
-              </div>
-            </button>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-white truncate">
+                    {authUser.classTeacherName || authUser.name}
+                  </div>
+                  <div className="text-[11px] text-blue-200/80 truncate">
+                    @{authUser.username} · {settings.defaultSession || '2026-27'}
+                  </div>
+                </div>
+                <ChevronUp
+                  className={`w-4 h-4 text-blue-200/80 shrink-0 transition-transform ${
+                    profileMenuOpen ? 'rotate-180 text-[#e5a91f]' : ''
+                  }`}
+                />
+              </button>
+            </div>
             <PWAInstallButton variant="sidebar" />
             <WhatsAppActionLink variant="sidebar" />
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full bg-white/12 hover:bg-[#e5a91f] hover:text-[#0b245b] text-xs font-bold text-white transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
           </div>
         </div>
       </aside>
@@ -1733,6 +1778,7 @@ function SchoolPortalApp() {
               onUpdateUserPhoto={(photoDataUrl) =>
                 setAuthUser((prev) => (prev ? { ...prev, photoDataUrl } : prev))
               }
+              onSignOut={handleSignOut}
             />
           )}
 
@@ -1816,13 +1862,6 @@ function SchoolPortalApp() {
                 </button>
               )}
               <WhatsAppActionLink variant="footer" />
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="text-[#0b245b] bg-[#e5a91f]/25 hover:bg-[#e5a91f]/40 px-3 py-1 rounded-full font-extrabold transition-colors cursor-pointer"
-              >
-                Sign Out
-              </button>
             </div>
           </div>
         </footer>

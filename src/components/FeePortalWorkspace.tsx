@@ -7,6 +7,7 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronUp,
   Clock,
   CreditCard,
   History,
@@ -165,7 +166,20 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<FeeTabId>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [logoErr, setLogoErr] = useState(false);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [profileMenuOpen]);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
   const [schoolV2Receipt, setSchoolV2Receipt] = useState<SchoolFeePaymentRecord | null>(null);
@@ -772,14 +786,56 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
         </nav>
 
         <div className="p-3 border-t border-white/10 space-y-2">
-          <div className="rounded-xl bg-white/10 px-3 py-2.5 flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-bold truncate">{authUser.name}</p>
-              <p className="text-[10px] text-blue-200 truncate">
-                {isSuperAdmin ? 'Super Admin Access' : 'Authorized Fee Admin'}
-              </p>
-            </div>
+          <div ref={profileMenuRef} className="relative">
+            {profileMenuOpen && (
+              <div className="absolute bottom-full left-0 right-0 mb-2 rounded-2xl bg-[#071940] border border-[#e5a91f]/45 shadow-2xl p-1.5 space-y-1 z-40">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    setActiveTab('account');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <UserCircle2 className="w-4 h-4 text-[#e5a91f] shrink-0" />
+                  My Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onSignOut();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-rose-200 hover:bg-rose-500/25 hover:text-white cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  Sign Out
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((v) => !v)}
+              aria-expanded={profileMenuOpen}
+              className={`w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left transition cursor-pointer ${
+                activeTab === 'account' || profileMenuOpen
+                  ? 'bg-white/15 ring-1 ring-[#e5a91f]'
+                  : 'bg-white/10 hover:bg-white/15'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold truncate">{authUser.name}</p>
+                <p className="text-[10px] text-blue-200 truncate">
+                  {isSuperAdmin ? 'Super Admin Access' : 'Authorized Fee Admin'}
+                </p>
+              </div>
+              <ChevronUp
+                className={`w-4 h-4 text-blue-200 shrink-0 transition-transform ${
+                  profileMenuOpen ? 'rotate-180 text-[#e5a91f]' : ''
+                }`}
+              />
+            </button>
           </div>
 
           {isSuperAdmin && onExitToSchoolPortal && (
@@ -792,15 +848,6 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
               Switch to School Portal
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 text-xs font-bold py-2 transition cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign Out
-          </button>
         </div>
       </aside>
 
@@ -2164,6 +2211,7 @@ export const FeePortalWorkspace: React.FC<FeePortalWorkspaceProps> = ({
                 onUpdateUserPhoto={(photoDataUrl) =>
                   onUserUpdated({ ...authUser, photoDataUrl })
                 }
+                onSignOut={onSignOut}
               />
             </div>
           )}
