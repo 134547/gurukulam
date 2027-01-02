@@ -750,21 +750,23 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <div className="lg:sticky lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-6 px-3.5 sm:px-6 lg:px-7 py-3 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5 sm:space-y-3">
-        <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3">
-          <div className="flex flex-wrap items-center gap-3.5 min-w-0">
+      <div className="lg:sticky lg:top-0 z-20 -mx-3 sm:-mx-6 lg:-mx-7 -mt-3.5 sm:-mt-6 lg:-mt-6 px-3 sm:px-6 lg:px-7 py-2.5 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2 sm:space-y-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
             <div className="min-w-0">
-              <h1 className="font-display text-xl sm:text-2xl font-black text-[#0f1b33] tracking-tight leading-tight">
-                Students Directory
+              <h1 className="font-display text-base sm:text-2xl font-black text-[#0f1b33] tracking-tight leading-tight">
+                <span className="sm:hidden">Students</span>
+                <span className="hidden sm:inline">Students Directory</span>
               </h1>
-              <p className="text-xs sm:text-sm text-stone-500 mt-0.5 tabular-nums">
-                {students.length} {students.length === 1 ? 'student' : 'students'}
+              <p className="text-[11px] sm:text-sm text-stone-500 mt-0.5 tabular-nums truncate">
+                {students.length}
+                <span className="hidden sm:inline"> {students.length === 1 ? 'student' : 'students'}</span>
                 {!isSuperAdmin ? ` · ${authUser.assignedClass}` : ''}
                 {studentSubTab === 'directory' && (
                   <>
                     {' '}
                     · <span className="font-semibold text-[#0f1b33]">{studentSummary.activeCount} Active</span>
-                    {filtered.length !== students.length ? ` · Showing ${filtered.length}` : ''}
+                    {filtered.length !== students.length ? ` · ${filtered.length}` : ''}
                   </>
                 )}
               </p>
@@ -1444,13 +1446,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
 
           {/* Student Category: School vs Hostel */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 sm:p-3.5 space-y-2.5 sm:space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-bold text-[#0f1b33]">
-                  Student Type (School / Hostel) *
+                <div className="text-[11px] sm:text-xs font-bold text-[#0f1b33]">
+                  Student Type *
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="hidden sm:block text-[11px] text-slate-500">
                   Choose whether this student is a Day Scholar (School) or Residential (Hostel).
                 </p>
               </div>
@@ -1592,19 +1594,120 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </form>
       )}
 
-      <div className="bg-white border border-stone-200/90 rounded-[24px] overflow-hidden shadow-2xs">
+      <div className="bg-white border border-stone-200/90 rounded-2xl sm:rounded-[24px] overflow-hidden shadow-2xs">
         {filtered.length === 0 ? (
-          <div className="py-14 px-6 text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-[#eef1f6] text-[#0b245b] flex items-center justify-center mx-auto">
-              <GraduationCap className="w-6 h-6" />
+          <div className="py-10 sm:py-14 px-4 sm:px-6 text-center space-y-1.5">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-[#eef1f6] text-[#0b245b] flex items-center justify-center mx-auto">
+              <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div className="text-sm font-bold text-[#0f1b33]">No matching students found</div>
-            <p className="text-xs text-stone-500">
+            <div className="text-xs sm:text-sm font-bold text-[#0f1b33]">No students found</div>
+            <p className="hidden sm:block text-xs text-stone-500">
               Add a student, clear filters, or import an Excel, PDF, or Image sheet.
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile Compact Student Cards (zero horizontal overflow) */}
+          <div className="sm:hidden divide-y divide-stone-100">
+            {filtered.map((s) => {
+              const isChecked = selectedIds.has(s.id);
+              const dupInfo = duplicateMap.get(s.id);
+              const isDup = Boolean(dupInfo);
+              const isHostelStu = activeHostelIds.has(s.id);
+              const roomNo = hostelRoomByStudentId.get(s.id);
+              return (
+                <div
+                  key={s.id}
+                  className={`px-2.5 py-2 flex items-center gap-2 ${
+                    isDup ? 'bg-red-50' : isChecked ? 'bg-[#fff8e6]' : 'bg-white'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => toggleSelectOne(s.id)}
+                    aria-label={`Select ${s.name}`}
+                    className="w-3.5 h-3.5 accent-[#0b245b] rounded shrink-0"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setViewingStudent(s)}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <span className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 bg-[#0b245b]/10 text-[#0b245b] flex items-center justify-center shrink-0 text-[10px] font-black">
+                      {s.photoDataUrl ? (
+                        <img
+                          src={s.photoDataUrl}
+                          alt={s.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        s.name
+                          .trim()
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((p) => p[0]?.toUpperCase() || '')
+                          .join('') || 'ST'
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-xs font-extrabold text-[#0f1b33] truncate">
+                          {s.name}
+                        </span>
+                        <span
+                          className={`shrink-0 px-1 py-0.2 rounded text-[9px] font-extrabold leading-tight border ${
+                            isHostelStu
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-blue-50 text-[#0b245b] border-blue-200'
+                          }`}
+                        >
+                          {isHostelStu ? (roomNo ? `H·${roomNo}` : 'Hostel') : 'School'}
+                        </span>
+                        {dupInfo && (
+                          <span className="shrink-0 px-1 rounded bg-red-600 text-white text-[9px] font-black">
+                            Dup
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10.5px] text-stone-500 truncate tabular-nums">
+                        #{s.rollNo} · {s.className}-{s.section}
+                        {s.phone ? ` · ${s.phone}` : s.fatherName ? ` · ${s.fatherName}` : ''}
+                      </div>
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewingStudent(s)}
+                      title="View"
+                      className="w-7 h-7 rounded-lg text-stone-600 hover:bg-[#0b245b]/10 hover:text-[#0b245b] flex items-center justify-center cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(s)}
+                      title="Edit"
+                      className="w-7 h-7 rounded-lg text-stone-600 hover:bg-[#0b245b]/10 hover:text-[#0b245b] flex items-center justify-center cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction({ type: 'single', student: s })}
+                      title="Delete"
+                      className="w-7 h-7 rounded-lg text-red-500 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-[#0f1b33] text-white text-xs font-bold">
@@ -1810,6 +1913,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

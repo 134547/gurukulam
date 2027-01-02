@@ -356,43 +356,53 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Top Sticky Header */}
-      <div className="no-print lg:sticky lg:top-0 z-20 -mx-3.5 sm:-mx-6 lg:-mx-7 -mt-4 sm:-mt-6 lg:-mt-6 px-3.5 sm:px-6 lg:px-7 py-3 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2.5">
-        <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3">
+      <div className="no-print lg:sticky lg:top-0 z-20 -mx-3 sm:-mx-6 lg:-mx-7 -mt-3.5 sm:-mt-6 lg:-mt-6 px-3 sm:px-6 lg:px-7 py-2.5 sm:py-3.5 bg-white/95 backdrop-blur-sm border-b border-stone-200/90 space-y-2">
+        <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0f1b33] tracking-tight flex items-center gap-2">
-              <FolderArchive className="w-5 h-5 text-[#0b245b] shrink-0" />
-              <span>Results Archive</span>
+            <h1 className="text-base sm:text-2xl font-extrabold text-[#0f1b33] tracking-tight flex items-center gap-1.5 sm:gap-2">
+              <FolderArchive className="w-4 h-4 sm:w-5 sm:h-5 text-[#0b245b] shrink-0" />
+              <span className="sm:hidden">Results</span>
+              <span className="hidden sm:inline">Results Archive</span>
             </h1>
-            <p className="text-xs font-medium text-stone-500 mt-0.5 tabular-nums">
+            <p className="text-[11px] sm:text-xs font-medium text-stone-500 mt-0.5 tabular-nums truncate">
               {hasSelectedYearAndExam ? (
                 <>
                   <span className="font-bold text-[#0b245b]">{selectedSession}</span> ·{' '}
                   <span className="font-bold text-[#0f1b33]">{formatExamShort(selectedExam)}</span> ·{' '}
-                  {filteredResults.length} {filteredResults.length === 1 ? 'result' : 'results'}
-                  {effectiveClass !== 'ALL' ? ` · ${effectiveClass}` : ' · All Classes'}
+                  {filteredResults.length}
+                  <span className="hidden sm:inline">
+                    {' '}
+                    {filteredResults.length === 1 ? 'result' : 'results'}
+                    {effectiveClass !== 'ALL' ? ` · ${effectiveClass}` : ' · All Classes'}
+                  </span>
                 </>
               ) : (
                 <>
-                  {results.length} total saved {results.length === 1 ? 'result' : 'results'} across{' '}
-                  {yearSummaries.length} academic {yearSummaries.length === 1 ? 'year' : 'years'} · Select Year &amp; Exam Type to view
+                  <span className="sm:hidden">
+                    {results.length} saved · {yearSummaries.length} yrs
+                  </span>
+                  <span className="hidden sm:inline">
+                    {results.length} total saved {results.length === 1 ? 'result' : 'results'} across{' '}
+                    {yearSummaries.length} academic {yearSummaries.length === 1 ? 'year' : 'years'} · Select Year &amp; Exam Type to view
+                  </span>
                 </>
               )}
             </p>
           </div>
 
           {/* Mobile Compact Header Actions */}
-          <div className="flex sm:hidden items-center gap-2 shrink-0">
+          <div className="flex sm:hidden items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onCreateResult}
-              className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 resultCreationEnabled
                   ? 'bg-[#0b245b] text-white hover:bg-[#081b45]'
                   : 'bg-red-100 text-red-800 border border-red-200'
               }`}
             >
-              {resultCreationEnabled ? <FilePlus2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-              {resultCreationEnabled ? 'Create' : 'OFF'}
+              {resultCreationEnabled ? <FilePlus2 className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              {resultCreationEnabled ? 'New' : 'OFF'}
             </button>
 
             <MobileActionMenu
@@ -673,9 +683,10 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
       </div>
 
       {!resultCreationEnabled && (
-        <div className="no-print flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm font-semibold text-red-800">
-          <Lock className="w-4 h-4 text-red-600 shrink-0" />
-          <span>
+        <div className="no-print flex items-center gap-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] sm:text-sm font-semibold text-red-800">
+          <Lock className="w-3.5 h-3.5 text-red-600 shrink-0" />
+          <span className="sm:hidden">Create Result is OFF</span>
+          <span className="hidden sm:inline">
             Create Result abhi OFF hai. Naya result banane ke liye Super Admin ko ise ON karna hoga.
           </span>
         </div>
@@ -683,13 +694,16 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 
       {onToggleResultsPublished && (
         <div
-          className={`no-print flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold ${
+          className={`no-print flex items-center justify-between gap-2 px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl border text-[11px] sm:text-xs font-semibold ${
             resultsPublished
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : 'bg-amber-50 border-amber-200 text-amber-900'
           }`}
         >
-          <span>
+          <span className="sm:hidden font-bold">
+            Student Result: {resultsPublished ? 'ON' : 'OFF'}
+          </span>
+          <span className="hidden sm:inline">
             {resultsPublished
               ? 'Student Dashboard Publish ON hai — uploaded results ab students ko dikh rahe hain.'
               : 'Student Dashboard Publish OFF hai — result upload karne ke baad "Student Result: OFF" button dabakar ON karein tabhi students ko dikhega.'}
@@ -698,49 +712,47 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
             type="button"
             disabled={togglingResultPublish}
             onClick={() => void onToggleResultsPublished(!resultsPublished)}
-            className={`px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer disabled:opacity-60 ${
+            className={`px-2.5 sm:px-3 py-1 rounded-full text-[10.5px] sm:text-[11px] font-extrabold cursor-pointer disabled:opacity-60 shrink-0 ${
               resultsPublished
                 ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                 : 'bg-[#0b245b] text-[#fff1b8] hover:bg-[#103075]'
             }`}
           >
-            {resultsPublished ? 'Turn OFF' : 'Publish Now (ON)'}
+            {resultsPublished ? 'OFF' : 'Publish'}
           </button>
         </div>
       )}
 
       {rankNotice && (
-        <div className="no-print flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm font-semibold text-emerald-800">
+        <div className="no-print flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] sm:text-sm font-semibold text-emerald-800">
           <span>{rankNotice}</span>
           <button
             type="button"
             onClick={() => setRankNotice(null)}
             className="p-0.5 text-emerald-700 hover:text-emerald-900 cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
       {/* STEP 1: SELECT ACADEMIC YEAR */}
       {!selectedSession && (
-        <div className="no-print bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0b245b]">
-                <Calendar className="w-3.5 h-3.5 text-[#e5a91f]" />
-                Step 1 of 2 · Academic Year
-              </div>
-              <h2 className="text-lg font-extrabold text-[#0f1b33] mt-0.5">
-                Pehle Year (Session) select karein
-              </h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Sabhi saalon (years) ke results yahan safely save hain. Kisi bhi year par click karke uske exams aur results dekhein.
-              </p>
+        <div className="no-print bg-white border border-stone-200/90 rounded-2xl p-3.5 sm:p-6 shadow-xs space-y-3 sm:space-y-4">
+          <div>
+            <div className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[#0b245b]">
+              <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#e5a91f]" />
+              Step 1 · Year
             </div>
+            <h2 className="text-sm sm:text-lg font-extrabold text-[#0f1b33] mt-0.5">
+              Select Year
+            </h2>
+            <p className="hidden sm:block text-xs text-stone-500 mt-0.5">
+              Sabhi saalon (years) ke results yahan safely save hain. Kisi bhi year par click karke uske exams aur results dekhein.
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
             {yearSummaries.map((yr) => {
               const isCurrent = yr.session === defaultSession;
               return (
@@ -748,27 +760,26 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
                   key={yr.session}
                   type="button"
                   onClick={() => handleSelectSession(yr.session)}
-                  className="group text-left rounded-2xl border border-stone-200 bg-white hover:border-[#0b245b] hover:bg-blue-50/40 p-4 transition-all cursor-pointer flex items-center justify-between gap-3 shadow-2xs"
+                  className="group text-left rounded-xl sm:rounded-2xl border border-stone-200 bg-white hover:border-[#0b245b] hover:bg-blue-50/40 p-2.5 sm:p-4 transition-all cursor-pointer flex items-center justify-between gap-2 shadow-2xs"
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-display text-lg font-black text-[#0f1b33] tabular-nums">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-display text-sm sm:text-lg font-black text-[#0f1b33] tabular-nums">
                         {yr.session}
                       </span>
                       {isCurrent && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#e5a91f]/20 text-[#0b245b] text-[10px] font-extrabold">
-                          Current
+                        <span className="px-1.5 py-0.2 rounded-full bg-[#e5a91f]/25 text-[#0b245b] text-[9px] sm:text-[10px] font-extrabold">
+                          Now
                         </span>
                       )}
                     </div>
-                    <div className="text-xs font-semibold text-stone-500 tabular-nums">
-                      {yr.totalResults} {yr.totalResults === 1 ? 'result' : 'results'} · {yr.examCount}{' '}
-                      {yr.examCount === 1 ? 'exam' : 'exams'} · {yr.classCount}{' '}
-                      {yr.classCount === 1 ? 'class' : 'classes'}
+                    <div className="text-[10.5px] sm:text-xs font-semibold text-stone-500 tabular-nums truncate">
+                      {yr.totalResults} saved · {yr.examCount} ex
+                      <span className="hidden sm:inline"> · {yr.classCount} cls</span>
                     </div>
                   </div>
-                  <div className="w-9 h-9 rounded-xl bg-[#eef1f6] group-hover:bg-[#0b245b] text-[#0b245b] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
-                    <ChevronRight className="w-5 h-5" />
+                  <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef1f6] group-hover:bg-[#0b245b] text-[#0b245b] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
                 </button>
               );
@@ -779,78 +790,75 @@ export const ResultsListView: React.FC<ResultsListViewProps> = ({
 
       {/* STEP 2: SELECT EXAM TYPE INSIDE CHOSEN YEAR */}
       {selectedSession && !selectedExam && (
-        <div className="no-print bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <button
-                type="button"
-                onClick={handleResetSelection}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#0b245b] hover:underline mb-1.5 cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Back to Years
-              </button>
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0b245b] block">
-                <BookOpen className="w-3.5 h-3.5 text-[#e5a91f]" />
-                Step 2 of 2 · Year {selectedSession} · Exam Type
-              </div>
-              <h2 className="text-lg font-extrabold text-[#0f1b33] mt-0.5">
-                {selectedSession} me konsa Exam dekhna hai?
-              </h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Exam type select karte hi us exam ke sabhi classes ke results aur class selector khul jayenge.
-              </p>
+        <div className="no-print bg-white border border-stone-200/90 rounded-2xl p-3.5 sm:p-6 shadow-xs space-y-3 sm:space-y-4">
+          <div>
+            <button
+              type="button"
+              onClick={handleResetSelection}
+              className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#0b245b] hover:underline mb-1 cursor-pointer"
+            >
+              <ArrowLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              Years
+            </button>
+            <div className="flex items-center gap-1 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[#0b245b]">
+              <BookOpen className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#e5a91f]" />
+              Step 2 · {selectedSession}
             </div>
+            <h2 className="text-sm sm:text-lg font-extrabold text-[#0f1b33] mt-0.5">
+              Select Exam
+            </h2>
+            <p className="hidden sm:block text-xs text-stone-500 mt-0.5">
+              Exam type select karte hi us exam ke sabhi classes ke results aur class selector khul jayenge.
+            </p>
           </div>
 
           {examSummaries.length === 0 ? (
-            <div className="py-10 text-center space-y-3 rounded-xl bg-stone-50 border border-dashed border-stone-300">
-              <p className="text-sm font-semibold text-stone-600">
-                Year <span className="font-extrabold text-[#0b245b]">{selectedSession}</span> me abhi koi result save nahi hai.
+            <div className="py-8 text-center space-y-2.5 rounded-xl bg-stone-50 border border-dashed border-stone-300">
+              <p className="text-xs sm:text-sm font-semibold text-stone-600">
+                No results in <span className="font-extrabold text-[#0b245b]">{selectedSession}</span>
               </p>
               <div className="flex items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={handleResetSelection}
-                  className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold text-slate-700 hover:bg-stone-100 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-[11px] font-bold text-slate-700 hover:bg-stone-100 cursor-pointer"
                 >
-                  Choose Another Year
+                  Back
                 </button>
                 <button
                   type="button"
                   onClick={onCreateResult}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0b245b] text-white text-xs font-bold hover:bg-[#081b45] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0b245b] text-white text-[11px] font-bold hover:bg-[#081b45] cursor-pointer"
                 >
-                  <FilePlus2 className="w-4 h-4" />
-                  Create Result
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  Create
                 </button>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
               {examSummaries.map((ex) => (
                 <button
                   key={ex.examKey}
                   type="button"
                   onClick={() => handleSelectExam(ex.examKey)}
-                  className="group text-left rounded-2xl border border-stone-200 bg-white hover:border-[#0b245b] hover:bg-blue-50/40 p-4 transition-all cursor-pointer flex items-center justify-between gap-3 shadow-2xs"
+                  className="group text-left rounded-xl sm:rounded-2xl border border-stone-200 bg-white hover:border-[#0b245b] hover:bg-blue-50/40 p-2.5 sm:p-4 transition-all cursor-pointer flex items-center justify-between gap-2 shadow-2xs"
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="text-sm font-extrabold text-[#0f1b33] truncate">
-                      {ex.label}
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold text-[#0f1b33] truncate">
+                      {ex.shortLabel}
                     </div>
-                    <div className="text-xs font-semibold text-stone-500 tabular-nums">
-                      {ex.totalResults} {ex.totalResults === 1 ? 'result' : 'results'} · {ex.classCount}{' '}
-                      {ex.classCount === 1 ? 'class' : 'classes'}
+                    <div className="text-[10.5px] sm:text-xs font-semibold text-stone-500 tabular-nums">
+                      {ex.totalResults} · {ex.classCount} cls
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
-                      <span className="text-emerald-700">{ex.passCount} Pass</span>
+                    <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold tabular-nums">
+                      <span className="text-emerald-700">{ex.passCount}P</span>
                       <span className="text-stone-300">·</span>
-                      <span className="text-red-600">{ex.failCount} Fail</span>
+                      <span className="text-red-600">{ex.failCount}F</span>
                     </div>
                   </div>
-                  <div className="w-9 h-9 rounded-xl bg-[#eef1f6] group-hover:bg-[#0b245b] text-[#0b245b] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
-                    <ChevronRight className="w-5 h-5" />
+                  <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#eef1f6] group-hover:bg-[#0b245b] text-[#0b245b] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
                 </button>
               ))}

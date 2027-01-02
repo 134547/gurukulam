@@ -822,101 +822,103 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Real KhataBook Hero Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#071940] via-[#0b245b] to-[#1a3f8f] border-b-2 border-[#e5a91f] text-white p-4 sm:p-5 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#e5a91f] text-[#0b245b] flex items-center justify-center shrink-0">
-              <BookOpen className="w-5 h-5" />
+      <div className="rounded-2xl bg-gradient-to-r from-[#071940] via-[#0b245b] to-[#1a3f8f] border-b-2 border-[#e5a91f] text-white p-3 sm:p-5 shadow-sm space-y-2.5 sm:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-[#e5a91f] text-[#0b245b] flex items-center justify-center shrink-0">
+              <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-lg sm:text-xl font-black tracking-tight">
-                  School &amp; Hostel Khatabook
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h2 className="font-display text-base sm:text-xl font-black tracking-tight">
+                  <span className="sm:hidden">Khatabook</span>
+                  <span className="hidden sm:inline">School &amp; Hostel Khatabook</span>
                 </h2>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold border ${
+                  className={`inline-flex items-center gap-1 rounded-md px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold border ${
                     smsConfigured
                       ? 'bg-emerald-500/20 border-emerald-300/40 text-emerald-100'
                       : 'bg-amber-400/20 border-amber-300/40 text-amber-100'
                   }`}
                 >
                   <Send className="w-2.5 h-2.5" />
-                  {smsConfigured ? 'Auto-SMS Ready' : 'WhatsApp / SMS Queue'}
+                  {smsConfigured ? 'SMS ON' : 'SMS / WA'}
                 </span>
               </div>
-              <p className="text-[11px] text-blue-100/90 mt-0.5">
+              <p className="hidden sm:block text-[11px] text-blue-100/90 mt-0.5">
                 Real KhataBook passbook — phone numbers, You Gave (Bill), You Got (Jama), Auto SMS &amp; WhatsApp reminders class-wise.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowBulkReminderModal(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e5a91f] hover:bg-[#d89d18] text-[#0b245b] text-xs font-black transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-[#e5a91f] hover:bg-[#d89d18] text-[#0b245b] text-[11px] sm:text-xs font-black transition cursor-pointer whitespace-nowrap"
             >
               <Bell className="w-3.5 h-3.5" />
-              Remind Due ({summaryStats.dueCount})
+              Remind ({summaryStats.dueCount})
             </button>
             <button
               type="button"
               onClick={handleExportSummaryExcel}
               disabled={filteredLedgers.length === 0}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-extrabold transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              {classFilter === 'ALL' ? 'Class-Wise Excel' : `Excel (${classFilter})`}
+              <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              Excel
             </button>
           </div>
         </div>
 
         {/* 4 Live KhataBook Summary KPIs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <div className="rounded-xl bg-rose-500/20 border border-rose-300/35 px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-rose-100 flex items-center gap-1">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              You Will Get (Baki)
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2.5">
+          <div className="rounded-xl bg-rose-500/20 border border-rose-300/35 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
+            <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-rose-100 flex items-center gap-1">
+              <ArrowUpRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              Baki
             </div>
-            <div className="text-xl font-black tabular-nums text-white mt-0.5">
+            <div className="text-base sm:text-xl font-black tabular-nums text-white mt-0.5">
               {fmtInr(summaryStats.totalDue)}
             </div>
-            <div className="text-[10px] text-rose-100/80">
-              {summaryStats.dueCount} students due · {classFilter === 'ALL' ? 'All Classes' : classFilter}
+            <div className="text-[9.5px] sm:text-[10px] text-rose-100/80 truncate">
+              {summaryStats.dueCount} due
+              <span className="hidden sm:inline"> · {classFilter === 'ALL' ? 'All Classes' : classFilter}</span>
             </div>
           </div>
 
-          <div className="rounded-xl bg-emerald-500/20 border border-emerald-300/35 px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-100 flex items-center gap-1">
-              <ArrowDownLeft className="w-3.5 h-3.5" />
-              Kul Jama (Received)
+          <div className="rounded-xl bg-emerald-500/20 border border-emerald-300/35 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
+            <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-emerald-100 flex items-center gap-1">
+              <ArrowDownLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              Jama
             </div>
-            <div className="text-xl font-black tabular-nums text-emerald-200 mt-0.5">
+            <div className="text-base sm:text-xl font-black tabular-nums text-emerald-200 mt-0.5">
               {fmtInr(summaryStats.totalPaid)}
             </div>
-            <div className="text-[10px] text-emerald-100/80">Verified School + Hostel</div>
+            <div className="text-[9.5px] sm:text-[10px] text-emerald-100/80 truncate">Received</div>
           </div>
 
-          <div className="rounded-xl bg-sky-500/20 border border-sky-300/35 px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-100 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" />
-              You Will Give (Advance)
+          <div className="rounded-xl bg-sky-500/20 border border-sky-300/35 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
+            <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-sky-100 flex items-center gap-1">
+              <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              Advance
             </div>
-            <div className="text-xl font-black tabular-nums text-sky-100 mt-0.5">
+            <div className="text-base sm:text-xl font-black tabular-nums text-sky-100 mt-0.5">
               {fmtInr(summaryStats.totalAdvance)}
             </div>
-            <div className="text-[10px] text-sky-100/80">{summaryStats.advanceCount} advance paid</div>
+            <div className="text-[9.5px] sm:text-[10px] text-sky-100/80">{summaryStats.advanceCount} paid</div>
           </div>
 
-          <div className="rounded-xl bg-white/10 border border-white/20 px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#fff1b8]">
-              Total Bill (Ab Tak)
+          <div className="rounded-xl bg-white/10 border border-white/20 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
+            <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-[#fff1b8]">
+              Total Bill
             </div>
-            <div className="text-xl font-black tabular-nums text-[#e5a91f] mt-0.5">
+            <div className="text-base sm:text-xl font-black tabular-nums text-[#e5a91f] mt-0.5">
               {fmtInr(summaryStats.totalBilled)}
             </div>
-            <div className="text-[10px] text-blue-100/80">
-              {summaryStats.studentCount} students · {summaryStats.totalMonthsSum} mo
+            <div className="text-[9.5px] sm:text-[10px] text-blue-100/80">
+              {summaryStats.studentCount} stu · {summaryStats.totalMonthsSum}m
             </div>
           </div>
         </div>
@@ -956,15 +958,15 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
       )}
 
       {/* Search + Class Dropdown + Sort + Status + Scrollable Class Pills */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-2xs space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-          <div className="relative md:col-span-6">
+      <div className="rounded-2xl bg-white border border-slate-200 p-2.5 sm:p-3.5 shadow-2xs space-y-2 sm:space-y-3">
+        <div className="grid grid-cols-2 md:grid-cols-12 gap-2">
+          <div className="relative col-span-2 md:col-span-6">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search student, father name, phone no, roll no, adm no..."
+              placeholder="Search name, phone, roll..."
               className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#0b245b]"
             />
           </div>
@@ -973,9 +975,9 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
             value={classFilter}
             onChange={(e) => setClassFilter(e.target.value)}
             aria-label="Filter by class"
-            className="md:col-span-3 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#0b245b] focus:outline-none focus:border-[#0b245b]"
+            className="md:col-span-3 h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 bg-white text-[11px] sm:text-xs font-bold text-[#0b245b] focus:outline-none focus:border-[#0b245b] min-w-0"
           >
-            <option value="ALL">All Classes ({ledgers.length})</option>
+            <option value="ALL">All ({ledgers.length})</option>
             {availableClasses.map((cls) => (
               <option key={cls} value={cls}>
                 {cls} ({classCounts.get(cls) ?? 0})
@@ -987,13 +989,13 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
             value={sortMode}
             onChange={(e) => setSortMode(e.target.value as KhataSortMode)}
             aria-label="Sort students"
-            className="md:col-span-3 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0b245b]"
+            className="md:col-span-3 h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 bg-white text-[11px] sm:text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0b245b] min-w-0"
           >
-            <option value="CLASS">Sort: Class-Wise (All Scroll)</option>
-            <option value="HIGHEST_DUE">Sort: Highest Baki First</option>
-            <option value="LOWEST_DUE">Sort: Lowest Baki First</option>
-            <option value="NAME_ASC">Sort: Name A–Z</option>
-            <option value="RECENT">Sort: Most Recent Activity</option>
+            <option value="CLASS">Class-Wise</option>
+            <option value="HIGHEST_DUE">High Baki</option>
+            <option value="LOWEST_DUE">Low Baki</option>
+            <option value="NAME_ASC">Name A–Z</option>
+            <option value="RECENT">Recent</option>
           </select>
         </div>
 
@@ -1174,7 +1176,7 @@ export const KhatabookView: React.FC<KhatabookViewProps> = ({
                           </div>
                         </button>
 
-                        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 pl-13 lg:pl-0">
+                        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 pl-0 sm:pl-13 lg:pl-0">
                           <div className="text-left lg:text-right min-w-[78px]">
                             {l.balanceDue > 0 ? (
                               <>
